@@ -13,3 +13,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Review loop round 1: CHANGES REQUESTED — 1 BLOCKING (SUT port cannot be published from an internal-only network), 5 MAJOR (host views vs relay, auth headers dropped, fake-timers single install / tick advances clock, optional now, single canary), 7 MINOR. All resolved in the plan.
 - Review loop round 2: CHANGES REQUESTED — 1 MAJOR (app JWT verbatim in goldens), 3 MINOR (npm pinning contradiction, fixed container names, stale task refs). All resolved.
 - Verdict after fixes: pending review loop round 3 (result in commit body).
+
+## Checkpoint 3 — Task 1: workspace bootstrap
+- Task review: approved after 1 fix round (with-js steps deferred until they exist, spawn errors printed, deny warnings silenced). LICENSE verified identical to the reference.
+- Pair reviewer: 4 MINOR (with-js silently green, missing_docs lint, --locked, process reminders); fixed.
+- REVIEW-LOOP: REQUIRED (CI gate) — the read-only task reviewer re-reviews the complete staged set including this entry; result in commit body.
