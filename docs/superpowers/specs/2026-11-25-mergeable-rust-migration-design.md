@@ -133,7 +133,8 @@ into the check-run text). Policy:
 ### 5.6 Recorder and runner
 - `cargo xtask record [filter]`: runs scenarios against the pinned JS app, writes `expected` blocks. Refuses to overwrite a golden
   that differs without `--accept`, and prints the diff.
-- `cargo test -p harness`: runs all scenarios against the Rust binary, compares with goldens. Does not need Node.
+- `cargo test -p harness`: runs all scenarios against the Rust binary, compares with goldens. Does not need Node. `MERGEABLE_SUT=js` runs the same runner against the JS app (Docker).
+- JS SUT isolation: internal Docker network without egress, fakes reached through a relay container; Octokit throttling/retry disabled in the JS SUT (excluded traffic per §2, and otherwise incompatible with a frozen clock).
 - `cargo xtask diff-fuzz --duration <t>`: live differential fuzzing (needs Node).
 - JS reference is vendored as a git submodule at `reference/mergeable` pinned to the commit above, installed with `npm ci`.
 
@@ -200,7 +201,8 @@ Projects v2 is a phase-3 item.
   CI runs `cargo clippy --all-targets --all-features -- -D warnings`.
 - `cargo-deny` (licenses compatible with AGPL, advisories, banned/duplicate crates), `cargo doc` without warnings.
 - CI (GitHub Actions): fmt, clippy, test (unit + harness goldens), deny, docs build; scheduled job for differential fuzzing.
-- One local entry point: `cargo xtask ci` runs exactly what CI runs.
+- One local entry point: `cargo xtask ci` runs what the CI `check` job runs; `cargo xtask ci --with-js` runs what the `harness-js` job runs (needs Docker).
+- The JS SUT can only be pointed at fakes through `GHE_HOST`, so goldens exercise the GHE path (`/api/v3` prefix, normalized away). The Rust app's GitHub.com mode gets its own tests in phase 2.
 
 ### 6.5 Phase 2 exit criteria → parity tag
 - 100% of scenarios pass against Rust; library corpora match or are covered by a documented divergence.
