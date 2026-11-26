@@ -31,6 +31,10 @@ impl FakeGithub {
         }
     }
 
+    pub(crate) fn server(&self) -> &FakeServer {
+        &self.server
+    }
+
     /// Base URL of the server, without the `/api/v3` prefix.
     #[must_use]
     pub fn base(&self, view: HostView) -> String {

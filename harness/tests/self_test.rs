@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use harness::compare::{Host, Mismatch, compare};
-use harness::expected::{DeliveryResult, Expected, ExpectedRequest, HttpRecord};
+use harness::compare::{Host, Mismatch, Side, compare};
+use harness::expected::{DeliveryResult, Expected, ExpectedRequest, HttpRecord, RacyRead};
 use harness::keys::test_private_key_pem;
 use harness::normalize::{
     FAKE_GITHUB, FAKE_JIRA, FAKE_WEB, NormalizeCtx, RULES, Rule, normalize, normalize_with,
@@ -146,7 +146,7 @@ fn update_index() -> usize {
 }
 
 fn mismatches(expected: &Expected, actual: &Expected) -> Vec<Mismatch> {
-    compare(expected, actual).expect_err("the difference was not detected")
+    compare(expected, actual, Side::Reference).expect_err("the difference was not detected")
 }
 
 fn find_body_diff(found: &[Mismatch]) -> &str {
@@ -187,7 +187,7 @@ fn text_near_miss(base: &str, changed: &str) -> String {
 #[test]
 fn golden_is_stable_and_compares_equal() {
     assert_eq!(golden(), golden());
-    assert_eq!(compare(&golden(), &golden()), Ok(()));
+    assert_eq!(compare(&golden(), &golden(), Side::Reference), Ok(()));
     assert_eq!(golden().ordering.len(), 1);
 }
 
@@ -271,6 +271,7 @@ fn canary(rules: &[Rule]) -> Result<(), Vec<Mismatch>> {
     compare(
         &normalize_with(observed(), &ctx(), rules),
         &normalize_with(failed, &ctx(), rules),
+        Side::Reference,
     )
 }
 
@@ -482,7 +483,7 @@ fn compare_error_site(site: &str) -> Result<(), Vec<Mismatch>> {
         "Cannot read properties of undefined (reading 'x')",
         "TypeError: Cannot read properties of undefined (reading 'x')",
     ));
-    compare(&golden, &with_text(site.to_owned()))
+    compare(&golden, &with_text(site.to_owned()), Side::Reference)
 }
 
 #[test]
@@ -603,6 +604,7 @@ fn compare_internal_error(actual_stack: &str) -> Result<(), Vec<Mismatch>> {
             "TypeError: Cannot read properties of undefined (reading 'x')\n    at validate (/app/lib/validators/title.js:12:3)",
         )),
         &with_text(internal_error_text(actual_stack)),
+        Side::Reference,
     )
 }
 
@@ -645,5 +647,79 @@ fn rule_format_date_space_near_miss_kept() {
     assert_eq!(
         text_near_miss("at 3:04 PM, Jan 5, 2024, 3:04 XM", changed),
         changed
+    );
+}
+
+fn racy_comment_reads(min: usize, max: usize) -> RacyRead {
+    RacyRead {
+        method: "GET".into(),
+        path: "/repos/octo/repo/issues/1/comments".into(),
+        query: None,
+        min,
+        max,
+        reason: "processWorkflow.js:162 removeErrorComments -> comment.js:49-56".into(),
+    }
+}
+
+/// A run with `count` comment reads added to the realistic run.
+fn with_comment_reads(count: usize) -> Expected {
+    let mut run = observed();
+    for _ in 0..count {
+        run.requests
+            .push(request("GET", "/repos/octo/repo/issues/1/comments", TOKEN));
+    }
+    normalize(run, &ctx())
+}
+
+fn racy_golden(min: usize, max: usize) -> Expected {
+    Expected {
+        racy_reads: vec![racy_comment_reads(min, max)],
+        ..golden()
+    }
+}
+
+#[test]
+fn racy_read_count_within_range_matches_on_both_sides() {
+    for count in 1..=2 {
+        for side in [Side::Reference, Side::Port { undefined: false }] {
+            assert_eq!(
+                compare(&racy_golden(1, 2), &with_comment_reads(count), side),
+                Ok(()),
+                "{count} {side:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn racy_read_count_outside_range_is_a_mismatch() {
+    for count in [0, 3] {
+        for side in [Side::Reference, Side::Port { undefined: false }] {
+            let found = compare(&racy_golden(1, 2), &with_comment_reads(count), side)
+                .expect_err("count outside the declared range was not detected");
+            assert_eq!(
+                found,
+                [Mismatch::RacyReadCount {
+                    read: racy_comment_reads(1, 2),
+                    actual: count,
+                }],
+                "{side:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn racy_read_declaration_covers_only_its_key() {
+    let mut run = observed();
+    run.requests
+        .push(request("GET", "/repos/octo/repo/issues/1/comments", TOKEN));
+    let mut other = request("GET", "/repos/octo/repo/issues/2/comments", TOKEN);
+    other.query.insert("page".into(), vec!["2".into()]);
+    run.requests.push(other);
+    let found = mismatches(&racy_golden(0, 2), &normalize(run, &ctx()));
+    assert!(
+        matches!(&found[..], [Mismatch::Extra { request, .. }] if request.path.ends_with("/2/comments")),
+        "{found:?}"
     );
 }

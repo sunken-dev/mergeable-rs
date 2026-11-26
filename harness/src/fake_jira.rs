@@ -24,6 +24,10 @@ macro_rules! stub_only_fake {
                 }
             }
 
+            pub(crate) fn server(&self) -> &FakeServer {
+                &self.server
+            }
+
             /// Base URL of the server.
             #[must_use]
             pub fn base(&self, view: HostView) -> String {

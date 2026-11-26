@@ -12,6 +12,7 @@ anyhow.workspace = true
 base64.workspace = true
 hmac.workspace = true
 jiff.workspace = true
+json-patch.workspace = true
 percent-encoding.workspace = true
 rand.workspace = true
 regex.workspace = true
@@ -24,6 +25,13 @@ sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 wiremock.workspace = true
+
+[dev-dependencies]
+libtest-mimic.workspace = true
+
+[[test]]
+name = "scenarios"
+harness = false
 
 [lints]
 workspace = true

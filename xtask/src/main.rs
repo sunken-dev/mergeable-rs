@@ -1,6 +1,7 @@
 //! Project automation, invoked as `cargo xtask <command>`.
 
 mod js_image;
+mod record;
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -24,6 +25,8 @@ enum Task {
     },
     /// Build the JS SUT image (`mergeable-js-sut:<short reference commit>`).
     JsImage,
+    /// Run scenarios against the JS SUT and write their goldens (needs the JS image).
+    Record(record::Args),
 }
 
 struct Step {
@@ -57,6 +60,7 @@ fn js_steps() -> Vec<Step> {
                 "--ignored",
             ],
         ),
+        step("record-check", &["xtask", "record", "--check"]),
     ]
 }
 
@@ -116,13 +120,18 @@ fn run_steps(steps: &[Step]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn workspace_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives inside the workspace")
+}
+
 fn main() -> ExitCode {
     match Cli::parse().command {
         Task::Ci { with_js } => run_steps(&ci_steps(with_js)),
+        Task::Record(args) => record::run(&workspace_root().join("harness/scenarios"), &args),
         Task::JsImage => {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .expect("xtask lives inside the workspace");
+            let root = workspace_root();
             match js_image::run(root) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(message) => {
@@ -148,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn with_js_builds_the_image_then_runs_the_docker_tests() {
+    fn with_js_builds_the_image_then_runs_the_docker_tests_and_record_check() {
         assert_eq!(
             names(true),
             [
@@ -158,7 +167,8 @@ mod tests {
                 "deny",
                 "doc",
                 "js-image",
-                "docker-tests"
+                "docker-tests",
+                "record-check"
             ]
         );
         let steps = ci_steps(true);
@@ -173,6 +183,7 @@ mod tests {
                 "--ignored"
             ]
         );
+        assert_eq!(steps[7].args, ["xtask", "record", "--check"]);
     }
 
     #[test]

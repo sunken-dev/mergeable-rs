@@ -264,6 +264,7 @@ pub fn normalize_with(mut observed: Observed, ctx: &NormalizeCtx, rules: &[Rule]
         http: observed.http,
         ordering,
         sut_exited: observed.sut_exited,
+        racy_reads: Vec::new(),
     }
 }
 
@@ -623,7 +624,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::compare::compare;
+    use crate::compare::{Side, compare};
     use crate::expected::{DeliveryResult, HttpRecord};
     use crate::keys::test_private_key_pem;
 
@@ -783,7 +784,7 @@ mod tests {
             )]),
             &ctx(),
         );
-        assert!(compare(&one, &two).is_err());
+        assert!(compare(&one, &two, Side::Reference).is_err());
     }
 
     #[test]

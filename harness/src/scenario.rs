@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::expected::Expected;
+use crate::expected::{Expected, RacyRead};
 
 /// Error loading, validating or rewriting a scenario file.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +54,16 @@ pub enum ScenarioError {
         list: &'static str,
         /// Index of the stub within that list.
         index: usize,
+    },
+    /// A `racy_reads` entry is not a GET or HEAD read with `min <= max`.
+    #[error("{}: racy_reads[{index}] {problem}", path.display())]
+    InvalidRacyRead {
+        /// Offending file.
+        path: PathBuf,
+        /// Index of the entry.
+        index: usize,
+        /// What is wrong with it.
+        problem: &'static str,
     },
     /// A GitHub stub answers with a retryable or rate-limited response and then with a different one.
     #[error(
@@ -111,6 +121,10 @@ pub struct Scenario {
     /// HTTP calls made to the SUT.
     #[serde(default)]
     pub http: Vec<HttpCall>,
+    /// GitHub reads whose count races the SUT's exit; only for scenarios in
+    /// which the SUT exits (see `RacyRead`).
+    #[serde(default)]
+    pub racy_reads: Vec<RacyRead>,
     /// Recorded golden; written by the recorder only.
     #[serde(default)]
     pub expected: Option<Expected>,
@@ -264,6 +278,24 @@ fn validate_no_retryable_then_different(
     }
 }
 
+fn validate_racy_reads(scenario: &Scenario, path: &Path) -> Result<(), ScenarioError> {
+    for (index, read) in scenario.racy_reads.iter().enumerate() {
+        let problem = if !matches!(read.method.as_str(), "GET" | "HEAD") {
+            "must be a GET or HEAD request"
+        } else if read.min > read.max {
+            "has min greater than max"
+        } else {
+            continue;
+        };
+        return Err(ScenarioError::InvalidRacyRead {
+            path: path.to_path_buf(),
+            index,
+            problem,
+        });
+    }
+    Ok(())
+}
+
 /// Byte offset of the top-level `expected:` line, if any.
 ///
 /// Fails when another top-level key follows it.
@@ -302,6 +334,7 @@ fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
     expected_offset(&text, path)?;
     validate_stubs_have_responses(&scenario, path)?;
     validate_no_retryable_then_different(&scenario, path)?;
+    validate_racy_reads(&scenario, path)?;
     scenario.id = id;
     Ok(scenario)
 }
@@ -465,6 +498,7 @@ mod tests {
                 after: 0,
             }],
             sut_exited: Some(1),
+            racy_reads: Vec::new(),
         }
     }
 
@@ -538,6 +572,108 @@ mod tests {
 
         write_expected(&path, &sample_expected()).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), rewritten);
+    }
+
+    /// Strings YAML would otherwise read as another type, fold, trim or cut.
+    const AWKWARD: [&str; 26] = [
+        "1/1 Fail(s):  TITLE",
+        "line one\nline two\n",
+        "  leading and trailing  ",
+        "\n\nleading newlines",
+        "trailing newlines\n\n\n",
+        "",
+        " ",
+        "true",
+        "false",
+        "null",
+        "~",
+        "yes",
+        "no",
+        "123",
+        "0755",
+        "1e3",
+        "0x1F",
+        ".inf",
+        "key: value",
+        "text # not a comment",
+        "#hash first",
+        "'single' and \"double\" quotes",
+        "- dash first",
+        "Jan 1, 2024, 3:04\u{202f}PM",
+        "ünïcödé ✓ 日本 🚀",
+        "tab\there\r\ncrlf",
+    ];
+
+    fn awkward_expected() -> Expected {
+        let numbers = serde_json::json!({
+            "zero": 0,
+            "negative": -42,
+            "u64_max": u64::MAX,
+            "i64_min": i64::MIN,
+            "float": 0.1,
+            "half": 1.5,
+            "tiny": 1e-300,
+            "huge": 1.7e308,
+            "nested": [1, 2.25, -3, [4, {"five": 5}]],
+        });
+        let body = serde_json::json!({
+            "strings": AWKWARD,
+            "numbers": numbers,
+            "number_list": [0, 1, 255, 65_536, 4_294_967_296_u64],
+        });
+        let mut requests = Vec::new();
+        for (index, text) in AWKWARD.iter().enumerate() {
+            requests.push(ExpectedRequest {
+                method: "PATCH".into(),
+                path: format!("/repos/o/r/check-runs/{index}"),
+                query: BTreeMap::from([((*text).to_owned(), vec![(*text).to_owned()])]),
+                headers: BTreeMap::from([("x-text".into(), (*text).to_owned())]),
+                body: Some(serde_json::json!({"output": {"title": text, "text": text}})),
+            });
+        }
+        requests.push(ExpectedRequest {
+            method: "POST".into(),
+            path: "/numbers".into(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: Some(body),
+        });
+        Expected {
+            requests,
+            jira_requests: Vec::new(),
+            web_requests: Vec::new(),
+            deliveries: AWKWARD
+                .iter()
+                .map(|text| DeliveryResult {
+                    status: 200,
+                    body: (*text).to_owned(),
+                })
+                .collect(),
+            http: vec![HttpRecord {
+                method: "GET".into(),
+                path: "/metrics".into(),
+                status: 200,
+                body: AWKWARD.join("\n"),
+            }],
+            ordering: Vec::new(),
+            sut_exited: None,
+            racy_reads: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn write_expected_round_trips_awkward_strings_and_numbers() {
+        let path = scratch("write_expected_awkward.yml", "notes: awkward\n");
+        let expected = awkward_expected();
+        write_expected(&path, &expected).unwrap();
+        let loaded = load(&path).unwrap().expected.unwrap();
+        for (index, (written, read)) in expected.requests.iter().zip(&loaded.requests).enumerate() {
+            assert_eq!(written, read, "request {index}");
+        }
+        assert_eq!(loaded, expected);
+        let first = fs::read_to_string(&path).unwrap();
+        write_expected(&path, &loaded).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), first);
     }
 
     #[test]
@@ -619,6 +755,37 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("retry_then_different.yml"), "{message}");
         assert!(message.contains("stubs[1]"), "{message}");
+    }
+
+    #[test]
+    fn racy_reads_must_be_get_or_head_with_min_at_most_max() {
+        let read = |method: &str, min: usize, max: usize| {
+            format!(
+                "racy_reads:\n  - {{method: {method}, path: /a, min: {min}, max: {max}, reason: 'x.js:1'}}\n"
+            )
+        };
+        for (method, min, max) in [("GET", 0, 1), ("HEAD", 2, 2)] {
+            let path = scratch("racy_ok.yml", &read(method, min, max));
+            assert_eq!(load(&path).unwrap().racy_reads.len(), 1);
+        }
+        for (method, min, max, problem) in [
+            ("POST", 0, 1, "GET or HEAD"),
+            ("get", 0, 1, "GET or HEAD"),
+            ("DELETE", 1, 1, "GET or HEAD"),
+            ("GET", 2, 1, "min greater than max"),
+        ] {
+            let path = scratch("racy_bad.yml", &read(method, min, max));
+            let error = load(&path).unwrap_err();
+            assert!(
+                matches!(error, ScenarioError::InvalidRacyRead { index: 0, .. }),
+                "{error}"
+            );
+            let message = error.to_string();
+            assert!(
+                message.contains(problem) && message.contains("racy_reads[0]"),
+                "{message}"
+            );
+        }
     }
 
     #[test]

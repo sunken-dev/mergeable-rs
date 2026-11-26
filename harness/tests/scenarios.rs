@@ -1,0 +1,58 @@
+//! Scenario runner: one test per scenario file under `harness/scenarios`.
+//!
+//! `MERGEABLE_SUT` selects the system under test: `rust` (default) or `js`
+//! (the reference app in Docker, image from `cargo xtask js-image`). Until
+//! phase 2 there is no Rust SUT, so with `rust` every scenario is skipped
+//! with one message. Each scenario's run is compared with its golden; a
+//! scenario without one fails. The schema examples under `_examples/` have
+//! no golden and are not run.
+
+use std::path::Path;
+
+use harness::compare::{Side, compare, report};
+use harness::run::{is_example, run_scenario};
+use harness::scenario::{Scenario, load_all};
+use harness::sut::JsSut;
+use libtest_mimic::{Arguments, Failed, Trial};
+
+fn main() {
+    let args = Arguments::from_args();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
+    let scenarios: Vec<Scenario> = load_all(&root)
+        .unwrap_or_else(|error| panic!("loading scenarios: {error}"))
+        .into_iter()
+        .filter(|scenario| !is_example(&scenario.id))
+        .collect();
+    let sut = std::env::var("MERGEABLE_SUT").unwrap_or_else(|_| "rust".to_owned());
+    let trials = match sut.as_str() {
+        "rust" => {
+            eprintln!(
+                "MERGEABLE_SUT=rust: no Rust SUT exists yet (phase 2); skipping all {} scenarios",
+                scenarios.len()
+            );
+            Vec::new()
+        }
+        "js" => scenarios
+            .into_iter()
+            .map(|scenario| Trial::test(scenario.id.clone(), move || run_js(&scenario)))
+            .collect(),
+        other => panic!("MERGEABLE_SUT must be `rust` or `js`, not `{other}`"),
+    };
+    libtest_mimic::run(&args, trials).exit();
+}
+
+fn run_js(scenario: &Scenario) -> Result<(), Failed> {
+    let expected = scenario.expected.as_ref().ok_or_else(|| {
+        format!(
+            "no expected golden; record one with `cargo xtask record --filter {}`",
+            scenario.id
+        )
+    })?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let actual = runtime
+        .block_on(run_scenario(scenario, &JsSut))
+        .map_err(|error| format!("{error:#}"))?;
+    compare(expected, &actual, Side::Reference).map_err(|mismatches| report(&mismatches).into())
+}

@@ -16,6 +16,7 @@ cargo xtask ci --with-js  # also builds the JS SUT image and runs the Docker tes
 ```
 
 `cargo-deny` is required: `cargo install --locked cargo-deny`.
+The tests read the pinned reference: run `git submodule update --init` after cloning.
 
 ## License
 

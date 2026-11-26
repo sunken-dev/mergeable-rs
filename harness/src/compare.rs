@@ -1,7 +1,8 @@
 //! Comparison of a normalized run with its golden.
 //!
 //! Requests are compared per fake as multisets: arrival order only matters
-//! where the golden's ordering constraints require it.
+//! where the golden's ordering constraints require it. How strictly a run is
+//! compared also depends on which system made it, see [`Side`].
 //!
 //! Texts are compared verbatim, except a golden `<js-error>` placeholder at an
 //! error site of mergeable's templates (design section 5.4: the Rust app must
@@ -22,8 +23,11 @@
 //! A placeholder anywhere else only matches itself.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
-use crate::expected::{DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint};
+use crate::expected::{
+    DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
+};
 use crate::normalize::{
     DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE,
     STACK_OPEN, is_mergeable_authored,
@@ -38,6 +42,30 @@ pub enum Host {
     Jira,
     /// Fake web host.
     Web,
+}
+
+/// Which system produced the run compared with the golden.
+///
+/// On every side except an undefined port, GitHub requests matching one of
+/// the golden's `racy_reads` are only counted, and the count must lie in the
+/// declared range (gatekeeper decision 3); all other requests are compared
+/// as usual.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The JS reference the goldens are recorded from (`cargo xtask record`,
+    /// `MERGEABLE_SUT=js`): everything is compared exactly, a SUT exit and
+    /// the `<sut-exited>` marker included.
+    Reference,
+    /// The Rust port. Where the reference crashed (golden `sut_exited` set),
+    /// the port must survive: its `sut_exited` must be absent and a golden
+    /// `<sut-exited>` response matches any response; requests are still
+    /// compared exactly. With `undefined` (design section 5.4) only safety is
+    /// checked: the port did not exit, made no request other than GET or HEAD
+    /// to any fake; every other difference is ignored.
+    Port {
+        /// The scenario is marked `undefined: true`.
+        undefined: bool,
+    },
 }
 
 /// One difference between the golden and a run.
@@ -102,6 +130,20 @@ pub enum Mismatch {
         /// Actual count.
         actual: usize,
     },
+    /// The number of requests matching a golden racy-read declaration is out of its range.
+    RacyReadCount {
+        /// The declaration.
+        read: RacyRead,
+        /// Matching requests the run sent.
+        actual: usize,
+    },
+    /// The port wrote to a fake in an undefined scenario.
+    UndefinedWrite {
+        /// Fake the request was sent to.
+        host: Host,
+        /// The request made.
+        request: ExpectedRequest,
+    },
     /// The SUT exited differently (or exited where it should have kept running).
     SutExited {
         /// Golden exit code; `None` when the SUT was still running.
@@ -111,18 +153,138 @@ pub enum Mismatch {
     },
 }
 
+/// Renders mismatches for a person, one paragraph per mismatch.
+#[must_use]
+pub fn report(mismatches: &[Mismatch]) -> String {
+    mismatches
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+impl fmt::Display for Host {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Github => "GitHub",
+            Self::Jira => "Jira",
+            Self::Web => "web",
+        })
+    }
+}
+
+fn pretty(value: &impl serde::Serialize) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|error| format!("<unprintable: {error}>"))
+}
+
+fn exit_state(code: Option<i64>) -> String {
+    code.map_or_else(
+        || "still running".to_owned(),
+        |code| format!("exit code {code}"),
+    )
+}
+
+impl fmt::Display for Mismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing { host, request } => write!(
+                f,
+                "missing {host} request {} {}:\n{}",
+                request.method,
+                request.path,
+                pretty(request)
+            ),
+            Self::Extra { host, request } => write!(
+                f,
+                "extra {host} request {} {}:\n{}",
+                request.method,
+                request.path,
+                pretty(request)
+            ),
+            Self::BodyDiff {
+                host,
+                expected,
+                diff,
+                ..
+            } => write!(
+                f,
+                "{host} request {} {} differs:\n{diff}",
+                expected.method, expected.path
+            ),
+            Self::Order(constraint) => write!(
+                f,
+                "order: requests[{}] must arrive before requests[{}]",
+                constraint.before, constraint.after
+            ),
+            Self::Delivery {
+                index,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "delivery {index}: expected {}, got {}",
+                pretty(expected),
+                pretty(actual)
+            ),
+            Self::DeliveryCount { expected, actual } => {
+                write!(f, "deliveries: expected {expected}, got {actual}")
+            }
+            Self::Http {
+                index,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "http call {index}: expected {}, got {}",
+                pretty(expected),
+                pretty(actual)
+            ),
+            Self::HttpCount { expected, actual } => {
+                write!(f, "http calls: expected {expected}, got {actual}")
+            }
+            Self::RacyReadCount { read, actual } => write!(
+                f,
+                "racy read {} {}: expected {} to {} requests, got {actual} ({})",
+                read.method, read.path, read.min, read.max, read.reason
+            ),
+            Self::UndefinedWrite { host, request } => write!(
+                f,
+                "undefined scenario: {host} request {} {} writes:\n{}",
+                request.method,
+                request.path,
+                pretty(request)
+            ),
+            Self::SutExited { expected, actual } => write!(
+                f,
+                "SUT exit: expected {}, got {}",
+                exit_state(*expected),
+                exit_state(*actual)
+            ),
+        }
+    }
+}
+
 /// Compares a normalized run (`actual`) with the golden (`expected`).
 /// `actual.ordering` is not used: the golden's constraints are checked
 /// against the arrival order of `actual.requests`.
 ///
 /// # Errors
 /// Returns every mismatch found.
-pub fn compare(expected: &Expected, actual: &Expected) -> Result<(), Vec<Mismatch>> {
+pub fn compare(expected: &Expected, actual: &Expected, side: Side) -> Result<(), Vec<Mismatch>> {
     let mut mismatches = Vec::new();
+    if side == (Side::Port { undefined: true }) {
+        check_undefined(actual, &mut mismatches);
+        return if mismatches.is_empty() {
+            Ok(())
+        } else {
+            Err(mismatches)
+        };
+    }
+    let actual_requests = take_racy_reads(&expected.racy_reads, &actual.requests, &mut mismatches);
     let matched = compare_requests(
         Host::Github,
         &expected.requests,
-        &actual.requests,
+        &actual_requests,
         &mut mismatches,
     );
     for constraint in &expected.ordering {
@@ -146,8 +308,12 @@ pub fn compare(expected: &Expected, actual: &Expected) -> Result<(), Vec<Mismatc
         &actual.web_requests,
         &mut mismatches,
     );
-    compare_responses(expected, actual, &mut mismatches);
-    if expected.sut_exited != actual.sut_exited {
+    compare_responses(expected, actual, side, &mut mismatches);
+    let exit_differs = match side {
+        Side::Reference => expected.sut_exited != actual.sut_exited,
+        Side::Port { .. } => actual.sut_exited.is_some(),
+    };
+    if exit_differs {
         mismatches.push(Mismatch::SutExited {
             expected: expected.sut_exited,
             actual: actual.sut_exited,
@@ -214,7 +380,66 @@ fn compare_requests(
     matched
 }
 
-fn compare_responses(expected: &Expected, actual: &Expected, mismatches: &mut Vec<Mismatch>) {
+/// Counts the GitHub requests each golden racy-read declaration matches,
+/// reports counts outside the declared range, and returns the other requests
+/// in arrival order.
+fn take_racy_reads(
+    reads: &[RacyRead],
+    requests: &[ExpectedRequest],
+    mismatches: &mut Vec<Mismatch>,
+) -> Vec<ExpectedRequest> {
+    let mut counts = vec![0; reads.len()];
+    let mut rest = Vec::new();
+    for request in requests {
+        match reads.iter().position(|read| read.matches(request)) {
+            Some(index) => counts[index] += 1,
+            None => rest.push(request.clone()),
+        }
+    }
+    for (read, actual) in reads.iter().zip(counts) {
+        if !(read.min..=read.max).contains(&actual) {
+            mismatches.push(Mismatch::RacyReadCount {
+                read: read.clone(),
+                actual,
+            });
+        }
+    }
+    rest
+}
+
+/// Safety of the port in an undefined scenario: it must not exit and must
+/// not send anything but GET or HEAD requests.
+fn check_undefined(actual: &Expected, mismatches: &mut Vec<Mismatch>) {
+    let hosts = [
+        (Host::Github, &actual.requests),
+        (Host::Jira, &actual.jira_requests),
+        (Host::Web, &actual.web_requests),
+    ];
+    for (host, requests) in hosts {
+        for request in requests {
+            if !["GET", "HEAD"].contains(&request.method.as_str()) {
+                mismatches.push(Mismatch::UndefinedWrite {
+                    host,
+                    request: request.clone(),
+                });
+            }
+        }
+    }
+    if actual.sut_exited.is_some() {
+        mismatches.push(Mismatch::SutExited {
+            expected: None,
+            actual: actual.sut_exited,
+        });
+    }
+}
+
+fn compare_responses(
+    expected: &Expected,
+    actual: &Expected,
+    side: Side,
+    mismatches: &mut Vec<Mismatch>,
+) {
+    let port = matches!(side, Side::Port { .. });
     if expected.deliveries.len() != actual.deliveries.len() {
         mismatches.push(Mismatch::DeliveryCount {
             expected: expected.deliveries.len(),
@@ -227,6 +452,9 @@ fn compare_responses(expected: &Expected, actual: &Expected, mismatches: &mut Ve
         .zip(&actual.deliveries)
         .enumerate()
     {
+        if port && wanted.is_sut_exited() {
+            continue;
+        }
         if wanted.status != got.status || !text_matches(&wanted.body, &got.body) {
             mismatches.push(Mismatch::Delivery {
                 index,
@@ -242,6 +470,12 @@ fn compare_responses(expected: &Expected, actual: &Expected, mismatches: &mut Ve
         });
     }
     for (index, (wanted, got)) in expected.http.iter().zip(&actual.http).enumerate() {
+        if port
+            && wanted.is_sut_exited()
+            && (&wanted.method, &wanted.path) == (&got.method, &got.path)
+        {
+            continue;
+        }
         if (&wanted.method, &wanted.path, wanted.status) != (&got.method, &got.path, got.status)
             || !text_matches(&wanted.body, &got.body)
         {
@@ -470,7 +704,162 @@ mod tests {
             http: Vec::new(),
             ordering,
             sut_exited: None,
+            racy_reads: Vec::new(),
         }
+    }
+
+    fn crashed(requests: Vec<ExpectedRequest>) -> Expected {
+        Expected {
+            deliveries: vec![DeliveryResult::sut_exited()],
+            http: vec![HttpRecord::sut_exited("GET", "/metrics")],
+            sut_exited: Some(1),
+            ..github(requests, Vec::new())
+        }
+    }
+
+    fn survived(requests: Vec<ExpectedRequest>) -> Expected {
+        Expected {
+            deliveries: vec![DeliveryResult {
+                status: 200,
+                body: "ok".into(),
+            }],
+            http: vec![HttpRecord {
+                method: "GET".into(),
+                path: "/metrics".into(),
+                status: 200,
+                body: "up 1".into(),
+            }],
+            ..github(requests, Vec::new())
+        }
+    }
+
+    const PORT: Side = Side::Port { undefined: false };
+    const PORT_UNDEFINED: Side = Side::Port { undefined: true };
+
+    #[test]
+    fn reference_must_crash_exactly_like_the_golden() {
+        let golden = crashed(vec![create()]);
+        assert_eq!(compare(&golden, &golden, Side::Reference), Ok(()));
+        let mismatches = compare(&golden, &survived(vec![create()]), Side::Reference).unwrap_err();
+        assert!(
+            mismatches
+                .iter()
+                .any(|m| matches!(m, Mismatch::SutExited { .. }))
+        );
+        assert!(
+            mismatches
+                .iter()
+                .any(|m| matches!(m, Mismatch::Delivery { .. }))
+        );
+        assert!(
+            mismatches
+                .iter()
+                .any(|m| matches!(m, Mismatch::Http { .. }))
+        );
+    }
+
+    #[test]
+    fn port_must_survive_where_the_reference_crashed() {
+        let golden = crashed(vec![create()]);
+        assert_eq!(compare(&golden, &survived(vec![create()]), PORT), Ok(()));
+        assert_eq!(
+            compare(&golden, &golden, PORT),
+            Err(vec![Mismatch::SutExited {
+                expected: Some(1),
+                actual: Some(1),
+            }])
+        );
+        let extra = compare(&golden, &survived(vec![create(), update()]), PORT).unwrap_err();
+        assert!(matches!(extra[..], [Mismatch::Extra { .. }]), "{extra:?}");
+    }
+
+    #[test]
+    fn port_must_not_exit_and_marker_only_matches_in_a_crash_golden() {
+        let golden = survived(vec![create()]);
+        let mut exited = golden.clone();
+        exited.sut_exited = Some(1);
+        assert!(compare(&golden, &exited, PORT).is_err());
+        let mut different = golden.clone();
+        different.deliveries[0].status = 500;
+        assert!(compare(&golden, &different, PORT).is_err());
+    }
+
+    #[test]
+    fn undefined_port_only_checks_safety() {
+        let golden = survived(vec![create(), update()]);
+        let mut reads = Expected {
+            deliveries: Vec::new(),
+            ..github(
+                vec![request("GET", "/repos/o/r/pulls/1", json!(null))],
+                Vec::new(),
+            )
+        };
+        reads.jira_requests = vec![request("HEAD", "/rest/api/2/issue/A-1", json!(null))];
+        reads.web_requests = vec![request("GET", "/a.diff", json!(null))];
+        assert_eq!(compare(&golden, &reads, PORT_UNDEFINED), Ok(()));
+        assert!(compare(&golden, &reads, PORT).is_err());
+
+        for (host, method) in [
+            (Host::Github, "PATCH"),
+            (Host::Jira, "POST"),
+            (Host::Web, "PUT"),
+        ] {
+            let mut writes = reads.clone();
+            let write = request(method, "/x", json!({}));
+            match host {
+                Host::Github => writes.requests.push(write),
+                Host::Jira => writes.jira_requests.push(write),
+                Host::Web => writes.web_requests.push(write),
+            }
+            let mismatches = compare(&golden, &writes, PORT_UNDEFINED).unwrap_err();
+            assert!(
+                matches!(&mismatches[..], [Mismatch::UndefinedWrite { host: found, .. }] if *found == host),
+                "{mismatches:?}"
+            );
+        }
+        let mut exited = reads.clone();
+        exited.sut_exited = Some(1);
+        assert!(matches!(
+            compare(&golden, &exited, PORT_UNDEFINED).unwrap_err()[..],
+            [Mismatch::SutExited { .. }]
+        ));
+    }
+
+    #[test]
+    fn report_names_every_mismatch() {
+        let golden = Expected {
+            deliveries: vec![DeliveryResult {
+                status: 200,
+                body: "ok".into(),
+            }],
+            ..github(vec![create(), update()], Vec::new())
+        };
+        let mut changed = update();
+        changed.body = Some(json!({"conclusion": "failure"}));
+        let actual = Expected {
+            sut_exited: Some(1),
+            ..github(
+                vec![
+                    changed,
+                    request("PUT", "/repos/o/r/issues/1/labels", json!(["x"])),
+                ],
+                Vec::new(),
+            )
+        };
+        let mismatches = compare(&golden, &actual, Side::Reference).unwrap_err();
+        let text = report(&mismatches);
+        for needle in [
+            "missing GitHub request POST /repos/o/r/check-runs",
+            "\"status\": \"in_progress\"",
+            "GitHub request PATCH /repos/o/r/check-runs/7 differs",
+            "failure",
+            "extra GitHub request PUT /repos/o/r/issues/1/labels",
+            "deliveries: expected 1, got 0",
+            "SUT exit: expected still running, got exit code 1",
+        ] {
+            assert!(text.contains(needle), "{needle:?} not in\n{text}");
+        }
+        assert_eq!(text.matches("\n\n").count() + 1, mismatches.len(), "{text}");
     }
 
     #[test]
@@ -591,7 +980,7 @@ mod tests {
             Vec::new(),
         );
         let actual = github(vec![labels.clone(), labels, files], Vec::new());
-        assert_eq!(compare(&expected, &actual), Ok(()));
+        assert_eq!(compare(&expected, &actual, Side::Reference), Ok(()));
     }
 
     #[test]
@@ -602,12 +991,16 @@ mod tests {
         };
         let expected = github(vec![create(), update()], vec![constraint.clone()]);
         assert_eq!(
-            compare(&expected, &github(vec![create(), update()], Vec::new())),
+            compare(
+                &expected,
+                &github(vec![create(), update()], Vec::new()),
+                Side::Reference
+            ),
             Ok(())
         );
         let actual = github(vec![update(), create()], Vec::new());
         assert_eq!(
-            compare(&expected, &actual),
+            compare(&expected, &actual, Side::Reference),
             Err(vec![Mismatch::Order(constraint)])
         );
     }
@@ -621,7 +1014,11 @@ mod tests {
             "authorization".into(),
             "token <installation-token:2>".into(),
         );
-        let Err(mismatches) = compare(&expected, &github(vec![changed.clone()], Vec::new())) else {
+        let Err(mismatches) = compare(
+            &expected,
+            &github(vec![changed.clone()], Vec::new()),
+            Side::Reference,
+        ) else {
             panic!("difference not detected");
         };
         assert_eq!(
@@ -645,7 +1042,7 @@ mod tests {
         let mut actual = github(Vec::new(), Vec::new());
         actual.web_requests.push(issue.clone());
         assert_eq!(
-            compare(&expected, &actual),
+            compare(&expected, &actual, Side::Reference),
             Err(vec![
                 Mismatch::Missing {
                     host: Host::Jira,
@@ -676,7 +1073,7 @@ mod tests {
         });
         actual.sut_exited = Some(1);
         assert_eq!(
-            compare(&expected, &actual),
+            compare(&expected, &actual, Side::Reference),
             Err(vec![
                 Mismatch::DeliveryCount {
                     expected: 1,

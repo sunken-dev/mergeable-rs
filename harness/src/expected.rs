@@ -14,6 +14,28 @@ pub struct DeliveryResult {
     pub body: String,
 }
 
+/// Status recorded for the trigger during which the SUT exited, whatever it answered.
+pub const SUT_EXITED_STATUS: u16 = 0;
+/// Body recorded for the trigger during which the SUT exited.
+pub const SUT_EXITED_BODY: &str = "<sut-exited>";
+
+impl DeliveryResult {
+    /// The marker recorded for a delivery during which the SUT exited.
+    #[must_use]
+    pub fn sut_exited() -> Self {
+        Self {
+            status: SUT_EXITED_STATUS,
+            body: SUT_EXITED_BODY.to_owned(),
+        }
+    }
+
+    /// Whether this is the [`DeliveryResult::sut_exited`] marker.
+    #[must_use]
+    pub fn is_sut_exited(&self) -> bool {
+        self.status == SUT_EXITED_STATUS && self.body == SUT_EXITED_BODY
+    }
+}
+
 /// Response a SUT gave to a harness-issued HTTP call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +48,25 @@ pub struct HttpRecord {
     pub status: u16,
     /// Response body.
     pub body: String,
+}
+
+impl HttpRecord {
+    /// The marker recorded for an HTTP call during which the SUT exited.
+    #[must_use]
+    pub fn sut_exited(method: &str, path: &str) -> Self {
+        Self {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            status: SUT_EXITED_STATUS,
+            body: SUT_EXITED_BODY.to_owned(),
+        }
+    }
+
+    /// Whether this is an [`HttpRecord::sut_exited`] marker.
+    #[must_use]
+    pub fn is_sut_exited(&self) -> bool {
+        self.status == SUT_EXITED_STATUS && self.body == SUT_EXITED_BODY
+    }
 }
 
 /// Normalized outbound request a SUT made to a fake.
@@ -83,6 +124,45 @@ pub struct Expected {
     /// `RunningSut::exited`); absent when it was still running.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sut_exited: Option<i64>,
+    /// GitHub reads whose number is racy at the SUT exit, copied from the
+    /// scenario's declaration; requests they match are not in `requests`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub racy_reads: Vec<RacyRead>,
+}
+
+/// A GitHub read a run sends a varying number of times because it races the
+/// SUT's exit (gatekeeper decision 3). Every run must send between `min` and
+/// `max` requests matching it, counting deterministic ones with the same key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RacyRead {
+    /// `GET` or `HEAD`.
+    pub method: String,
+    /// Request path, as compared (percent-encoded as sent).
+    pub path: String,
+    /// Query the request must have exactly; any query when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<BTreeMap<String, Vec<String>>>,
+    /// Fewest matching requests a run may send.
+    pub min: usize,
+    /// Most matching requests a run may send.
+    pub max: usize,
+    /// Code reference explaining the race, e.g.
+    /// `processWorkflow.js:162 removeErrorComments -> comment.js:49-56`.
+    pub reason: String,
+}
+
+impl RacyRead {
+    /// Whether `request` is one of the reads this declaration counts.
+    #[must_use]
+    pub fn matches(&self, request: &ExpectedRequest) -> bool {
+        request.method == self.method
+            && request.path == self.path
+            && self
+                .query
+                .as_ref()
+                .is_none_or(|query| *query == request.query)
+    }
 }
 
 #[cfg(test)]

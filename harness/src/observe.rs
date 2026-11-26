@@ -98,6 +98,28 @@ pub struct Fakes {
 }
 
 impl Fakes {
+    /// Attributes every request from now on to trigger `trigger` (startup is 0).
+    pub fn begin_trigger(&self, trigger: usize) {
+        for server in self.servers() {
+            server.begin_trigger(trigger);
+        }
+    }
+
+    /// Stubs with differing responses that served two different responses
+    /// within one trigger: requests of one trigger may run concurrently, so
+    /// which request got which response is a race. One line per stub.
+    #[must_use]
+    pub fn sequence_conflicts(&self) -> Vec<String> {
+        self.servers()
+            .iter()
+            .flat_map(|server| server.sequence_conflicts())
+            .collect()
+    }
+
+    fn servers(&self) -> [&FakeServer; 3] {
+        [self.github.server(), self.jira.server(), self.web.server()]
+    }
+
     /// Starts all three fakes with the scenario's stubs and files.
     ///
     /// # Panics
@@ -119,6 +141,15 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    /// Name of the scenario's stub list for this fake.
+    fn stub_list(self) -> &'static str {
+        match self {
+            Self::Github => "stubs",
+            Self::Jira => "jira",
+            Self::Web => "web",
+        }
+    }
+
     fn relay_port(self) -> u16 {
         match self {
             Self::Github => RELAY_GITHUB_PORT,
@@ -131,6 +162,10 @@ impl Kind {
 struct Entry {
     request: RecordedRequest,
     unmatched: bool,
+    /// Trigger the request arrived during.
+    trigger: usize,
+    /// Stub index and index of the response it served.
+    served: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -138,6 +173,8 @@ struct State {
     entries: Vec<Entry>,
     /// Number of times each stub has matched, by stub index.
     hits: Vec<usize>,
+    /// Trigger requests are attributed to; startup is 0.
+    trigger: usize,
 }
 
 struct Handler {
@@ -151,6 +188,7 @@ struct Handler {
 pub(crate) struct FakeServer {
     kind: Kind,
     server: MockServer,
+    stubs: Vec<Stub>,
     state: Arc<Mutex<State>>,
 }
 
@@ -175,8 +213,8 @@ impl FakeServer {
             .start()
             .await;
         let state = Arc::new(Mutex::new(State {
-            entries: Vec::new(),
             hits: vec![0; stubs.len()],
+            ..State::default()
         }));
         let handler = Handler {
             kind,
@@ -191,8 +229,48 @@ impl FakeServer {
         Self {
             kind,
             server,
+            stubs: stubs.to_vec(),
             state,
         }
+    }
+
+    pub(crate) fn begin_trigger(&self, trigger: usize) {
+        self.lock().trigger = trigger;
+    }
+
+    /// See [`Fakes::sequence_conflicts`].
+    pub(crate) fn sequence_conflicts(&self) -> Vec<String> {
+        let state = self.lock();
+        let mut conflicts = Vec::new();
+        for (index, stub) in self.stubs.iter().enumerate() {
+            let mut first_served: BTreeMap<usize, usize> = BTreeMap::new();
+            let mut reported = std::collections::BTreeSet::new();
+            for entry in &state.entries {
+                let Some((stub_index, response)) = entry.served else {
+                    continue;
+                };
+                if stub_index != index {
+                    continue;
+                }
+                let first = *first_served.entry(entry.trigger).or_insert(response);
+                if stub.responses[first] != stub.responses[response]
+                    && reported.insert(entry.trigger)
+                {
+                    conflicts.push(format!(
+                        "{}[{index}] ({} {}) served different responses within trigger {}",
+                        self.kind.stub_list(),
+                        stub.request.method,
+                        stub.request.path,
+                        entry.trigger
+                    ));
+                }
+            }
+        }
+        conflicts
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn base(&self, view: HostView) -> String {
@@ -211,8 +289,7 @@ impl FakeServer {
     }
 
     fn collect(&self, keep: impl Fn(&Entry) -> bool) -> Vec<RecordedRequest> {
-        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state
+        self.lock()
             .entries
             .iter()
             .filter(|entry| keep(entry))
@@ -226,22 +303,28 @@ impl Respond for Handler {
         let mut recorded = self.record(request);
         let (response, matched) = self.answer(&mut recorded, request);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut served = None;
         let response = match response {
             Answer::Stub(index) => {
                 let hits = &mut state.hits[index];
-                let served = &self.stubs[index].responses;
-                let served = &served[(*hits).min(served.len() - 1)];
+                let responses = &self.stubs[index].responses;
+                let position = (*hits).min(responses.len() - 1);
                 *hits += 1;
-                if !served.body.is_null() {
-                    recorded.response_body = Some(served.body.clone());
+                served = Some((index, position));
+                let response = &responses[position];
+                if !response.body.is_null() {
+                    recorded.response_body = Some(response.body.clone());
                 }
-                template(served)
+                template(response)
             }
             Answer::Ready(response) => response,
         };
+        let trigger = state.trigger;
         state.entries.push(Entry {
             request: recorded,
             unmatched: !matched,
+            trigger,
+            served,
         });
         response
     }
@@ -494,4 +577,68 @@ fn template(response: &StubResponse) -> ResponseTemplate {
 #[cfg(test)]
 pub(crate) fn scenario_from_yaml(yaml: &str) -> Scenario {
     serde_saphyr::from_str(yaml).expect("valid scenario YAML")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn get(url: &str) {
+        reqwest::get(url).await.unwrap();
+    }
+
+    const SEQUENCED: &str = "
+stubs:
+  - request: {method: GET, path: /seq}
+    responses: [{status: 200, body: {n: 1}}, {status: 200, body: {n: 2}}]
+  - request: {method: GET, path: /same}
+    responses: [{status: 200, body: {n: 1}}, {status: 200, body: {n: 1}}]
+web:
+  - request: {method: GET, path: /seq}
+    responses: [{status: 200, body: a}, {status: 200, body: b}]
+";
+
+    #[tokio::test]
+    async fn sequenced_stub_hit_once_per_trigger_is_fine() {
+        let fakes = Fakes::start(&scenario_from_yaml(SEQUENCED)).await;
+        let url = format!("{}/api/v3/seq", fakes.github.base(HostView::Local));
+        for trigger in 1..=3 {
+            fakes.begin_trigger(trigger);
+            get(&url).await;
+        }
+        fakes.begin_trigger(4);
+        get(&url).await;
+        get(&url).await;
+        assert_eq!(fakes.sequence_conflicts(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn sequenced_stub_serving_two_responses_in_one_trigger_conflicts() {
+        let fakes = Fakes::start(&scenario_from_yaml(SEQUENCED)).await;
+        fakes.begin_trigger(1);
+        let github = format!("{}/api/v3/seq", fakes.github.base(HostView::Local));
+        get(&github).await;
+        get(&github).await;
+        let web = format!("{}/seq", fakes.web.base(HostView::Local));
+        get(&web).await;
+        get(&web).await;
+        let conflicts = fakes.sequence_conflicts();
+        assert_eq!(conflicts.len(), 2, "{conflicts:?}");
+        assert!(
+            conflicts[0].contains("stubs[0]") && conflicts[0].contains("GET /seq"),
+            "{conflicts:?}"
+        );
+        assert!(conflicts[0].contains("trigger 1"), "{conflicts:?}");
+        assert!(conflicts[1].contains("web[0]"), "{conflicts:?}");
+    }
+
+    #[tokio::test]
+    async fn identical_responses_never_conflict() {
+        let fakes = Fakes::start(&scenario_from_yaml(SEQUENCED)).await;
+        let url = format!("{}/api/v3/same", fakes.github.base(HostView::Local));
+        get(&url).await;
+        get(&url).await;
+        get(&url).await;
+        assert_eq!(fakes.sequence_conflicts(), Vec::<String>::new());
+    }
 }
