@@ -16,7 +16,7 @@ const DESCRIPTIONS: [&str; 2] = ["ghes-3.23", "api.github.com"];
 
 /// Fixture name and the schema (`schemas/<description>/<schema>.schema.json`)
 /// of the response it stands for. Every fixture has one.
-const SCHEMAS: [(&str, &str); 19] = [
+const SCHEMAS: [(&str, &str); 21] = [
     (
         "apps.create-installation-access-token",
         "apps.create-installation-access-token",
@@ -34,9 +34,11 @@ const SCHEMAS: [(&str, &str); 19] = [
     ("pulls.list-commits", "pulls.list-commits"),
     ("pulls.list-files", "pulls.list-files"),
     ("pulls.list-reviews", "pulls.list-reviews"),
+    ("pulls.request-reviewers", "pulls.request-reviewers"),
     ("repos.compare-commits", "repos.compare-commits"),
     ("repos.get-all-topics", "repos.get-all-topics"),
     ("repos.get-content.file", "repos.get-content"),
+    ("repos.list-collaborators", "repos.list-collaborators"),
     (
         "teams.get-membership-for-user-in-org",
         "teams.get-membership-for-user-in-org",

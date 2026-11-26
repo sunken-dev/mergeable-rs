@@ -1,0 +1,31 @@
+[
+  {
+    "login": "collaborator-template",
+    "id": 9000001,
+    "node_id": "MDQ6VXNlcjkwMDAwMDE=",
+    "avatar_url": "https://avatars.githubusercontent.com/u/9000001?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/collaborator-template",
+    "html_url": "https://github.com/collaborator-template",
+    "followers_url": "https://api.github.com/users/collaborator-template/followers",
+    "following_url": "https://api.github.com/users/collaborator-template/following{/other_user}",
+    "gists_url": "https://api.github.com/users/collaborator-template/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/collaborator-template/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/collaborator-template/subscriptions",
+    "organizations_url": "https://api.github.com/users/collaborator-template/orgs",
+    "repos_url": "https://api.github.com/users/collaborator-template/repos",
+    "events_url": "https://api.github.com/users/collaborator-template/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/collaborator-template/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false,
+    "permissions": {
+      "pull": true,
+      "triage": true,
+      "push": true,
+      "maintain": true,
+      "admin": true
+    },
+    "role_name": "admin"
+  }
+]
