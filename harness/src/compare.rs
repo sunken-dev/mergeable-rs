@@ -18,6 +18,10 @@
 //! - the error ending mergeable's action-error comment (reference
 //!   `lib/flex/lib/processWorkflow.js:138-145`), `##### Error Details` …
 //!   `<js-error>` at the end of the text: the message runs to the end;
+//! - the error after `Unsupported validator ` in an errored description
+//!   (reference `lib/validators/lib/logicalConnectiveValidatorProcessor.js:30-38`),
+//!   `:heavy_exclamation_mark: ***Unsupported validator <js-error>***`: the
+//!   message runs to the next `***`;
 //! - an item `\n- <js-error> \n` of an errored and/or description
 //!   (`:heavy_exclamation_mark: ***Error occurred: \n`): the message runs to the
 //!   item's closing ` \n`.
@@ -37,7 +41,7 @@ use crate::expected::{
 use crate::normalize::{
     ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
     ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE, STACK_OPEN,
-    is_mergeable_authored,
+    UNSUPPORTED_VALIDATOR_OPEN, is_mergeable_authored,
 };
 
 /// The fake a request was sent to.
@@ -559,6 +563,12 @@ fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
             .then_some(SiteEnd::StackClose);
     }
     if before.ends_with(ERROR_DESCRIPTION_OPEN) && after.starts_with(DESCRIPTION_CLOSE) {
+        return Some(SiteEnd::DescriptionClose);
+    }
+    if before.ends_with(&format!(
+        "{ERROR_DESCRIPTION_OPEN}{UNSUPPORTED_VALIDATOR_OPEN}"
+    )) && after.starts_with(DESCRIPTION_CLOSE)
+    {
         return Some(SiteEnd::DescriptionClose);
     }
     if before.ends_with(ACTION_ERROR_OPEN) && after.is_empty() {

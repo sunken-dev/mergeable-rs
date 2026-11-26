@@ -57,6 +57,11 @@ pub(crate) const AND_OR_ERROR_OPEN: &str = "Error occurred: \n";
 /// `lib/flex/lib/processWorkflow.js:138-145`) renders before `err.toString()`,
 /// which runs to the end of the comment body.
 pub(crate) const ACTION_ERROR_OPEN: &str = "####  :x: Error Occurred while executing an Action \n\n If you believe this is an unexpected error, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new \n##### Error Details \n-------------------- \n";
+/// What the and/or/not validators render before the error of registering an
+/// unknown sub-validator (reference
+/// `lib/validators/lib/logicalConnectiveValidatorProcessor.js:30-38`,
+/// `'Unsupported validator ' + err`) as an errored description.
+pub(crate) const UNSUPPORTED_VALIDATOR_OPEN: &str = "Unsupported validator ";
 /// What starts an errored and/or item.
 pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
 /// What ends an errored and/or item.
@@ -234,7 +239,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "node_module_error",
-        reason: "Node's module-resolution error (Cannot find module plus its Require stack of container paths) is runtime text (design section 5.4); masked at error sites, and/or items (andOrProcessor.js:32-39) included",
+        reason: "Node's module-resolution error (Cannot find module plus its Require stack of container paths) is runtime text (design section 5.4); masked at error sites: whole descriptions, and/or items (andOrProcessor.js:32-39) and after 'Unsupported validator ' (logicalConnectiveValidatorProcessor.js:30-38)",
         apply: node_module_error,
     },
     Rule {
@@ -498,11 +503,17 @@ fn node_module_error_len(text: &str) -> Option<usize> {
 }
 
 /// Masks Node module-resolution errors in errored descriptions: a whole
-/// description, or an and/or item.
+/// description, an and/or item, or the error (with its optional `Error: `
+/// name) after [`UNSUPPORTED_VALIDATOR_OPEN`].
 fn mask_node_module_errors(text: &str) -> String {
     mask_errored_descriptions(text, |description| {
-        if node_module_error_len(description) == Some(description.len()) {
+        let is_module_error = |text: &str| node_module_error_len(text) == Some(text.len());
+        if is_module_error(description) {
             JS_ERROR.to_owned()
+        } else if let Some(error) = description.strip_prefix(UNSUPPORTED_VALIDATOR_OPEN)
+            && is_module_error(error.strip_prefix("Error: ").unwrap_or(error))
+        {
+            format!("{UNSUPPORTED_VALIDATOR_OPEN}{JS_ERROR}")
         } else {
             mask_and_or_items(description, node_module_error_len)
         }
@@ -1306,6 +1317,46 @@ mod tests {
                 " * :heavy_exclamation_mark: ***<js-error>***\n",
                 "{message}"
             );
+        }
+    }
+
+    /// The description the and/or/not validators render for an unknown
+    /// sub-validator (reference logicalConnectiveValidatorProcessor.js:30-38), as
+    /// recorded in `validators/and/unsupported_validator_error`.
+    const UNSUPPORTED_VALIDATOR_TEXT: &str = " * :heavy_exclamation_mark: ***Unsupported validator Error: Cannot find module './validators/missing'\n\
+        Require stack:\n\
+        - /app/lib/register.js\n\
+        - /app/lib/flex/lib/processWorkflow.js\n\
+        - /app/lib/interceptors/push.js\n\
+        - /app/lib/interceptors/index.js\n\
+        - /app/lib/flex/flex.js\n\
+        - /app/lib/mergeable.js\n\
+        - /app/index.js***\n       Input : \n";
+
+    #[test]
+    fn unsupported_validator_node_error_placeholdered_after_mergeable_prefix() {
+        assert_eq!(
+            text_after_normalize(UNSUPPORTED_VALIDATOR_TEXT),
+            " * :heavy_exclamation_mark: ***Unsupported validator <js-error>***\n       Input : \n"
+        );
+        assert_eq!(
+            text_after_normalize(
+                " * :heavy_exclamation_mark: ***Unsupported validator Cannot find module 'x'***"
+            ),
+            " * :heavy_exclamation_mark: ***Unsupported validator <js-error>***"
+        );
+    }
+
+    #[test]
+    fn unsupported_validator_prefix_and_other_text_kept() {
+        for kept in [
+            " * :heavy_exclamation_mark: ***Unsupported validator Error: something else***",
+            " * :x: ***Unsupported validator Error: Cannot find module 'x'***",
+            " * :heavy_exclamation_mark: ***Unsupported filter Error: Cannot find module 'x'***",
+            " * :heavy_exclamation_mark: ***Unsupported validator Error: Cannot find module 'x'\nRequire stack:\n- app/relative.js***",
+            "Unsupported validator Error: Cannot find module 'x'",
+        ] {
+            assert_eq!(text_after_normalize(kept), kept);
         }
     }
 

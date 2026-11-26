@@ -770,6 +770,37 @@ fn action_error_mergeable_text_near_miss_kept() {
     find_body_diff(&mismatches(&golden, &changed));
 }
 
+/// Normalized check-run text whose errored description is `description`.
+fn errored_description(description: &str) -> Expected {
+    let mut run = observed();
+    run.requests[PATCH_INDEX].body = Some(check_run_text(&format!(
+        " * :heavy_exclamation_mark: ***{description}***\n       Input : \n"
+    )));
+    normalize(run, &ctx())
+}
+
+#[test]
+fn unsupported_validator_golden_matches_the_ports_own_message() {
+    let golden = errored_description(
+        "Unsupported validator Error: Cannot find module './validators/missing'\nRequire stack:\n- /app/lib/register.js\n- /app/index.js",
+    );
+    assert_eq!(
+        compare(
+            &golden,
+            &errored_description("Unsupported validator unknown validator 'missing'"),
+            Side::Port { undefined: false }
+        ),
+        Ok(())
+    );
+    for wrong in [
+        "Unsupported validator Failed to run the test",
+        "Unsupported filter unknown validator 'missing'",
+        "Unsupported validator ",
+    ] {
+        find_body_diff(&mismatches(&golden, &errored_description(wrong)));
+    }
+}
+
 #[test]
 fn rule_yaml_error_near_miss_kept() {
     let changed =

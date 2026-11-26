@@ -138,3 +138,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: approved. Pair reviewer: 0 BLOCKING, 1 MAJOR (the port limitation is a JS bug and a phase-2 constraint) — documented here and in the plan; the bug entry lands with the scenarios.
 - Verified: passes `cargo xtask ci` on its own; `cargo xtask ci --with-js` exit 0 on the full set (386 scenarios unchanged).
 - REVIEW-LOOP: REQUIRED — network contract, payload building and a normalization rule; the task reviewer confirms this commit's exact set including this entry.
+
+## Checkpoint 22b — "Unsupported validator" runtime text (normalizer part of Task 10.5)
+- The logical validators render "Unsupported validator " (mergeable-authored, kept exact) followed by Node's module-resolution error (`logicalConnectiveValidatorProcessor.js:30-38`); the Node part becomes `<js-error>` (design §5.4, controller ruling, same class as checkpoint 17) and matches the port's own one-line message. All other goldens unchanged (record --check over 390 scenarios).
+- REVIEW-LOOP: REQUIRED — normalization and comparison logic; the Task 6 reviewer reviews this commit's exact set including this entry. Verified to pass `cargo xtask ci` on its own.
