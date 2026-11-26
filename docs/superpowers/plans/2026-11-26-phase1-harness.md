@@ -307,6 +307,7 @@ Common steps for each task (do not repeat per area):
 
 Carried into Tasks 12 and 13 (review-log checkpoints 15–18):
 - Task 12: scenarios whose request paths contain special characters (space, `#`, `/`, non-ASCII), e.g. the labels action's `DELETE …/labels/{name}` — divergence decision 1 condition; `check_suite` and `status` payload fixtures (built from GitHub's webhook schema) and the 12 baseRef tests deferred from Task 10.2, observed through the merge action; the action-error comment becomes a §5.4 error site when a scenario reaches it.
+- Task 14: scenarios for `validators/stale.test.js` (13 tests, 20 cases with `test.each`; stale only runs on `schedule.repository`) via scheduler ticks and `now`.
 - Task 13: a `CONFIG_PATH` with special characters (decision 1 condition); app JWT validity after scheduler ticks.
 
 For Task 14:

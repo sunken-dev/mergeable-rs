@@ -128,3 +128,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: needs fixes (stale ownership and `test.each` rows, BUG-009 changeset scenario, a missing traceability link, stale doc comments) — all fixed, approved after four rounds.
 - Pair reviewer: 0 BLOCKING, 1 MAJOR (the classic Projects schemas were wrongly declared absent; they exist under renamed ids in GHES 3.16) — fixed; minors fixed.
 - REVIEW-LOOP: REQUIRED for both commits — the task reviewer confirms the complete staged set including this entry.
+
+## Checkpoint 21b — plan item for the deferred stale tests
+- Task 14 gains the `stale.test.js` scenarios deferred from Task 10.4.
+- REVIEW-LOOP: NOT REQUIRED — plan text only (pair reviewer, checkpoint 21).
