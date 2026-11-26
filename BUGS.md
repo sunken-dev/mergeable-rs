@@ -139,3 +139,75 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): `afterValidate` passes `Promise.all` an array of `undefined`, so a rejection from `checkIfMerged`, `getPR` or `mergePR` is an unhandled rejection and ends the Node 20 process (as BUG-003 and BUG-012); no error comment is posted and the processWorkflow catch never runs. Ordinary refusals such as "Pull Request is not mergeable" (405) or a merge conflict (409) therefore take the whole app down, except a refusal that mentions a required status check. Status events do not support the comment action, so no removeErrorComments read follows the crash.
 - Expected per docs: `docs/changelog.rst:110` (an action failure is reported with an error comment); `docs/actions/merge.rst` does not describe failure handling.
 - Status: preserved (phase 2)
+
+## BUG-016: USE_CONFIG_FROM_PULL_REQUEST can never switch the pull request config off
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/settings/lib/consts.js:2
+- Scenario(s): configuration/fetch/env_use_config_from_pull_request_false_is_ignored_fail
+- Behaviour (JS 2.17.3): the default of the `use_config_from_pull_request` setting is `(process.env.USE_CONFIG_FROM_PULL_REQUEST === 'true') || true`, which is always `true`. With `USE_CONFIG_FROM_PULL_REQUEST=false` and no settings file, a pull request that modifies `.github/mergeable.yml` is still checked with the config at its head sha (the recorded run requests the file list and the contents with `ref=<head sha>`). Only the `use_config_from_pull_request: false` setting in a settings file turns the feature off (configuration/fetch/settings_use_config_from_pull_request_false_reads_default_branch_fail). The sibling defaults `USE_CONFIG_CACHE` and `USE_ORG_AS_DEFAULT_CONFIG` (`|| false`) do follow their variables (configuration/cache/env_use_config_cache_true_caches_config_fail, configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail).
+- Expected per docs: the variable is not documented (`docs/configurable.rst` lists `USE_CONFIG_CACHE` only, `.env.template:27` `USE_ORG_AS_DEFAULT_CONFIG`); its name and the two sibling defaults show the intent that `false` disables the feature.
+- Status: preserved (phase 2)
+
+## BUG-017: the Push interceptor fails on every delivery, so a push never re-runs the checks of open pull requests
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/interceptors/push.js:25 (`Configuration.instanceWithContext(context)`), reference/mergeable/lib/configuration/configuration.js:119-123 (`context.globalSettings.use_config_from_pull_request`), reference/mergeable/lib/flex/flex.js:16-19 (interceptors run before `context.globalSettings` is set)
+- Scenario(s): configuration/cache/config_cache_push_adding_config_refetches_fail (the `GET /pulls` stub of the Push interceptor stays unused: no request lists the pull requests of the branch)
+- Behaviour (JS 2.17.3): the interceptor loads the config before the settings are fetched, so `fetchConfigFile` reads a property of `undefined` and throws. `instanceWithContext` catches it and returns a config with a GitHub API error; `logAndProcessConfigErrors` ignores events that are not supported by the checks action (`push`), so the failure is silent. A push that adds or modifies the config file therefore never lists the pull requests of the branch and never re-runs their checks. The main flow still processes the push delivery (it drops and reloads the cached config), which is why the config cache is refreshed. INFERENCE from the recorded requests (the TypeError itself is not visible on the wire).
+- Expected per docs: `docs/configuration.rst:241-243` ("If config file is changed in base branch, all the PR against the base branch will be re ran using the changed config file"; the app listens for `push`).
+- Status: preserved (phase 2)
+
+## BUG-018: the settings cache is never invalidated by a push
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/settings/settings.js:60 (`context.event !== 'push'`; the Mergeable context only has `eventName`, reference/mergeable/lib/context.js:9)
+- Scenario(s): settings/push_adding_settings_does_not_drop_cached_settings_fail
+- Behaviour (JS 2.17.3): `Settings.resetCache` compares `context.event`, which is always `undefined`, so it returns before it looks at the pushed files. With `USE_SETTINGS_CACHE=true`, a push that adds `.github/mergeable.settings.yml` does not drop the cached settings: the recorded deliveries after the push request no settings file and keep the old settings. The unit test passes only because it sets `context.event` itself. (`Configuration.resetCache` uses `eventName` and works: configuration/cache/config_cache_push_adding_config_refetches_fail.)
+- Expected per docs: `USE_SETTINGS_CACHE` and the settings files are not documented; the intent of the invalidation code (the same shape as `Configuration.resetCache`) is that a changed settings file is picked up after a push.
+- Status: preserved (phase 2)
+
+## BUG-019: pull request config detection ignores config_path and CONFIG_PATH
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/configuration.js:141 (`modifiedFiles.includes(Configuration.FILE_NAME)`, FILE_NAME is the fixed `.github/mergeable.yml`; line 159 uses the configurable name)
+- Scenario(s): configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail
+- Behaviour (JS 2.17.3): with `config_path: custom.yml` a pull request that modifies `.github/custom.yml` is not recognised as changing the config: the config is read from the default branch (no request with `ref=<head sha>`). A pull request modifying `.github/mergeable.yml` would be read at the head sha under the fixed name, whatever the configured file is. The Push interceptor (push.js:22) honours `CONFIG_PATH` but not the `config_path` setting.
+- Expected per docs: `docs/configurable.rst:9` ("CONFIG_PATH : The file path of the configuration for the bot"): the configured file is the bot's configuration.
+- Status: preserved (phase 2)
+
+## BUG-020: JIRA_STRICT_SSL cannot disable strict SSL (inferred, not observable)
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/options/jira.js:59
+- Scenario(s): none; the harness cannot observe it (all Jira traffic is plain HTTP to a local fake, and `strictSSL` only governs TLS certificate verification)
+- Behaviour (JS 2.17.3): `strictSSL: process.env.JIRA_STRICT_SSL || true` passes the raw string to jira-client. Any non-empty value, including `false`, is truthy, and an empty value falls back to `true`: strict SSL is always on. INFERENCE from the code only; not verified against jira-client.
+- Expected per docs: `docs/options/jira.rst:37-40` (JIRA_STRICT_SSL, "Force SSL while establishing connection", default yes): setting it to a false value should relax the check.
+- Status: preserved (phase 2)
+
+## BUG-021: a pull request that modifies the config but has no file at its head sha reports a TypeError
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/configuration.js:142-148 (`GithubAPI.getContent` returns `null` on 404, `yaml.safeLoad(null)` returns `null`), reference/mergeable/lib/configuration/configuration.js:10-19 (the constructor reads `this.settings.version` of `null`), reference/mergeable/lib/configuration/configuration.js:191-196 (`instanceWithContext` turns any other error into the GitHub API error text)
+- Scenario(s): configuration/head_branch_config_missing_error (the TypeError text of the check-run summary is masked by the normalizer)
+- Behaviour (JS 2.17.3): when the file list of a pull request names `.github/mergeable.yml` as added or modified but the contents request at the head sha answers 404, the check run is cancelled with title "Invalid Configuration" and the summary "Github API Error occurred while fetching the config file at .github/mergeable.yml \n Error from api: TypeError: Cannot read properties of null (reading 'version')". The JS unit test (`that instanceWithContext return error if mergeable.yml is not found on PRs`) expects a GitHub API error; the message the user sees is an internal TypeError.
+- Expected per docs: `docs/configuration.rst:232-240` describes only which file is used; the error text is not documented.
+- Status: preserved (phase 2)
+
+## BUG-022: invalid YAML in the default-branch config is reported as a GitHub API error, not as invalid YAML
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/configuration.js:176-200 (`instanceWithContext` tests `error instanceof yaml.YAMLException`); the default-branch config is parsed by Probot's config plugin (`@probot/octokit-plugin-config`), which throws a plain `Error`
+- Scenario(s): configuration/default_branch_invalid_yaml_error (the Probot plugin text of the summary is masked by the normalizer); configuration/errors/bad_yml_in_pull_request_config_invalid_configuration shows the only path that yields "Invalid YML format > "
+- Behaviour (JS 2.17.3): with an unparsable `.github/mergeable.yml` on the default branch the check run is cancelled with "Github API Error occurred while fetching the config file ... Error from api: Error: [@probot/octokit-plugin-config] Configuration could not be parsed from <contents URL> (invalid YAML)". The `BAD_YML` branch ("Invalid YML format > <js-yaml message>") is reachable only through a config modified by the pull request itself. The JS unit test (`bad YML`) mocks a `YAMLException` from the Probot call and therefore never sees this.
+- Expected per docs: no documentation of the error texts.
+- Status: preserved (phase 2)
+
+## BUG-023: project validator on an issues event ends in the internal-error comment
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/project.js:61 (`pr.head.repo.issues_url`), while project.js:10-13 lists `issues.*` as a supported event
+- Scenario(s): validators/project/issues_event_internal_error; the issues half of configuration/v1/advanced_config_pull_requests_and_issues_fail leaves the validator out because of it
+- Behaviour (JS 2.17.3): for an `issues` delivery `getPayload` returns the issue, which has no `head`, so `extractIssueIdsFromCards` throws a TypeError. The rule's error action posts the default issues error comment with the validator "INTERNAL ERROR" and a fenced stack trace (V8 text, masked by the js_stack rule). The validator never produces a pass or fail for issues.
+- Expected per docs: `docs/validators/project.rst:17` lists `issues.*` among the supported events.
+- Status: preserved (phase 2)

@@ -256,7 +256,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/changeset.test.js::that it validates must_include with all:true correctly | validators/changeset/must_include_all_md_files_pass, validators/changeset/must_include_all_not_md_file_fail |
 | validators/changeset.test.js::that it validates must_exclude with all:true correctly | validators/changeset/must_exclude_all_no_md_files_pass, validators/changeset/must_exclude_all_one_md_file_fail |
 | validators/changeset.test.js::correct files are considered based on file status setting | validators/changeset/files_status_filter_pass, validators/changeset/files_status_filter_must_exclude_fail |
-| validators/project.test.js::that mergeable is true when PR number is in Project | validators/project/pr_in_project_pass |
+| validators/project.test.js::that mergeable is true when PR number is in Project | validators/project/pr_in_project_pass; extra scenario for the supported issues.* event: validators/project/issues_event_internal_error (BUG-023) |
 | validators/project.test.js::that mergeable is false when PR number is not in Project | validators/project/pr_not_in_project_fail |
 | validators/project.test.js::test description is correct | validators/project/pr_not_in_project_fail |
 | validators/project.test.js::test deep validation works | validators/project/closed_issue_in_project_pass |
@@ -485,3 +485,66 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/merge.test.js::check that commit_title and commit_message options support templating | actions/merge/commit_title_and_message_templated_pass |
 | actions/merge.test.js::check that commit_title and commit_message options support empty string | actions/merge/empty_commit_title_and_message_pass |
 | actions/merge.test.js::check that commit_title and commit_message options do not escape html | actions/merge/commit_message_not_html_escaped_pass |
+| configuration/configuration.test.js::bad YML | configuration/errors/bad_yml_in_pull_request_config_invalid_configuration; extra scenario for the same case on the default branch: configuration/default_branch_invalid_yaml_error (BUG-022) |
+| configuration/configuration.test.js::No YML found | configuration/errors/no_yml_no_config_file_found |
+| configuration/configuration.test.js::wrong version | configuration/errors/wrong_version_invalid_configuration |
+| configuration/configuration.test.js::missing mergeable node | configuration/errors/missing_mergeable_node_invalid_configuration |
+| configuration/configuration.test.js::missing rule sets | configuration/errors/missing_rule_sets_invalid_configuration |
+| configuration/configuration.test.js::v2: non array rule set | configuration/errors/v2_non_array_rule_set_invalid_configuration |
+| configuration/configuration.test.js::v2: missing/typo in "validate" keyword multiple rule sets | configuration/errors/v2_missing_validate_keyword_invalid_configuration, configuration/errors/v2_typo_in_validate_keyword_invalid_configuration |
+| configuration/configuration.test.js::v2: non-array "validate" node | configuration/errors/v2_validate_null_invalid_configuration, configuration/errors/v2_validate_object_invalid_configuration |
+| configuration/configuration.test.js::v2: missing/typo in "when" keyword rule sets | configuration/errors/v2_missing_when_keyword_invalid_configuration |
+| configuration/configuration.test.js::multiple errors | configuration/errors/multiple_errors_invalid_configuration |
+| configuration/configuration.test.js::fetch from main branch if event is not pull_request | configuration/fetch/issues_event_reads_default_branch |
+| configuration/configuration.test.js::check config cache | configuration/cache/config_cache_second_delivery_not_fetched_fail, configuration/cache/env_use_config_cache_true_caches_config_fail |
+| configuration/configuration.test.js::check config cache fetch | configuration/cache/config_cache_second_delivery_not_fetched_fail |
+| configuration/configuration.test.js::check config cache invalidated on push events | configuration/cache/config_cache_push_adding_config_refetches_fail (BUG-017), configuration/cache/config_cache_push_without_config_change_keeps_cache_fail |
+| configuration/configuration.test.js::check config cache for org invalidated on push events | configuration/cache/config_cache_org_repository_push_drops_all_organization_keys_fail |
+| configuration/configuration.test.js::fetch from main branch if the event is PR relevant and file is not modified or added | configuration/fetch/file_not_modified_reads_default_branch_fail |
+| configuration/configuration.test.js::fetch from main branch if the event is PR relevant and PR is from a fork | configuration/fetch/fork_pull_request_reads_default_branch_fail |
+| configuration/configuration.test.js::fetch from head branch if the event is relevant to PR and file is modified or added | configuration/fetch/file_added_reads_head_branch_without_default_config_fail, configuration/fetch/file_modified_reads_head_branch_fail |
+| configuration/configuration.test.js::fetch from head branch if the event is relevant to PR and file is modified or added and cache is enabled | configuration/fetch/file_modified_with_config_cache_reads_head_branch_each_time_fail |
+| configuration/configuration.test.js::it loads correctly without version | configuration/v1/flat_config_default_pull_request_validators_fail |
+| configuration/configuration.test.js::that constructor loads settings correctly | configuration/v1/flat_config_default_pull_request_validators_fail |
+| configuration/configuration.test.js::that defaults are not injected when user defined configuration exists | configuration/v1/flat_config_user_config_without_defaults_pass |
+| configuration/configuration.test.js::that instanceWithContext returns the right Configuration | configuration/v1/flat_config_default_pull_request_validators_fail |
+| configuration/configuration.test.js::that instanceWithContext returns the right Configuration (pull_requests) | configuration/v1/pull_requests_node_pull_request_and_review_events_pass |
+| configuration/configuration.test.js::that instanceWithContext returns the right Configuration (issues) | configuration/v1/issues_node_fail_posts_default_issue_comment_fail, configuration/v1/issues_node_pass_posts_nothing_pass |
+| configuration/configuration.test.js::that instanceWithContext loads the configuration for stale correctly when specified for pull_requests and issues separately | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/configuration.test.js::that instanceWithContext return error if mergeable.yml is not found | configuration/errors/no_yml_no_config_file_found |
+| configuration/configuration.test.js::that instanceWithContext return error if mergeable.yml is not found on PRs | configuration/head_branch_config_missing_error (BUG-021) |
+| configuration/configuration.test.js::that if pass, fail or error is undefined in v2 config, the config will not break | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/configuration.test.js::that fetchConfigFile returns the right Configuration depending on USE_CONFIG_FROM_PULL_REQUEST env | configuration/fetch/env_use_config_from_pull_request_false_is_ignored_fail (BUG-016), configuration/fetch/settings_use_config_from_pull_request_false_reads_default_branch_fail |
+| configuration/configuration.test.js::that env USE_ORG_AS_DEFAULT_CONFIG correctly use org-wide config | configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail, configuration/org_default/org_default_config_merged_with_repository_config_fail, configuration/org_default/org_default_disabled_uses_repository_config_only_fail |
+| configuration/transformers/v1Config.test.js::no_empty using simple config  | configuration/v1/description_no_empty_simple_fail |
+| configuration/transformers/v1Config.test.js::no_empty using advanced config  | configuration/v1/description_no_empty_advanced_fail |
+| configuration/transformers/v1Config.test.js::no-empty using simple config  | configuration/v1/description_no_dash_empty_simple_fail |
+| configuration/transformers/v1Config.test.js::no-empty using advanced config  | configuration/v1/description_no_dash_empty_advanced_fail |
+| configuration/transformers/v1Config.test.js::No stale configuration | configuration/v1/pull_requests_title_default_checks_pass |
+| configuration/transformers/v1Config.test.js::Configuration in pulls only. | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/transformers/v1Config.test.js::Configuration in issues only | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/transformers/v1Config.test.js::Configuration in both pull and issues | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/transformers/v1Config.test.js::check that proper format is returned, including default pass, fail and error | configuration/v1/pull_requests_title_default_checks_error, configuration/v1/pull_requests_title_default_checks_fail, configuration/v1/pull_requests_title_default_checks_pass |
+| configuration/transformers/v1Config.test.js::checks that the content is tranformed correctly | configuration/v1/pull_requests_title_default_checks_fail |
+| configuration/transformers/v1Config.test.js::check all the simple config is transformed accurately | configuration/v1/issues_node_fail_posts_default_issue_comment_fail, configuration/v1/simple_config_pull_requests_with_exclude_and_issues_fail |
+| configuration/transformers/v1Config.test.js::checks all advanced config is transformed accurately | configuration/v1/advanced_config_pull_requests_and_issues_fail |
+| configuration/transformers/v1Config.test.js::check that and/or logic is transformed correctly | configuration/v1/flat_label_and_or_pass |
+| configuration/transformers/v2Config.test.js::pass, fail, error defaults will load when pull_request event is specified. | configuration/v2/pull_request_default_checks_error, configuration/v2/pull_request_default_checks_fail, configuration/v2/pull_request_default_checks_pass |
+| configuration/transformers/v2Config.test.js::pass, fail, error defaults will load when pull_request event is specified and user specified configs are not overridden. | configuration/v2/user_error_checks_kept_error, configuration/v2/user_fail_checks_kept_fail, configuration/v2/user_pass_checks_kept_pass, configuration/v2/user_pass_checks_kept_with_default_fail_fail |
+| configuration/transformers/v2Config.test.js::pass, fail, error defaults will load when pull_request is mixed with other events. | configuration/v2/mixed_issues_and_pull_request_defaults_fail |
+| configuration/transformers/v2Config.test.js::pass, fail, error defaults will load when issue_comment event is specified. | configuration/v2/issue_comment_default_checks_fail |
+| configuration/transformers/v2Config.test.js::pass, fail, error defaults will load when pull_request_review event is specified. | configuration/v2/pull_request_review_default_checks_fail |
+| configuration/transformers/v2Config.test.js::only pass, fail defaults ignore recipes that are not for pull_requests | configuration/v2/issues_rule_has_no_default_outputs_fail |
+| configuration/transformers/v2Config.test.js::default checks fill in missing required fields | configuration/v2/checks_defaults_fill_missing_fields_pass, configuration/v2/when_pull_requests_typo_never_matches |
+| configuration/transformers/v2Config.test.js::adding default only works for checks | configuration/v2/fail_comment_only_no_default_checks_fail |
+| configuration/transformers/v2Config.test.js::defaults are not added to all cases if no checks exists | configuration/v2/fail_comment_only_pass_posts_nothing_pass |
+| configuration/transformers/v2Config.test.js::defaults are not added to all cases if at least one checks exists | configuration/v2/fail_checks_adds_default_pass_and_error_fail, configuration/v2/fail_checks_adds_default_pass_and_error_pass |
+| settings/settings.test.js::bad YML | settings/bad_yml_settings_ignored_fail |
+| settings/settings.test.js::No YML | settings/no_settings_file_uses_defaults_fail |
+| settings/settings.test.js::wrong version | settings/wrong_version_settings_ignored_fail |
+| settings/settings.test.js::missing mergeable node | settings/missing_mergeable_node_uses_defaults_fail |
+| settings/settings.test.js::missing rule sets | settings/missing_rule_sets_uses_defaults_fail |
+| settings/settings.test.js::fetch the settings from first repo | settings/organization_settings_first_fail, settings/repository_settings_when_organization_has_none_fail |
+| settings/settings.test.js::check settings cache | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
+| settings/settings.test.js::check settings cache fetch | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
+| settings/settings.test.js::check settings cache invalidated on push events | settings/push_adding_settings_does_not_drop_cached_settings_fail (BUG-018) |

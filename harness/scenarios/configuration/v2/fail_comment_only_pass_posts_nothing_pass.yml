@@ -1,0 +1,73 @@
+source:
+  - "js:__tests__/unit/configuration/transformers/v2Config.test.js::defaults are not added to all cases if no checks exists"
+notes: "Same config with a passing title: pass and error stay empty, nothing is posted."
+files:
+  - repo: shine2lay/MergeableTest
+    path: ".github/mergeable.yml"
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.*
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'wip|work in progress'
+                message: 'This PR is work in progress.'
+          fail:
+            - do: comment
+              payload:
+                body: 'test Body'
+  - repo: shine2lay/.github
+    path: ".github/mergeable.settings.yml"
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 201
+        body_fixture: issues.create-comment
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"pull_request":{"title":"Test3 done"}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []
