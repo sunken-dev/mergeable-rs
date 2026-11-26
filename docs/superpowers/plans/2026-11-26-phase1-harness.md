@@ -308,6 +308,7 @@ Common steps for each task (do not repeat per area):
 
 Carried into Tasks 12 and 13 (review-log checkpoints 15–18):
 - Task 12: special-character request paths for divergence decision 1 (satisfied in Task 12.2 by an assignee check and a contents path; label names never reach a request path); `check_suite` and `status` payload fixtures (built from GitHub's webhook schema) and the 12 baseRef tests deferred from Task 10.2, observed through the merge action; the action-error comment becomes a §5.4 error site when a scenario reaches it.
+- Task 14: the two `mergeable.test.js` rows deferred from Task 13.2 (scheduler interval).
 - Task 14: scenarios for `validators/stale.test.js` (13 tests, 20 cases with `test.each`; stale only runs on `schedule.repository`) via scheduler ticks and `now`.
 - Task 13: the three `Filter#isEventSupported` tests deferred from Task 11 (need an issues-event payload); reach the `Invalid Filters` path (`processWorkflow.js:47-79`, a thrown filter) — its `summary` is raw `err.toString()`, a §5.4 error site to mask like the action-error comment.
 - Task 13: a `CONFIG_PATH` with special characters (decision 1 condition); app JWT validity after scheduler ticks.

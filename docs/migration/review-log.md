@@ -217,3 +217,6 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - BUG-024: the check run name carries the "Mergeable: " prefix twice (`createCheckName` applied in processWorkflow and again in `createChecks`); BUG-017 confirmed by recording (push never lists pull requests).
 - Task review: approved; minors fixed. The two-rule flex scenario now matches each check-run create by rule name (distinct ids), because a sequenced stub would race (pair reviewer).
 - REVIEW-LOOP: REQUIRED — 33 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 30b — plan item for the deferred mergeable.test.js rows
+- Task 14 gains the two `mergeable.test.js` rows deferred from Task 13.2. REVIEW-LOOP: NOT REQUIRED — plan text only.
