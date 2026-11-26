@@ -225,3 +225,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Octokit's "HttpError: …" message is library-authored (design §5.4); the webhook handler-error response (Probot's `{"error":"…"}` envelope, in scope per §6.1) and every known error site (errored descriptions, and/or items, "Error : " lines, the internal-error stack header, the action-error comment, the config "Error from api" item, the "Invalid Filters" summary) mask it as `<octokit-error>`, which matches the port's own one-line message there, never mergeable-authored text. Controller ruling under the pre-approved §5.4 class.
 - No committed golden changes; the 20 affected goldens are the new Task 13.3 scenarios.
 - REVIEW-LOOP: REQUIRED — normalization and comparison logic; the Task 6 reviewer reviews the exact set including this entry. Verified to pass `cargo xtask ci` on its own.
+
+## Checkpoint 31 — Task 13.3: GitHub API wrapper scenarios
+- 30 scenarios under `github/api/` and 68 TRACEABILITY rows for `api.test.js`; most rows map to existing scenarios (merge, labels and close crashes, pagination, review requests). New scenarios pin error branches (404 swallowing, rethrown errors, handler-error 500 responses) and pagination for files, comments and commits; Octokit's message is masked per f97293d.
+- BUG-025: `getIssues` returns undefined on a 404 (`api.js:219`) and milestone deep validation dereferences it (`deepValidation.js:23-25`), ending in an internal error. A handler error answered with a delivery 500 is not a process crash, so decision 2 does not apply.
+- Task review: needs fixes (unlogged BUG-025, notes contradicting a golden) — fixed. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 30 goldens; the task reviewer confirms the staged set including this entry.

@@ -1,0 +1,91 @@
+source:
+  - "js:__tests__/unit/github/api.test.js::searchIssuesAndPR that error are re-thrown"
+notes: "The merge action of a status delivery searches the open pull requests of the commit; GET search/issues answers 500 and the awaited rejection reaches processWorkflow. The Comment action does not support status events, so no action-error comment is posted and the delivery ends with no write."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: status.*
+          validate:
+            - do: baseRef
+              must_exclude:
+                regex: 'never-in-ref'
+          pass:
+            - do: merge
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/commits/9c66d957e026260fb6725c54b631991a54028672/pulls
+    responses:
+      - status: 200
+        body_fixture: repos.list-pull-requests-associated-with-commit
+        body_items: [{"state":"open","base":{"ref":"master","label":"shine2lay:master"}}]
+  - request:
+      method: GET
+      path: /search/issues
+    responses:
+      - status: 500
+        body: {"message":"Server Error","documentation_url":"https://docs.github.com/rest"}
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 201
+        body_fixture: issues.create-comment
+events:
+  - event: status
+    fixture: status.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: >-
+      /repos/shine2lay/MergeableTest/commits/9c66d957e026260fb6725c54b631991a54028672/pulls
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /search/issues
+    query:
+      order:
+      - desc
+      per_page:
+      - "20"
+      q:
+      - repo:shine2lay/MergeableTest is:open 9c66d957e026260fb6725c54b631991a54028672
+      sort:
+      - updated
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

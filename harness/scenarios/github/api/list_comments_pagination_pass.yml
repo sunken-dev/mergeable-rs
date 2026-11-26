@@ -1,0 +1,138 @@
+source:
+  - "js:__tests__/unit/github/api.test.js::listComments return correct data if no error"
+  - "js:__tests__/unit/github/api.test.js::listComments that pagination is used"
+notes: "35 comments in two pages; the last comment, on page 2, is the one the lastComment validator must find."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: lastComment
+              must_include:
+                regex: 'xyz'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+      query:
+        page: "2"
+    responses:
+      - status: 200
+        body_fixture: issues.list-comments
+        body_items: [{"body":"comment 30","user":{"login":"creator"}},{"body":"comment 31","user":{"login":"creator"}},{"body":"comment 32","user":{"login":"creator"}},{"body":"comment 33","user":{"login":"creator"}},{"body":"xyz","user":{"login":"creator"}}]
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 200
+        headers:
+          link: '<{{fake_server}}/api/v3/repos/shine2lay/MergeableTest/issues/49/comments?page=2>; rel="next"'
+        body_fixture: issues.list-comments
+        body_items: [{"body":"comment 0","user":{"login":"creator"}},{"body":"comment 1","user":{"login":"creator"}},{"body":"comment 2","user":{"login":"creator"}},{"body":"comment 3","user":{"login":"creator"}},{"body":"comment 4","user":{"login":"creator"}},{"body":"comment 5","user":{"login":"creator"}},{"body":"comment 6","user":{"login":"creator"}},{"body":"comment 7","user":{"login":"creator"}},{"body":"comment 8","user":{"login":"creator"}},{"body":"comment 9","user":{"login":"creator"}},{"body":"comment 10","user":{"login":"creator"}},{"body":"comment 11","user":{"login":"creator"}},{"body":"comment 12","user":{"login":"creator"}},{"body":"comment 13","user":{"login":"creator"}},{"body":"comment 14","user":{"login":"creator"}},{"body":"comment 15","user":{"login":"creator"}},{"body":"comment 16","user":{"login":"creator"}},{"body":"comment 17","user":{"login":"creator"}},{"body":"comment 18","user":{"login":"creator"}},{"body":"comment 19","user":{"login":"creator"}},{"body":"comment 20","user":{"login":"creator"}},{"body":"comment 21","user":{"login":"creator"}},{"body":"comment 22","user":{"login":"creator"}},{"body":"comment 23","user":{"login":"creator"}},{"body":"comment 24","user":{"login":"creator"}},{"body":"comment 25","user":{"login":"creator"}},{"body":"comment 26","user":{"login":"creator"}},{"body":"comment 27","user":{"login":"creator"}},{"body":"comment 28","user":{"login":"creator"}},{"body":"comment 29","user":{"login":"creator"}}]
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query:
+      page:
+      - "2"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query:
+      page:
+      - "2"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 6

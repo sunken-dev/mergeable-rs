@@ -561,6 +561,74 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | flex/flex.test.js::Multiple Whens | flex/multiple_whens_pull_request_then_issues_pass |
 | flex/flex.test.js::isEventInContext is working only for correct event | flex/event_in_context_only_matching_when_runs_pass |
 | flex/flex.test.js::Error handling | flex/validator_error_runs_error_actions_only_error; a validator promise that rejects (the JS test's mock) is reachable through validators/project/issues_event_internal_error (BUG-023) |
+| github/api.test.js::listFiles return correct data if no error | validators/changeset/must_include_array_first_pass, github/api/list_files_pagination_pass |
+| github/api.test.js::listFiles that pagination is used | github/api/list_files_pagination_pass |
+| github/api.test.js::listFiles that error are re-thrown | github/api/list_files_error_config_check_invalid_configuration, github/api/list_files_error_validator_error |
+| github/api.test.js::searchIssuesAndPR return correct data if no error | actions/merge/status_event_pass |
+| github/api.test.js::searchIssuesAndPR that error are re-thrown | github/api/search_issues_and_pr_error_rethrown |
+| github/api.test.js::getContent return correct data if no error | validators/contents/pr_diff_content_clean_pass |
+| github/api.test.js::getContent that 404 are simply returned null | validators/contents/content_not_found_fail, configuration/errors/no_yml_no_config_file_found |
+| github/api.test.js::getContent that error are re-thrown | github/api/get_content_error_rethrown |
+| github/api.test.js::createChecks return correct data if no error | actions/checks/default_checks_created_and_completed_pass |
+| github/api.test.js::createChecks that error are re-thrown | github/api/create_checks_error_rethrown |
+| github/api.test.js::updateChecks return correct data if no error | actions/checks/default_checks_created_and_completed_pass |
+| github/api.test.js::updateChecks that error are re-thrown | github/api/update_checks_error_rethrown |
+| github/api.test.js::listLabelsOnIssue return correct data if no error | validators/label/include_abc_pass, actions/labels/add_appends_to_existing_pass |
+| github/api.test.js::listLabelsOnIssue that error are re-thrown | github/api/list_labels_error_rethrown, github/api/list_labels_on_issue_error_in_labels_action |
+| github/api.test.js::addLabels return correct data if no error | actions/labels/labels_default_mode_add_pass |
+| github/api.test.js::addLabels that error are re-thrown | actions/labels/mode_add_write_failure_crash (BUG-012) |
+| github/api.test.js::setLabels return correct data if no error | actions/labels/labels_mode_replace_pass |
+| github/api.test.js::setLabels that error are re-thrown | github/api/set_labels_error_rethrown |
+| github/api.test.js::addAssignees return correct data if no error | actions/assign/assignees_added_pass |
+| github/api.test.js::addAssignees that error are re-thrown | github/api/add_assignees_error_rethrown |
+| github/api.test.js::checkUserCanBeAssigned return correct data if no error | actions/assign/only_authorized_assignees_pass |
+| github/api.test.js::checkUserCanBeAssigned that 404 are simply returned null | actions/assign/only_authorized_assignees_pass, actions/assign/no_authorized_assignees_pass |
+| github/api.test.js::checkUserCanBeAssigned that error are re-thrown | github/api/check_user_can_be_assigned_error_rethrown |
+| github/api.test.js::createComment return correct data if no error | actions/comment/pull_request_event_creates_comment_pass |
+| github/api.test.js::createComment that error are re-thrown | actions/comment/post_failure_crash (BUG-003) |
+| github/api.test.js::listComments return correct data if no error | validators/lastComment/must_include_last_comment_pass, actions/comment/old_bot_comment_deleted_pass |
+| github/api.test.js::listComments that pagination is used | github/api/list_comments_pagination_pass |
+| github/api.test.js::listComments that error are re-thrown | github/api/list_comments_error_rethrown |
+| github/api.test.js::deleteComment return correct data if no error | actions/comment/old_bot_comment_deleted_pass |
+| github/api.test.js::deleteComment that error are NOT thrown for 404 | github/api/delete_comment_not_found_swallowed_pass |
+| github/api.test.js::deleteComment that error are re-thrown | github/api/delete_comment_error_rethrown |
+| github/api.test.js::updateIssues return correct data if no error | actions/close/issues_event_closed_pass |
+| github/api.test.js::updateIssues that error are re-thrown | actions/close/write_failure_crash (BUG-012) |
+| github/api.test.js::getIssues return correct data if no error | validators/milestone/deep_closes_issue_pass |
+| github/api.test.js::getIssues that 404 are simply returned null | github/api/get_issues_not_found_internal_error (BUG-025) |
+| github/api.test.js::getIssues that error are re-thrown | github/api/get_issues_error_rethrown |
+| github/api.test.js::listMembersInOrg return correct data if no error | validators/author/one_of_team_member_pass |
+| github/api.test.js::listMembersInOrg that error are re-thrown | github/api/list_members_in_org_error_rethrown |
+| github/api.test.js::getMembershipForUserInOrg return correct data if no error | validators/author/team_member_pass, validators/author/team_must_include_not_member_fail (BUG-007) |
+| github/api.test.js::getMembershipForUserInOrg that error are re-thrown | github/api/get_membership_for_user_in_org_error_rethrown |
+| github/api.test.js::projectListColumns return correct data if no error | validators/project/pr_in_project_pass |
+| github/api.test.js::projectListColumns that error are re-thrown | github/api/project_list_columns_error_rethrown |
+| github/api.test.js::projectListForRepo return correct data if no error | validators/project/pr_in_project_pass |
+| github/api.test.js::projectListForRepo that error are re-thrown | github/api/project_list_for_repo_error_rethrown |
+| github/api.test.js::projectListCards return correct data if no error | validators/project/pr_in_project_pass |
+| github/api.test.js::projectListCards that error are re-thrown | github/api/project_list_cards_error_rethrown |
+| github/api.test.js::listCollaborators return correct data if no error | actions/request_review/collaborator_requested_pass |
+| github/api.test.js::listCollaborators that error are re-thrown | github/api/list_collaborators_error_rethrown |
+| github/api.test.js::getAllTopics return correct data if no error | filters/repository/topics_must_include_pass |
+| github/api.test.js::getAllTopics that error are re-thrown | github/api/get_all_topics_error_rethrown (BUG-024) |
+| github/api.test.js::compareCommits return correct data if no error | validators/approvals/owners_file_type_js_matches |
+| github/api.test.js::compareCommits that error are re-thrown | github/api/compare_commits_error_rethrown |
+| github/api.test.js::checkIfMerged return correct data if no error | actions/merge/already_merged_not_merged_pass, actions/merge/pull_request_event_pass |
+| github/api.test.js::checkIfMerged that error are re-thrown | actions/merge/check_if_merged_error_crash (BUG-015) |
+| github/api.test.js::mergePR return correct data if no error | actions/merge/pull_request_event_pass |
+| github/api.test.js::mergePR that error are re-thrown | actions/merge/not_mergeable_crash (BUG-015), actions/merge/required_status_check_refused_skipped_pass |
+| github/api.test.js::requestReviewers return correct data if no error | actions/request_review/collaborator_requested_pass |
+| github/api.test.js::requestReviewers that error are NOT re-thrown | actions/request_review/request_rejected_swallowed_pass |
+| github/api.test.js::getPR return correct data if no error | actions/merge/pull_request_event_pass, actions/checks/completed_issue_comment_pass |
+| github/api.test.js::getPR that error are re-thrown | github/api/get_pr_error_rethrown |
+| github/api.test.js::listPR return correct data if no error | unreachable through the app: pulls.list is called only by the Push interceptor (push.js:32), which never gets that far because the config load fails first (BUG-017; interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing) |
+| github/api.test.js::listPR that error are re-thrown | unreachable through the app: pulls.list is called only by the Push interceptor (push.js:32), which never gets that far because the config load fails first (BUG-017; interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing) |
+| github/api.test.js::listReviews return correct data if no error | validators/approvals/min_above_pass |
+| github/api.test.js::listReviews that pagination is used | validators/approvals/required_more_than_30_reviews_pass |
+| github/api.test.js::listReviews that error are re-thrown | github/api/list_reviews_error_rethrown |
+| github/api.test.js::listCommits return correct data if no error | validators/commit/message_regex_all_commits_match_pass |
+| github/api.test.js::listCommits that pagination is used | github/api/list_commits_pagination_pass |
+| github/api.test.js::listCommits that error are NOT re-thrown | github/api/list_commits_error_rethrown |
 | interceptors/checkReRun.test.js::context is not modified if pre conditions are not met | interceptors/check_rerun/action_created_ignored_runs_nothing, interceptors/check_rerun/rerequested_without_pull_requests_ignored_runs_nothing, interceptors/check_rerun/rerequested_without_output_ignored_runs_nothing, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
 | interceptors/checkReRun.test.js::#possibleInjection | interceptors/check_rerun/rerequested_id_mismatch_ignored_runs_nothing |
 | interceptors/checkReRun.test.js::#process | interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail |

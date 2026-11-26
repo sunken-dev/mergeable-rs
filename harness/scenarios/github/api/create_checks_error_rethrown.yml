@@ -1,0 +1,76 @@
+source:
+  - "js:__tests__/unit/github/api.test.js::createChecks that error are re-thrown"
+notes: "POST check-runs answers 500 in the checks action's beforeValidate. The rejection is thrown by processWorkflow before the rule's actions run under its action-error handling, so it reaches Probot's webhook handler: the delivery fails with 500 (handler error) and no comment is posted and no check run exists."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/check-runs
+    responses:
+      - status: 500
+        body: {"message":"Server Error","documentation_url":"https://docs.github.com/rest"}
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 500
+    body: "{\"error\":\"<octokit-error>\"}"
+  http: []
+  ordering: []

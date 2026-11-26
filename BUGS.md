@@ -216,7 +216,16 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 
 - Kind: behaviour
 - Found in: reference/mergeable/lib/flex/lib/processWorkflow.js:55 (`name: createCheckName(rule.name)`), reference/mergeable/lib/actions/checks.js:10 (`params.name = createCheckName(params.name)` in `createChecks`, called by `Checks.run`), reference/mergeable/lib/actions/lib/createCheckName.js
-- Scenario(s): filters/filter/rejecting_filter_cancels_check_run_error
+- Scenario(s): filters/filter/rejecting_filter_cancels_check_run_error, github/api/get_all_topics_error_rethrown
 - Behaviour (JS 2.17.3): when a filter promise rejects, processWorkflow posts the cancelled "Invalid Filters" check run through `Checks.run`, which applies `createCheckName` to a name that already went through it. A rule named "Author gate" gets the check name "Mergeable: Mergeable: Author gate"; a rule without a name gets "Mergeable: Mergeable". Every other check run uses one prefix ("Mergeable: <rule name>" or "Mergeable"). INFERENCE (not verified on GitHub): the doubled name makes this run a separate check, not the rule's check.
 - Expected per docs: `docs/configuration.rst:44` (`name: check name A`): the rule's `name` is the name of its check run; a doubled prefix is not described. Every other check run of a named rule has the single prefix (for example actions/checks scenarios).
+- Status: preserved (phase 2)
+
+## BUG-025: a 404 for an issue closed by the pull request ends in an internal-error check run
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/github/api.js:219 (`getIssues` returns undefined on 404), reference/mergeable/lib/validators/options_processor/deepValidation.js:23-25 (`issue.data[property]` on that result), called from reference/mergeable/lib/validators/milestone.js:54
+- Scenario(s): github/api/get_issues_not_found_internal_error
+- Behaviour (JS 2.17.3): when the milestone validator's deep validation reads an issue the pull request closes (`closes #1`) and GitHub answers 404 (deleted, or a number in another repository), `getIssues` swallows the 404 and returns undefined; `checkIfIssueHaveProperty` then reads `.data` of undefined and throws a TypeError. The check run ends with the validator "INTERNAL ERROR" (V8 text, masked) instead of a failed milestone check. Other errors are rethrown (github/api/get_issues_error_rethrown).
+- Expected per docs: `docs/validators/milestone.rst` describes deep validation of closed issues; a missing issue is not described, and the intent of swallowing the 404 is to skip it.
 - Status: preserved (phase 2)
