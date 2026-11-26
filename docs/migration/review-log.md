@@ -155,3 +155,6 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: approved; minors (TRACEABILITY header defines the row labels and the status-only observation) fixed.
 - Pair reviewer: 0 BLOCKING, 0 MAJOR; the `Invalid Filters` path (`processWorkflow.js:47-79`) and the three `Filter#isEventSupported` tests go to Task 13.
 - REVIEW-LOOP: REQUIRED for the scenarios (task reviewer confirms the staged set including this entry); NOT REQUIRED for the fixture commit.
+
+## Checkpoint 23b — plan items from Task 11
+- Task 13 gains the three `Filter#isEventSupported` tests and the `Invalid Filters` error site. REVIEW-LOOP: NOT REQUIRED — plan text only.
