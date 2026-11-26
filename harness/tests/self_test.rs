@@ -42,6 +42,7 @@ fn ctx() -> NormalizeCtx {
         app_id: "1".into(),
         app_key: harness_key().to_public_key(),
         now: jiff::Timestamp::from_second(NOW).unwrap(),
+        clock_end: jiff::Timestamp::from_second(NOW).unwrap(),
     }
 }
 
@@ -125,6 +126,7 @@ fn observed() -> Observed {
         ],
         jira_requests: vec![jira],
         web_requests: vec![diff],
+        proxy_requests: Vec::new(),
         deliveries: vec![DeliveryResult {
             status: 200,
             body: "ok".into(),
@@ -1328,4 +1330,115 @@ fn earlier_write_gets_no_derived_constraint() {
         "{:?}",
         golden.ordering
     );
+}
+
+const METRICS_BODY: &str = concat!(
+    "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n",
+    "# TYPE github_ratelimit_remaining_total gauge\n",
+    "github_ratelimit_remaining_total{installationId=\"1\"} 4999\n",
+    "\n",
+    "# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n",
+    "# TYPE http_request_duration_seconds histogram\n",
+    "http_request_duration_seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "http_request_duration_seconds_bucket{le=\"+Inf\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "http_request_duration_seconds_sum{route=\"/nope\",method=\"GET\",status=\"4XX\"} 0.001028805\n",
+    "http_request_duration_seconds_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "\n",
+    "# HELP http_requests_total Counter for total requests received\n",
+    "# TYPE http_requests_total counter\n",
+    "http_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "\n",
+    "# HELP http_response_length_bytes Content-Length of HTTP response\n",
+    "# TYPE http_response_length_bytes histogram\n",
+    "http_response_length_bytes_bucket{le=\"5\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "\n",
+    "# HELP nodejsx_custom A family that only resembles the runtime prefix\n",
+    "# TYPE nodejsx_custom gauge\n",
+    "nodejsx_custom 1\n",
+    "\n",
+    "# HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.\n",
+    "# TYPE process_cpu_user_seconds_total counter\n",
+    "process_cpu_user_seconds_total 0.123803\n",
+    "\n",
+    "# HELP nodejs_heap_size_used_bytes Process heap size used from Node.js in bytes.\n",
+    "# TYPE nodejs_heap_size_used_bytes gauge\n",
+    "nodejs_heap_size_used_bytes 24862376\n",
+);
+
+/// The realistic run with `body` as the response to its `GET /metrics`.
+fn metrics_run(body: &str) -> Expected {
+    let mut run = observed();
+    assert_eq!(run.http[0].path, "/metrics");
+    body.clone_into(&mut run.http[0].body);
+    normalize(run, &ctx())
+}
+
+/// Whether a run whose metrics differ from [`METRICS_BODY`] by `from` -> `to` is detected.
+fn metrics_change_detected(from: &str, to: &str) -> bool {
+    assert!(METRICS_BODY.contains(from), "{from}");
+    compare(
+        &metrics_run(METRICS_BODY),
+        &metrics_run(&METRICS_BODY.replacen(from, to, 1)),
+        Side::Reference,
+    )
+    .is_err()
+}
+
+#[test]
+fn rule_metrics_runtime_near_miss_kept() {
+    for (from, to) in [
+        ("installationId=\"1\"} 4999", "installationId=\"2\"} 4999"),
+        ("4999", "4998"),
+        (
+            "http_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1",
+            "http_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 2",
+        ),
+        ("nodejsx_custom 1", "nodejsx_custom 2"),
+    ] {
+        assert!(metrics_change_detected(from, to), "{from} -> {to}");
+    }
+    for (from, to) in [
+        (
+            "process_cpu_user_seconds_total 0.123803",
+            "process_cpu_user_seconds_total 0.2",
+        ),
+        (
+            "nodejs_heap_size_used_bytes 24862376",
+            "nodejs_heap_size_used_bytes 1",
+        ),
+    ] {
+        assert!(!metrics_change_detected(from, to), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn rule_metrics_timing_near_miss_kept() {
+    for (from, to) in [
+        (
+            "_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1",
+            "_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 2",
+        ),
+        ("_count{route=\"/nope\"", "_count{route=\"/other\""),
+        ("_sum{route=\"/nope\"", "_sum{route=\"/other\""),
+        ("bucket{le=\"0.05\"", "bucket{le=\"0.1\""),
+        (
+            "bucket{le=\"0.05\",route=\"/nope\"",
+            "bucket{le=\"0.05\",route=\"/x\"",
+        ),
+        (
+            "length_bytes_bucket{le=\"5\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1",
+            "length_bytes_bucket{le=\"5\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 0",
+        ),
+    ] {
+        assert!(metrics_change_detected(from, to), "{from} -> {to}");
+    }
+    for (from, to) in [
+        (
+            "seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1",
+            "seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 0",
+        ),
+        ("0.001028805", "0.5"),
+    ] {
+        assert!(!metrics_change_detected(from, to), "{from} -> {to}");
+    }
 }

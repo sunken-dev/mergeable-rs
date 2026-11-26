@@ -12,10 +12,11 @@ use anyhow::{Context as _, bail};
 
 use crate::docker::{
     self, Container, CoverageVolume, Forward, JS_SUT_IMAGE, Network, RELAY_GITHUB_PORT,
-    RELAY_JIRA_PORT, RELAY_WEB_PORT, Relay, SUT_PORT,
+    RELAY_JIRA_PORT, RELAY_PROXY_PORT, RELAY_WEB_PORT, Relay, SUT_PORT,
 };
 use crate::keys::test_private_key_pem;
 use crate::observe::{FakeIdentity, Fakes, HostView, IDENTITY_PATH};
+use crate::scenario::Redis;
 use crate::webhook::WEBHOOK_SECRET;
 
 /// GitHub App id the SUT is configured with (`APP_ID`).
@@ -48,6 +49,8 @@ pub struct SutEnv {
     /// What each forwarded relay port must answer at [`IDENTITY_PATH`]; checked
     /// by [`RunningSut::verify_fakes`].
     pub identities: Vec<FakeIdentity>,
+    /// A Redis to start on the run's internal network (JS SUT only).
+    pub redis: Option<Redis>,
 }
 
 impl SutEnv {
@@ -93,12 +96,17 @@ impl SutEnv {
                 relay_port: RELAY_WEB_PORT,
                 host_port: local_port(&fakes.web.base(HostView::Local))?,
             },
+            Forward {
+                relay_port: RELAY_PROXY_PORT,
+                host_port: local_port(&fakes.proxy.base(HostView::Local))?,
+            },
         ];
         Ok(Self {
             vars,
             coverage_dir: None,
             forwards,
             identities: fakes.identities(),
+            redis: None,
         })
     }
 }
@@ -140,6 +148,10 @@ impl Sut for JsSut {
             .get("WEBHOOK_SECRET")
             .cloned()
             .unwrap_or_else(|| WEBHOOK_SECRET.to_owned());
+        if let Some(redis) = &env.redis {
+            running.redis =
+                Some(docker::start_redis(network, &run_id, redis.requirepass.as_deref()).await?);
+        }
         let relay = Relay::start(network, &run_id, &env.forwards, &[]).await?;
         running.relay = Some(relay);
         running.verify_fakes().await?;
@@ -163,11 +175,12 @@ impl Sut for JsSut {
     }
 }
 
-/// A started SUT. Dropping it removes everything it created: the SUT and relay
-/// containers first, then the coverage volume and the network.
+/// A started SUT. Dropping it removes everything it created: the SUT, relay
+/// and Redis containers first, then the coverage volume and the network.
 pub struct RunningSut {
     container: Option<Container>,
     relay: Option<Relay>,
+    redis: Option<Container>,
     coverage: Option<CoverageVolume>,
     coverage_dir: Option<PathBuf>,
     network: Option<Network>,
@@ -180,6 +193,7 @@ impl RunningSut {
         Self {
             container: None,
             relay: None,
+            redis: None,
             coverage: None,
             coverage_dir: None,
             network: Some(network),
@@ -227,6 +241,18 @@ impl RunningSut {
             }
         }
         bail!("no identity check attempts configured")
+    }
+
+    /// The SUT container, for diagnostics and tests.
+    #[must_use]
+    pub fn sut_container(&self) -> Option<&Container> {
+        self.container.as_ref()
+    }
+
+    /// The Redis container of a scenario with `redis:`, for diagnostics and tests.
+    #[must_use]
+    pub fn redis_container(&self) -> Option<&Container> {
+        self.redis.as_ref()
     }
 
     /// The relay container, for diagnostics and tests that tamper with the network path.
@@ -297,14 +323,52 @@ impl RunningSut {
         headers: &[(&str, &str)],
         body: &[u8],
     ) -> anyhow::Result<SutResponse> {
+        self.request_port(SUT_PORT, method, path, headers, body)
+            .await
+    }
+
+    /// Advances the SUT's fake clock by `ms` milliseconds through the
+    /// preload's control server (scheduler mode, see
+    /// `harness/js-sut/preload.cjs`), which fires the due intervals.
+    ///
+    /// # Errors
+    /// Fails when the control server does not answer 200.
+    pub async fn tick(&self, ms: u64) -> anyhow::Result<()> {
+        let response = self
+            .request_port(
+                crate::run::CONTROL_PORT,
+                "POST",
+                &format!("/__harness/tick?ms={ms}"),
+                &[],
+                b"",
+            )
+            .await?;
+        if response.status != 200 {
+            bail!(
+                "tick {ms} ms answered {}: {} (is the scheduler mode on?)",
+                response.status,
+                response.body
+            );
+        }
+        Ok(())
+    }
+
+    async fn request_port(
+        &self,
+        port: u16,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> anyhow::Result<SutResponse> {
         let relay = self.relay.as_ref().context("SUT stopped")?;
         let raw = relay
             .container()
             .exec_with_input(
                 // -t 0.1: exit right after the SUT closes; stdin stays open
                 // meanwhile because Node aborts a half-closed request.
-                &["socat", "-t", "0.1", "-", &format!("TCP:sut:{SUT_PORT}")],
-                &http_request(method, path, headers, body),
+                &["socat", "-t", "0.1", "-", &format!("TCP:sut:{port}")],
+                &http_request(port, method, path, headers, body),
                 REQUEST_TIMEOUT,
             )
             .await?;
@@ -350,8 +414,14 @@ pub struct SutResponse {
 }
 
 /// An HTTP/1.0 request: the SUT answers without chunking and closes the connection.
-fn http_request(method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
-    let mut head = format!("{method} {path} HTTP/1.0\r\nHost: sut:{SUT_PORT}\r\n");
+fn http_request(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> Vec<u8> {
+    let mut head = format!("{method} {path} HTTP/1.0\r\nHost: sut:{port}\r\n");
     for (name, value) in headers {
         let _ = write!(head, "{name}: {value}\r\n");
     }
@@ -393,6 +463,7 @@ impl Drop for RunningSut {
     fn drop(&mut self) {
         drop(self.container.take());
         drop(self.relay.take());
+        drop(self.redis.take());
         drop(self.coverage.take());
         drop(self.network.take());
     }
@@ -443,6 +514,7 @@ async fn request_count(fakes: &Fakes) -> usize {
     fakes.github.recorded().await.len()
         + fakes.jira.recorded().await.len()
         + fakes.web.recorded().await.len()
+        + fakes.proxy.recorded().await.len()
 }
 
 /// Waits until no fake has received a request for `settle`, at most `max`.
@@ -599,7 +671,7 @@ mod tests {
 
     #[test]
     fn request_is_http_1_0_with_length_and_close() {
-        let bytes = http_request("POST", "/x", &[("x-a", "b")], b"{}");
+        let bytes = http_request(SUT_PORT, "POST", "/x", &[("x-a", "b")], b"{}");
         assert_eq!(
             String::from_utf8(bytes).unwrap(),
             "POST /x HTTP/1.0\r\nHost: sut:3000\r\nx-a: b\r\ncontent-length: 2\r\n\r\n{}"

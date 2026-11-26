@@ -2,9 +2,7 @@
 //!
 //! A scenario in which the SUT exits is recorded several times and must
 //! satisfy the crash rules of `harness::run` (bugs, `racy_reads`, identical
-//! runs). Their scheduler rule rejects every crashing scenario with
-//! `MERGEABLE_SCHEDULER=true`; that is stricter than the rule itself (only a
-//! crash after a tick) and a known coverage gap, not the policy.
+//! runs, no scheduler tick, no randomly delayed scheduler run).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -244,6 +242,7 @@ mod tests {
             requests: Vec::new(),
             jira_requests: Vec::new(),
             web_requests: Vec::new(),
+            proxy_requests: Vec::new(),
             deliveries: vec![DeliveryResult {
                 status,
                 body: "ok".into(),

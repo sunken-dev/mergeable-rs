@@ -12,6 +12,38 @@
 //! with `body_items` (see [`StubResponse`]). The loader resolves fixtures into
 //! `body`, so a loaded scenario carries plain bodies only.
 //!
+//! # Triggers
+//!
+//! A scenario either lists `events` (webhook deliveries) and `http` (calls
+//! to the SUT, before the events or, with `after_events`, after them), or
+//! `steps`: one ordered list of `delivery`, `tick` and `http` items. A
+//! `tick: <ms>` advances the SUT's fake clock and fires its due scheduler
+//! intervals (`POST /__harness/tick` on the preload's control port). The
+//! harness runs the JS SUT in the preload's scheduler mode whenever the
+//! scenario has a tick or sets `MERGEABLE_SCHEDULER=true`. An `http` call
+//! may carry `headers`, a `body` and `sign: true` (adds
+//! `x-hub-signature-256` for the body under the run's webhook secret).
+//!
+//! # Redis
+//!
+//! `redis: {}` (or `redis: {requirepass: <password>}`) starts a throwaway
+//! Redis reachable from the SUT as `redis:6379` on the run's internal network
+//! only. The scenario's `env` points the app at it (`CACHE_STORAGE=redis`,
+//! `CACHE_REDIS_HOST=redis`, ...).
+//!
+//! # Webhook proxy
+//!
+//! Every run has a fourth fake, the webhook proxy, reachable from the SUT
+//! through the relay and identity-guarded like the others. A scenario points
+//! the app at it with `env: {WEBHOOK_PROXY_URL: "{{fake_proxy}}/<channel>"}`;
+//! `{{fake_github}}`, `{{fake_jira}}`, `{{fake_web}}` and `{{fake_proxy}}`
+//! in `env` values are replaced by the fakes' base URLs as the SUT sees them.
+//! The proxy has no stubs: every request to it is recorded
+//! (`expected.proxy_requests`, omitted when empty) and, being unanswered, fails
+//! the run. The JS app never contacts it: Probot needs `smee-client` for a
+//! webhook proxy, a devDependency of the reference that the production
+//! install in the JS SUT image leaves out (see `harness/js-sut/README.md`).
+//!
 //! # Presets
 //!
 //! `presets: [<name>, ...]` adds the GitHub stubs of each stub preset
@@ -74,6 +106,14 @@ pub enum ScenarioError {
         list: &'static str,
         /// Index of the stub within that list.
         index: usize,
+    },
+    /// `steps` is combined with `events`/`http`, or a step is invalid.
+    #[error("{}: {problem}", path.display())]
+    InvalidSteps {
+        /// Offending file.
+        path: PathBuf,
+        /// What is wrong.
+        problem: String,
     },
     /// A `racy_reads` entry is not a GET or HEAD read with `min <= max`.
     #[error("{}: racy_reads[{index}] {problem}", path.display())]
@@ -164,6 +204,13 @@ pub struct Scenario {
     /// HTTP calls made to the SUT.
     #[serde(default)]
     pub http: Vec<HttpCall>,
+    /// Ordered triggers: deliveries, scheduler ticks and HTTP calls. A scenario
+    /// uses either `steps` or `events`/`http`, not both.
+    #[serde(default)]
+    pub steps: Vec<Step>,
+    /// A throwaway Redis on the run's internal network (alias `redis`, port 6379).
+    #[serde(default)]
+    pub redis: Option<Redis>,
     /// GitHub reads whose count races the SUT's exit; only for scenarios in
     /// which the SUT exits (see `RacyRead`).
     #[serde(default)]
@@ -339,9 +386,59 @@ pub struct HttpCall {
     pub method: String,
     /// Request path.
     pub path: String,
-    /// Make the call after all deliveries instead of before.
+    /// Make the call after all deliveries instead of before (`http` only, not in `steps`).
     #[serde(default)]
     pub after_events: bool,
+    /// Request headers.
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    /// Request body, sent as is.
+    #[serde(default)]
+    pub body: Option<String>,
+    /// Adds `x-hub-signature-256` for the body (empty when absent), signed
+    /// with the run's webhook secret.
+    #[serde(default)]
+    pub sign: bool,
+}
+
+/// One trigger of `steps`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Step {
+    /// A webhook delivery.
+    Delivery(Delivery),
+    /// Advances the SUT's fake clock (and its scheduler intervals) by this
+    /// many milliseconds; see `harness/js-sut/preload.cjs`.
+    Tick(u64),
+    /// An HTTP call to the SUT.
+    Http(HttpCall),
+}
+
+/// A Redis server for the SUT's cache.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Redis {
+    /// Password the server requires (`--requirepass`); none when absent.
+    #[serde(default)]
+    pub requirepass: Option<String>,
+}
+
+impl Scenario {
+    /// Every webhook delivery of the scenario, from `events` or `steps`, in order.
+    pub fn deliveries(&self) -> impl Iterator<Item = &Delivery> {
+        self.events
+            .iter()
+            .chain(self.steps.iter().filter_map(|step| match step {
+                Step::Delivery(delivery) => Some(delivery),
+                Step::Tick(_) | Step::Http(_) => None,
+            }))
+    }
+
+    /// Whether `steps` holds a scheduler tick.
+    #[must_use]
+    pub fn has_ticks(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step, Step::Tick(_)))
+    }
 }
 
 /// Statuses the Octokit retry plugin does not retry (@octokit/plugin-retry 6.0.1).
@@ -405,6 +502,26 @@ fn validate_no_retryable_then_different(
         }),
         None => Ok(()),
     }
+}
+
+fn validate_steps(scenario: &Scenario, path: &Path) -> Result<(), ScenarioError> {
+    let problem = if !scenario.steps.is_empty()
+        && (!scenario.events.is_empty() || !scenario.http.is_empty())
+    {
+        Some("`steps` cannot be combined with `events` or `http`".to_owned())
+    } else {
+        scenario
+            .steps
+            .iter()
+            .position(|step| matches!(step, Step::Http(call) if call.after_events))
+            .map(|index| format!("steps[{index}]: `after_events` has no meaning in `steps`"))
+    };
+    problem.map_or(Ok(()), |problem| {
+        Err(ScenarioError::InvalidSteps {
+            path: path.to_path_buf(),
+            problem,
+        })
+    })
 }
 
 fn validate_racy_reads(scenario: &Scenario, path: &Path) -> Result<(), ScenarioError> {
@@ -600,7 +717,7 @@ fn user_node_id(kind: &str, id: u64) -> String {
 /// never share one.
 fn assign_user_ids(scenario: &mut Scenario) {
     let mut users = UserIds::default();
-    for delivery in &scenario.events {
+    for delivery in scenario.deliveries() {
         let path = crate::fixtures::fixture_dir().join(format!("{}.json", delivery.fixture));
         let Some(mut payload) = fs::read_to_string(path)
             .ok()
@@ -816,6 +933,7 @@ fn load_with_id(path: &Path, id: String, stubsets: &Path) -> Result<Scenario, Sc
     expected_offset(&text, path)?;
     validate_stubs_have_responses(&scenario, path)?;
     validate_racy_reads(&scenario, path)?;
+    validate_steps(&scenario, path)?;
     for (list, stubs) in [
         ("stubs", &mut scenario.stubs),
         ("jira", &mut scenario.jira),
@@ -990,6 +1108,7 @@ mod tests {
                 headers: BTreeMap::new(),
                 body: None,
             }],
+            proxy_requests: Vec::new(),
             deliveries: vec![DeliveryResult {
                 status: 200,
                 body: "ok".into(),
@@ -1044,6 +1163,58 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
         let scenarios = load_all(&root).unwrap();
         assert!(scenarios.iter().any(|s| s.id == "_examples/minimal"));
+    }
+
+    #[test]
+    fn steps_parse_in_order_with_ticks_http_and_deliveries() {
+        let path = scratch(
+            "steps.yml",
+            "steps:\n  - tick: 2000\n  - delivery: {event: pull_request, fixture: pr.payload, patch: {number: 3}}\n  - http: {method: POST, path: /api/github/webhooks, headers: {x-github-event: ping}, body: '{}', sign: true}\nredis: {requirepass: secret}\n",
+        );
+        let scenario = load(&path).unwrap();
+        assert!(matches!(scenario.steps[0], Step::Tick(2000)));
+        assert!(matches!(&scenario.steps[1], Step::Delivery(d) if d.event == "pull_request"));
+        let Step::Http(call) = &scenario.steps[2] else {
+            panic!("{:?}", scenario.steps[2]);
+        };
+        assert!(call.sign && call.body.as_deref() == Some("{}"));
+        assert_eq!(call.headers["x-github-event"], "ping");
+        assert_eq!(scenario.deliveries().count(), 1);
+        assert!(scenario.has_ticks());
+        assert_eq!(
+            scenario.redis.unwrap().requirepass.as_deref(),
+            Some("secret")
+        );
+        let path = scratch("redis_default.yml", "redis: {}\n");
+        assert_eq!(load(&path).unwrap().redis, Some(Redis::default()));
+    }
+
+    #[test]
+    fn steps_exclude_events_http_and_after_events() {
+        for (name, yaml, needle) in [
+            (
+                "steps_events",
+                "events: [{event: ping, fixture: pr.payload}]\nsteps: [{tick: 1}]\n",
+                "cannot be combined",
+            ),
+            (
+                "steps_http",
+                "http: [{method: GET, path: /ping}]\nsteps: [{tick: 1}]\n",
+                "cannot be combined",
+            ),
+            (
+                "steps_after",
+                "steps: [{tick: 1}, {http: {method: GET, path: /ping, after_events: true}}]\n",
+                "steps[1]",
+            ),
+        ] {
+            let error = load(&scratch(&format!("{name}.yml"), yaml)).unwrap_err();
+            assert!(
+                matches!(error, ScenarioError::InvalidSteps { .. }),
+                "{name}: {error}"
+            );
+            assert!(error.to_string().contains(needle), "{name}: {error}");
+        }
     }
 
     #[test]
@@ -1149,6 +1320,7 @@ mod tests {
             requests,
             jira_requests: Vec::new(),
             web_requests: Vec::new(),
+            proxy_requests: Vec::new(),
             deliveries: AWKWARD
                 .iter()
                 .map(|text| DeliveryResult {

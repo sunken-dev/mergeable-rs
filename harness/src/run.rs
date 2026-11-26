@@ -1,12 +1,17 @@
 //! Runs one scenario end-to-end against a SUT and normalizes what it did.
 //!
-//! Order of a run: start the fakes and the SUT, wait until the startup
-//! traffic is over, then fire the triggers: the `http` calls that come before
-//! the events, every delivery, then the remaining `http` calls. After each
-//! trigger the run waits until the fakes are quiet (a quiescence timeout
-//! fails the run) and checks whether the SUT has exited.
+//! Order of a run: start the fakes, the scenario's Redis if any, and the
+//! SUT, wait until the startup traffic is over, then fire the triggers: the
+//! scenario's `steps` (deliveries, scheduler ticks and HTTP calls) in order,
+//! or the `http` calls that come before the events, every delivery, then the
+//! remaining `http` calls. After each trigger the run waits until the fakes
+//! are quiet (a quiescence timeout fails the run) and checks whether the SUT
+//! has exited.
 //!
-//! The SUT is started with [`SutEnv::for_js`] and the scenario's `env` on top.
+//! The SUT is started with [`SutEnv::for_js`], then the preload's scheduler
+//! mode when the scenario ticks or turns the scheduler on, then the
+//! scenario's `env` on top. App JWTs are validated against the clock from
+//! `now` to `now` plus every tick.
 //!
 //! A run fails when
 //! - a fake received a request nothing answers;
@@ -31,15 +36,15 @@
 //!   a run's copies are outside `[floor + min, floor + max]`, there is no
 //!   failing write, the last write differs between runs, or a deterministic
 //!   copy did not precede it in every run;
-//! - no timer-driven work can still be running at the crash: every earlier
-//!   trigger reached quiescence (guaranteed, a timeout fails the run) and the
-//!   scheduler is off (`MERGEABLE_SCHEDULER` is not `true`).
+//! - no timer-driven work can still be running at the crash (decision 2 C1):
+//!   every earlier trigger reached quiescence (guaranteed, a timeout fails the
+//!   run), the scenario has no scheduler tick (the crash is its last trigger,
+//!   so a tick would come before it), and with `MERGEABLE_SCHEDULER=true` the
+//!   first scheduler run is not on a random real-time delay (`DISABLE_DELAY`
+//!   non-empty, scheduler/index.js:16; with it, the first run happens during
+//!   startup and later runs only on ticks).
 //!
 //! `racy_reads` may only be declared by scenarios in which the SUT exits.
-//!
-//! Rejecting every crashing scenario with `MERGEABLE_SCHEDULER=true` is
-//! stricter than the rule (reject a crash after a scheduler tick): ticks are
-//! not triggers of this harness yet. It is a known coverage gap, not the policy.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -51,11 +56,11 @@ use crate::expected::{
     DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
 };
 use crate::fixtures::build_payload;
-use crate::normalize::{NormalizeCtx, normalize};
-use crate::observe::{Fakes, Observed, RecordedRequest};
-use crate::scenario::{Delivery, HttpCall, Scenario};
+use crate::normalize::{FAKE_GITHUB, FAKE_JIRA, FAKE_PROXY, FAKE_WEB, NormalizeCtx, normalize};
+use crate::observe::{Fakes, HostView, Observed, RecordedRequest};
+use crate::scenario::{Delivery, HttpCall, Scenario, Step};
 use crate::sut::{DEFAULT_MAX_WAIT, DEFAULT_SETTLE, RunningSut, Sut, SutEnv, wait_quiescent};
-use crate::webhook::deliver;
+use crate::webhook::{deliver, sign};
 
 /// Injected clock of a scenario without `now`.
 pub const DEFAULT_NOW: &str = "2024-01-01T00:00:00Z";
@@ -94,9 +99,13 @@ pub async fn run_scenario_with_coverage(
 }
 
 /// A harness action the SUT reacts to.
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Trigger<'a> {
     Http(&'a HttpCall),
+    /// The delivery and its ordinal among the scenario's deliveries.
     Delivery(usize, &'a Delivery),
+    /// Milliseconds to advance the SUT's fake clock by.
+    Tick(u64),
 }
 
 impl Trigger<'_> {
@@ -106,8 +115,106 @@ impl Trigger<'_> {
             Self::Delivery(index, delivery) => {
                 format!("delivery-{} ({})", index + 1, delivery.event)
             }
+            Self::Tick(ms) => format!("tick {ms} ms"),
         }
     }
+}
+
+/// The scenario's triggers in order: its `steps`, or the `http` calls that
+/// come before the events, every delivery, then the remaining `http` calls.
+fn triggers(scenario: &Scenario) -> Vec<Trigger<'_>> {
+    if !scenario.steps.is_empty() {
+        let mut deliveries = 0;
+        return scenario
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Delivery(delivery) => {
+                    deliveries += 1;
+                    Trigger::Delivery(deliveries - 1, delivery)
+                }
+                Step::Tick(ms) => Trigger::Tick(*ms),
+                Step::Http(call) => Trigger::Http(call),
+            })
+            .collect();
+    }
+    let (before, after): (Vec<&HttpCall>, Vec<&HttpCall>) =
+        scenario.http.iter().partition(|call| !call.after_events);
+    before
+        .into_iter()
+        .map(Trigger::Http)
+        .chain(
+            scenario
+                .events
+                .iter()
+                .enumerate()
+                .map(|(index, delivery)| Trigger::Delivery(index, delivery)),
+        )
+        .chain(after.into_iter().map(Trigger::Http))
+        .collect()
+}
+
+/// Port of the preload's control server inside the SUT container.
+pub const CONTROL_PORT: u16 = 9100;
+
+/// Environment for the preload's scheduler mode, given before the scenario's
+/// `env`: set when the scenario turns the scheduler on or ticks the clock.
+fn fake_timer_vars(scenario: &Scenario) -> Vec<(String, String)> {
+    if scheduler_on(scenario) || scenario.has_ticks() {
+        vec![
+            (
+                "MERGEABLE_TEST_FAKE_TIMERS".to_owned(),
+                "scheduler".to_owned(),
+            ),
+            ("HARNESS_CONTROL_PORT".to_owned(), CONTROL_PORT.to_string()),
+        ]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether the scenario turns mergeable's scheduler on (lib/mergeable.js:80).
+fn scheduler_on(scenario: &Scenario) -> bool {
+    scenario
+        .env
+        .get("MERGEABLE_SCHEDULER")
+        .is_some_and(|value| value == "true")
+}
+
+/// The scenario's `env` with every fake placeholder (`{{fake_github}}`,
+/// `{{fake_jira}}`, `{{fake_web}}`, `{{fake_proxy}}`) replaced by that
+/// fake's base URL as the SUT sees it.
+fn scenario_env(scenario: &Scenario, fakes: &Fakes, view: HostView) -> Vec<(String, String)> {
+    let bases = [
+        (FAKE_GITHUB, fakes.github.base(view)),
+        (FAKE_JIRA, fakes.jira.base(view)),
+        (FAKE_WEB, fakes.web.base(view)),
+        (FAKE_PROXY, fakes.proxy.base(view)),
+    ];
+    scenario
+        .env
+        .iter()
+        .map(|(name, value)| {
+            let value = bases
+                .iter()
+                .fold(value.clone(), |value, (placeholder, base)| {
+                    value.replace(placeholder, base)
+                });
+            (name.clone(), value)
+        })
+        .collect()
+}
+
+/// Milliseconds the scenario's ticks advance the clock by in total.
+fn tick_total_ms(scenario: &Scenario) -> u64 {
+    scenario
+        .steps
+        .iter()
+        .map(|step| match step {
+            Step::Tick(ms) => *ms,
+            Step::Delivery(_) | Step::Http(_) => 0,
+        })
+        .sum()
 }
 
 async fn run(
@@ -121,24 +228,14 @@ async fn run(
     };
     let fakes = Fakes::start(scenario).await;
     let mut env = SutEnv::for_js(&fakes, &now.to_string())?;
-    env.vars.extend(scenario.env.clone());
+    env.vars.extend(fake_timer_vars(scenario));
+    env.vars
+        .extend(scenario_env(scenario, &fakes, sut.host_view()));
+    env.redis.clone_from(&scenario.redis);
     env.coverage_dir = coverage_dir.map(Path::to_path_buf);
     let running = sut.start(env).await?;
 
-    let (before, after): (Vec<&HttpCall>, Vec<&HttpCall>) =
-        scenario.http.iter().partition(|call| !call.after_events);
-    let triggers: Vec<Trigger<'_>> = before
-        .into_iter()
-        .map(Trigger::Http)
-        .chain(
-            scenario
-                .events
-                .iter()
-                .enumerate()
-                .map(|(index, delivery)| Trigger::Delivery(index, delivery)),
-        )
-        .chain(after.into_iter().map(Trigger::Http))
-        .collect();
+    let triggers = triggers(scenario);
 
     let mut observed = Observed::default();
     let mut exited = settle(&fakes, &running, "SUT start").await?;
@@ -163,6 +260,7 @@ async fn run(
         fakes.github.unmatched().await,
         fakes.jira.unmatched().await,
         fakes.web.unmatched().await,
+        fakes.proxy.unmatched().await,
     ]
     .concat();
     if !unmatched.is_empty() {
@@ -178,8 +276,15 @@ async fn run(
     observed.requests = fakes.github.recorded().await;
     observed.jira_requests = fakes.jira.recorded().await;
     observed.web_requests = fakes.web.recorded().await;
+    observed.proxy_requests = fakes.proxy.recorded().await;
     running.stop().await?;
-    Ok(normalize(observed, &NormalizeCtx::new(&fakes, now)?))
+    let mut ctx = NormalizeCtx::new(&fakes, now)?;
+    ctx.clock_end = now
+        .checked_add(jiff::SignedDuration::from_millis(
+            i64::try_from(tick_total_ms(scenario)).context("ticks overflow the clock")?,
+        ))
+        .context("ticks overflow the clock")?;
+    Ok(normalize(observed, &ctx))
 }
 
 /// Sends one trigger, records its response and settles. When the SUT exits
@@ -201,10 +306,16 @@ async fn fire(
         Trigger::Delivery(index, delivery) => {
             let payload = build_payload(delivery, fakes, sut.host_view())?;
             let id = format!("delivery-{}", index + 1);
-            deliver(running, &id, &delivery.event, &payload)
-                .await
-                .map(|result| observed.deliveries.push(result))
+            match deliver(running, &id, &delivery.event, &payload).await {
+                Ok(result) => {
+                    check_not_still_processing(&result).with_context(|| name.clone())?;
+                    observed.deliveries.push(result);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
         }
+        Trigger::Tick(ms) => running.tick(*ms).await,
     };
     if let Err(error) = answered
         && wait_for_exit(running).await?.is_none()
@@ -224,9 +335,22 @@ async fn fire(
                 observed.deliveries.truncate(deliveries_before);
                 observed.deliveries.push(DeliveryResult::sut_exited());
             }
+            Trigger::Tick(_) => {}
         }
     }
     Ok(exited)
+}
+
+/// Fails on Probot's answer to a delivery whose handlers ran past its 9 s
+/// timeout (@octokit/webhooks 12.1.2 answers 202 `still processing`): that
+/// is load on the harness host, not app behaviour, and must never be recorded.
+fn check_not_still_processing(result: &DeliveryResult) -> anyhow::Result<()> {
+    if result.status == 202 && result.body == "still processing\n" {
+        bail!(
+            "harness error: the SUT answered 202 `still processing`, its handlers ran past Probot's 9 s timeout; the harness host is overloaded, retry with a lower --jobs"
+        );
+    }
+    Ok(())
 }
 
 /// Waits until the fakes are quiet after `trigger`, then returns the SUT's exit code, if any.
@@ -253,9 +377,31 @@ async fn wait_for_exit(sut: &RunningSut) -> anyhow::Result<Option<i64>> {
     }
 }
 
+/// The headers and body of a harness HTTP call; with `sign`, the body's
+/// `x-hub-signature-256` under `secret` is added.
+fn http_call_parts(call: &HttpCall, secret: &str) -> (Vec<(String, String)>, Vec<u8>) {
+    let body = call.body.clone().unwrap_or_default().into_bytes();
+    let mut headers: Vec<(String, String)> = call
+        .headers
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    if call.sign {
+        headers.push(("x-hub-signature-256".to_owned(), sign(&body, secret)));
+    }
+    (headers, body)
+}
+
 /// Makes one harness HTTP call and returns its response.
 async fn http_call(sut: &RunningSut, call: &HttpCall) -> anyhow::Result<HttpRecord> {
-    let response = sut.request(&call.method, &call.path, &[], b"").await?;
+    let (headers, body) = http_call_parts(call, sut.webhook_secret());
+    let headers: Vec<(&str, &str)> = headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let response = sut
+        .request(&call.method, &call.path, &headers, &body)
+        .await?;
     Ok(HttpRecord {
         method: call.method.clone(),
         path: call.path.clone(),
@@ -493,13 +639,18 @@ pub fn check_crash_rules(scenario: &Scenario) -> anyhow::Result<()> {
     if scenario.bugs.is_empty() {
         bail!("the SUT exits in this scenario, so `bugs:` must name the BUGS.md entry it pins");
     }
-    if scenario
-        .env
-        .get("MERGEABLE_SCHEDULER")
-        .is_some_and(|value| value == "true")
-    {
+    if scenario.has_ticks() {
         bail!(
-            "the SUT exits in a scenario with MERGEABLE_SCHEDULER=true: scheduler work may still run at the crash"
+            "the SUT exits in a scenario with a scheduler tick, and a crash is its last trigger: timer work of the tick may still run at the crash"
+        );
+    }
+    let delay_disabled = scenario
+        .env
+        .get("DISABLE_DELAY")
+        .is_some_and(|value| !value.is_empty());
+    if scheduler_on(scenario) && !delay_disabled {
+        bail!(
+            "the SUT exits in a scenario with MERGEABLE_SCHEDULER=true whose first scheduler run waits a random real-time delay (DISABLE_DELAY unset or empty, scheduler/index.js:16): timer work may still run at the crash"
         );
     }
     Ok(())
@@ -525,7 +676,7 @@ pub fn ensure_consistent(golden: &Expected, runs: &[Expected]) -> anyhow::Result
         Ok(())
     } else {
         bail!(
-            "the {} runs of a scenario in which the SUT exits differ from the golden of run 1:\n{}",
+            "the {} runs of the scenario differ from the golden of run 1:\n{}",
             runs.len(),
             differences.join("\n\n")
         )
@@ -551,6 +702,7 @@ fn describe(requests: &[RecordedRequest]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::HttpCall;
     use crate::sut::JsSut;
 
     const REPO: &str = "/repos/shine2lay/MergeableTest";
@@ -644,6 +796,7 @@ mod tests {
             requests: Vec::new(),
             jira_requests: Vec::new(),
             web_requests: Vec::new(),
+            proxy_requests: Vec::new(),
             deliveries: vec![DeliveryResult {
                 status,
                 body: "ok".into(),
@@ -655,50 +808,141 @@ mod tests {
         }
     }
 
-    #[test]
-    fn examples_are_recognised_by_id_prefix() {
-        assert!(is_example("_examples/minimal"));
-        assert!(!is_example("e2e/_examples/minimal"));
-        assert!(!is_example("e2e/smoke_title"));
+    fn steps_scenario(env: &serde_json::Value, steps: &serde_json::Value) -> Scenario {
+        scenario(serde_json::json!({"bugs": ["BUG-X"], "env": env, "steps": steps}))
     }
 
     #[test]
-    fn rust_panic_in_logs_fails_the_run() {
-        let panic =
-            "thread 'tokio-runtime-worker' panicked at src/handler.rs:12:5:\nindex out of bounds";
-        let error = check_no_panic(panic).unwrap_err().to_string();
-        assert!(error.contains("panicked at src/handler.rs"), "{error}");
-        for ordinary in [
-            "",
-            "TypeError: Cannot read properties of undefined (reading 'x')\n    at validate (/app/lib/a.js:1:2)",
-            "ERROR: the request panicked the server",
-            "Error: panicked",
+    fn steps_are_the_triggers_in_their_order() {
+        let scenario = steps_scenario(
+            &serde_json::json!({}),
+            &serde_json::json!([
+                {"http": {"method": "GET", "path": "/ping"}},
+                {"tick": 2000},
+                {"delivery": {"event": "pull_request", "fixture": "pr.payload"}},
+                {"tick": 500},
+                {"delivery": {"event": "issues", "fixture": "pr.payload"}},
+            ]),
+        );
+        let names: Vec<String> = triggers(&scenario).iter().map(Trigger::name).collect();
+        assert_eq!(
+            names,
+            [
+                "GET /ping",
+                "tick 2000 ms",
+                "delivery-1 (pull_request)",
+                "tick 500 ms",
+                "delivery-2 (issues)"
+            ]
+        );
+        assert_eq!(tick_total_ms(&scenario), 2500);
+    }
+
+    #[test]
+    fn legacy_triggers_keep_their_order() {
+        let scenario = scenario(serde_json::json!({
+            "events": [pr_edited()],
+            "http": [
+                {"method": "GET", "path": "/after", "after_events": true},
+                {"method": "GET", "path": "/before"},
+            ],
+        }));
+        let names: Vec<String> = triggers(&scenario).iter().map(Trigger::name).collect();
+        assert_eq!(
+            names,
+            ["GET /before", "delivery-1 (pull_request)", "GET /after"]
+        );
+        assert_eq!(tick_total_ms(&scenario), 0);
+    }
+
+    #[test]
+    fn scheduler_or_ticks_turn_on_the_preload_scheduler_mode() {
+        let mode = vec![
+            (
+                "MERGEABLE_TEST_FAKE_TIMERS".to_owned(),
+                "scheduler".to_owned(),
+            ),
+            ("HARNESS_CONTROL_PORT".to_owned(), CONTROL_PORT.to_string()),
+        ];
+        let scheduler_on = steps_scenario(
+            &serde_json::json!({"MERGEABLE_SCHEDULER": "true"}),
+            &serde_json::json!([]),
+        );
+        assert_eq!(fake_timer_vars(&scheduler_on), mode);
+        let ticks = steps_scenario(&serde_json::json!({}), &serde_json::json!([{"tick": 1}]));
+        assert_eq!(fake_timer_vars(&ticks), mode);
+        for env in [
+            serde_json::json!({}),
+            serde_json::json!({"MERGEABLE_SCHEDULER": "1"}),
         ] {
-            assert!(check_no_panic(ordinary).is_ok(), "{ordinary}");
+            let off = steps_scenario(&env, &serde_json::json!([]));
+            assert_eq!(fake_timer_vars(&off), Vec::new());
         }
     }
 
     #[test]
-    fn crash_scenario_must_name_a_bug() {
-        let error = check_crash_rules(&comment_crash(1, &[]))
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("bugs:"), "{error}");
-        assert!(check_crash_rules(&comment_crash(1, &["BUG-003"])).is_ok());
+    fn http_call_sends_its_headers_and_body_and_signs_on_request() {
+        let call: HttpCall = serde_json::from_value(serde_json::json!({
+            "method": "POST",
+            "path": "/api/github/webhooks",
+            "headers": {"x-github-event": "ping"},
+            "body": "{\"zen\":\"x\"}",
+            "sign": true,
+        }))
+        .unwrap();
+        let (headers, body) = http_call_parts(&call, "secret");
+        assert_eq!(body, br#"{"zen":"x"}"#);
+        assert_eq!(
+            headers,
+            [
+                ("x-github-event".to_owned(), "ping".to_owned()),
+                (
+                    "x-hub-signature-256".to_owned(),
+                    crate::webhook::sign(br#"{"zen":"x"}"#, "secret")
+                ),
+            ]
+        );
+        let unsigned = HttpCall {
+            sign: false,
+            ..call
+        };
+        assert_eq!(
+            http_call_parts(&unsigned, "secret").0,
+            [("x-github-event".to_owned(), "ping".to_owned())]
+        );
     }
 
     #[test]
-    fn crash_scenario_must_not_run_the_scheduler() {
-        let mut scenario = comment_crash(1, &["BUG-003"]);
-        scenario
-            .env
-            .insert("MERGEABLE_SCHEDULER".into(), "true".into());
-        let error = check_crash_rules(&scenario).unwrap_err().to_string();
-        assert!(error.contains("MERGEABLE_SCHEDULER"), "{error}");
-        scenario
-            .env
-            .insert("MERGEABLE_SCHEDULER".into(), "false".into());
-        assert!(check_crash_rules(&scenario).is_ok());
+    fn crash_with_the_scheduler_needs_no_delay_and_no_ticks() {
+        let crash = |env: serde_json::Value, steps: serde_json::Value| {
+            check_crash_rules(&steps_scenario(&env, &steps))
+        };
+        let delivery =
+            serde_json::json!([{"delivery": {"event": "pull_request", "fixture": "pr.payload"}}]);
+        for disable_delay in ["true", "false", "1"] {
+            assert!(
+                crash(
+                    serde_json::json!({"MERGEABLE_SCHEDULER": "true", "DISABLE_DELAY": disable_delay}),
+                    delivery.clone()
+                )
+                .is_ok(),
+                "{disable_delay}"
+            );
+        }
+        for env in [
+            serde_json::json!({"MERGEABLE_SCHEDULER": "true"}),
+            serde_json::json!({"MERGEABLE_SCHEDULER": "true", "DISABLE_DELAY": ""}),
+        ] {
+            let error = crash(env, delivery.clone()).unwrap_err().to_string();
+            assert!(error.contains("DISABLE_DELAY"), "{error}");
+        }
+        let error = crash(
+            serde_json::json!({"MERGEABLE_SCHEDULER": "true", "DISABLE_DELAY": "true"}),
+            serde_json::json!([{"tick": 1000}, {"delivery": {"event": "pull_request", "fixture": "pr.payload"}}]),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("tick"), "{error}");
     }
 
     fn get(path: &str) -> ExpectedRequest {
@@ -791,6 +1035,93 @@ mod tests {
         let error = format!("{:#}", outcome.unwrap_err());
         assert_eq!(made, CRASH_RUNS);
         assert!(error.contains("run 2:"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn fake_placeholders_in_env_values_are_replaced() {
+        let scenario = steps_scenario(
+            &serde_json::json!({
+                "WEBHOOK_PROXY_URL": "{{fake_proxy}}/mergeable",
+                "BOTH": "{{fake_github}} {{fake_jira}} {{fake_web}}",
+                "PLAIN": "value",
+            }),
+            &serde_json::json!([]),
+        );
+        let fakes = Fakes::start(&scenario).await;
+        for view in [HostView::Container, HostView::Local] {
+            let env: std::collections::BTreeMap<String, String> =
+                scenario_env(&scenario, &fakes, view).into_iter().collect();
+            assert_eq!(
+                env["WEBHOOK_PROXY_URL"],
+                format!("{}/mergeable", fakes.proxy.base(view))
+            );
+            assert_eq!(
+                env["BOTH"],
+                format!(
+                    "{} {} {}",
+                    fakes.github.base(view),
+                    fakes.jira.base(view),
+                    fakes.web.base(view)
+                )
+            );
+            assert_eq!(env["PLAIN"], "value");
+        }
+        assert_eq!(fakes.proxy.base(HostView::Container), "http://relay:8083");
+    }
+
+    #[test]
+    fn still_processing_answer_is_a_harness_error() {
+        let slow = DeliveryResult {
+            status: 202,
+            body: "still processing\n".into(),
+        };
+        let error = check_not_still_processing(&slow).unwrap_err().to_string();
+        assert!(error.contains("--jobs") && error.contains("9 s"), "{error}");
+        for fine in [
+            DeliveryResult {
+                status: 200,
+                body: "ok\n".into(),
+            },
+            DeliveryResult {
+                status: 202,
+                body: "accepted".into(),
+            },
+            DeliveryResult::sut_exited(),
+        ] {
+            assert!(check_not_still_processing(&fine).is_ok(), "{fine:?}");
+        }
+    }
+
+    #[test]
+    fn examples_are_recognised_by_id_prefix() {
+        assert!(is_example("_examples/minimal"));
+        assert!(!is_example("e2e/_examples/minimal"));
+        assert!(!is_example("e2e/smoke_title"));
+    }
+
+    #[test]
+    fn rust_panic_in_logs_fails_the_run() {
+        let panic =
+            "thread 'tokio-runtime-worker' panicked at src/handler.rs:12:5:\nindex out of bounds";
+        let error = check_no_panic(panic).unwrap_err().to_string();
+        assert!(error.contains("panicked at src/handler.rs"), "{error}");
+        for ordinary in [
+            "",
+            "TypeError: Cannot read properties of undefined (reading 'x')\n    at validate (/app/lib/a.js:1:2)",
+            "ERROR: the request panicked the server",
+            "Error: panicked",
+        ] {
+            assert!(check_no_panic(ordinary).is_ok(), "{ordinary}");
+        }
+    }
+
+    #[test]
+    fn crash_scenario_must_name_a_bug() {
+        let error = check_crash_rules(&comment_crash(1, &[]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("bugs:"), "{error}");
+        assert!(check_crash_rules(&comment_crash(1, &["BUG-003"])).is_ok());
     }
 
     #[test]

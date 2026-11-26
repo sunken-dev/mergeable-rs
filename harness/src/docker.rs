@@ -3,9 +3,10 @@
 //! Topology per scenario run (plan Task 2, network contract): an `--internal`
 //! network without egress; the SUT container joins only that network; a relay
 //! container joins the default bridge and the internal network (alias
-//! `relay`). The relay forwards fixed ports to services listening on the host
-//! (fakes, Redis) via `host-gateway`, and publishes ephemeral loopback ports
-//! that forward to the SUT. The SUT publishes nothing.
+//! `relay`). The relay forwards fixed ports to the fakes listening on the
+//! host via `host-gateway`; requests to the SUT go through `docker exec`
+//! into the relay. A scenario's Redis joins only the internal network (alias
+//! `redis`). Neither the SUT nor Redis publishes a port.
 //!
 //! Every resource carries the label [`LABEL`] and is removed when its guard is
 //! dropped. Containers must be dropped before the network and volume they use.
@@ -27,6 +28,14 @@ pub const JS_SUT_IMAGE: &str = "mergeable-js-sut:6f55264";
 /// Relay image: socat on Alpine, pinned by digest.
 pub const RELAY_IMAGE: &str =
     "alpine/socat:1.8.1.3@sha256:5aa280c6fc5bee94dbd2bbdf2a58d30f50396eaa110be84b03636945b157ae68";
+/// Redis for scenarios that declare `redis:`: Redis 7.4, pinned by its
+/// multi-platform index digest.
+pub const REDIS_IMAGE: &str =
+    "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738";
+/// Port Redis listens on inside the internal network.
+pub const REDIS_PORT: u16 = 6379;
+/// Longest wait for Redis to answer `PING` after start.
+const REDIS_BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Label set on every network and container the harness creates.
 pub const LABEL: &str = "mergeable-harness";
 
@@ -42,8 +51,8 @@ pub const RELAY_GITHUB_PORT: u16 = 8080;
 pub const RELAY_JIRA_PORT: u16 = 80;
 /// Relay port forwarding to the fake web host (`diff_url`).
 pub const RELAY_WEB_PORT: u16 = 8082;
-/// Relay port forwarding to Redis.
-pub const RELAY_REDIS_PORT: u16 = 6379;
+/// Relay port forwarding to the fake webhook proxy (`WEBHOOK_PROXY_URL`).
+pub const RELAY_PROXY_PORT: u16 = 8083;
 
 const HOST_ALIAS: &str = "host.docker.internal";
 
@@ -529,6 +538,70 @@ fn parse_published_port(mapping: &str) -> anyhow::Result<u16> {
         .find_map(|line| line.trim().rsplit_once(':'))
         .and_then(|(_, port)| port.parse().ok())
         .with_context(|| format!("unexpected docker port output: {mapping:?}"))
+}
+
+/// Starts `mh-redis-<run_id>` from [`REDIS_IMAGE`] on `network` only (alias
+/// `redis`), publishing no port, without persistence, requiring
+/// `requirepass` when given; returns once it answers `PING`. The harness
+/// runs Redis itself, like the relay, instead of through testcontainers:
+/// one resource kind, one cleanup path (labels, [`remove_stale`], drop
+/// order), and the internal network that keeps it unreachable from the host.
+///
+/// # Errors
+/// Fails when docker fails or Redis does not answer within 30 s.
+pub async fn start_redis(
+    network: &Network,
+    run_id: &str,
+    requirepass: Option<&str>,
+) -> anyhow::Result<Container> {
+    let name = format!("mh-redis-{run_id}");
+    let mut args = vec![
+        "run",
+        "--detach",
+        "--pull",
+        "missing",
+        "--name",
+        &name,
+        "--label",
+        LABEL,
+        "--network",
+        network.name(),
+        "--network-alias",
+        "redis",
+        REDIS_IMAGE,
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+    ];
+    if let Some(password) = requirepass {
+        args.extend(["--requirepass", password]);
+    }
+    let result = docker(&args).await;
+    drop(args);
+    // A container can exist even when `docker run` reports an error.
+    let container = Container { name };
+    result?;
+    let mut ping = vec!["redis-cli", "--no-auth-warning"];
+    if let Some(password) = requirepass {
+        ping.extend(["-a", password]);
+    }
+    ping.push("ping");
+    let deadline = std::time::Instant::now() + REDIS_BOOT_TIMEOUT;
+    loop {
+        let output = container.exec(&ping).await?;
+        if String::from_utf8_lossy(&output.stdout).trim() == "PONG" {
+            return Ok(container);
+        }
+        if std::time::Instant::now() >= deadline {
+            bail!(
+                "Redis did not answer PING within {REDIS_BOOT_TIMEOUT:?}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// Starts `mh-sut-<run_id>` from `image` on `network` only (alias `sut`), detached,

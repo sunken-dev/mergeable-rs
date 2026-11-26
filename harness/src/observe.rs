@@ -15,10 +15,10 @@ use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_enco
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use crate::docker::{RELAY_GITHUB_PORT, RELAY_JIRA_PORT, RELAY_WEB_PORT};
+use crate::docker::{RELAY_GITHUB_PORT, RELAY_JIRA_PORT, RELAY_PROXY_PORT, RELAY_WEB_PORT};
 use crate::expected::{DeliveryResult, HttpRecord};
 use crate::fake_github::FakeGithub;
-use crate::fake_jira::{FakeJira, FakeWeb};
+use crate::fake_jira::{FakeJira, FakeProxy, FakeWeb};
 use crate::scenario::{RepoFile, Scenario, Stub, StubResponse};
 
 /// Prefix of the token the fake GitHub hands out; the installation id follows.
@@ -99,6 +99,8 @@ pub struct Observed {
     pub jira_requests: Vec<RecordedRequest>,
     /// Requests received by the fake web host, in arrival order.
     pub web_requests: Vec<RecordedRequest>,
+    /// Requests received by the fake webhook proxy, in arrival order.
+    pub proxy_requests: Vec<RecordedRequest>,
     /// Responses to the webhook deliveries, in delivery order.
     pub deliveries: Vec<DeliveryResult>,
     /// Responses to the harness HTTP calls, in call order.
@@ -146,7 +148,7 @@ pub fn bind_fake_listener() -> TcpListener {
     panic!("no free port in {FAKE_PORT_RANGE:?} for a fake server");
 }
 
-/// The three fakes of one scenario run.
+/// The four fakes of one scenario run.
 pub struct Fakes {
     /// Fake GitHub (GHE API under `/api/v3`).
     pub github: FakeGithub,
@@ -154,6 +156,8 @@ pub struct Fakes {
     pub jira: FakeJira,
     /// Fake web host for `diff_url` and similar.
     pub web: FakeWeb,
+    /// Fake webhook proxy for `WEBHOOK_PROXY_URL`.
+    pub proxy: FakeProxy,
 }
 
 impl Fakes {
@@ -187,11 +191,16 @@ impl Fakes {
             .collect()
     }
 
-    fn servers(&self) -> [&FakeServer; 3] {
-        [self.github.server(), self.jira.server(), self.web.server()]
+    fn servers(&self) -> [&FakeServer; 4] {
+        [
+            self.github.server(),
+            self.jira.server(),
+            self.web.server(),
+            self.proxy.server(),
+        ]
     }
 
-    /// Starts all three fakes with the scenario's stubs and files.
+    /// Starts all four fakes with the scenario's stubs and files.
     ///
     /// # Panics
     /// Panics when a stub is invalid; see [`FakeGithub::start`].
@@ -200,6 +209,7 @@ impl Fakes {
             github: FakeGithub::start(scenario).await,
             jira: FakeJira::start(scenario).await,
             web: FakeWeb::start(scenario).await,
+            proxy: FakeProxy::start().await,
         }
     }
 }
@@ -209,6 +219,7 @@ pub(crate) enum Kind {
     Github,
     Jira,
     Web,
+    Proxy,
 }
 
 impl Kind {
@@ -218,6 +229,7 @@ impl Kind {
             Self::Github => "stubs",
             Self::Jira => "jira",
             Self::Web => "web",
+            Self::Proxy => "proxy",
         }
     }
 
@@ -226,6 +238,7 @@ impl Kind {
             Self::Github => RELAY_GITHUB_PORT,
             Self::Jira => RELAY_JIRA_PORT,
             Self::Web => RELAY_WEB_PORT,
+            Self::Proxy => RELAY_PROXY_PORT,
         }
     }
 }
@@ -433,7 +446,7 @@ impl Handler {
         let full_path = request.url.path();
         let stripped = match self.kind {
             Kind::Github => strip_api_prefix(full_path),
-            Kind::Jira | Kind::Web => None,
+            Kind::Jira | Kind::Web | Kind::Proxy => None,
         };
         let mut headers: BTreeMap<String, String> = BTreeMap::new();
         for (name, value) in &request.headers {
@@ -462,7 +475,7 @@ impl Handler {
     fn answer(&self, recorded: &mut RecordedRequest, request: &Request) -> (Answer, bool) {
         let installation = match self.kind {
             Kind::Github => token_request_installation(recorded).map(str::to_owned),
-            Kind::Jira | Kind::Web => None,
+            Kind::Jira | Kind::Web | Kind::Proxy => None,
         };
         if installation.is_some() {
             recorded.class = TrafficClass::Auth;
@@ -800,15 +813,33 @@ web:
     async fn identity_endpoint_answers_this_fakes_token_and_is_not_recorded() {
         let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
         let identities = fakes.identities();
-        assert_eq!(identities.len(), 3);
+        assert_eq!(identities.len(), 4);
         let tokens: std::collections::BTreeSet<_> = identities.iter().map(|i| &i.token).collect();
-        assert_eq!(tokens.len(), 3, "tokens must differ per fake and per run");
+        assert_eq!(tokens.len(), 4, "tokens must differ per fake and per run");
         let url = format!("{}{IDENTITY_PATH}", fakes.github.base(HostView::Local));
         let body = reqwest::get(&url).await.unwrap().text().await.unwrap();
         assert_eq!(body, identities[0].token);
         assert_eq!(identities[0].relay_port, RELAY_GITHUB_PORT);
         assert_eq!(fakes.github.recorded().await, []);
         assert_eq!(fakes.github.unmatched().await, []);
+    }
+
+    #[tokio::test]
+    async fn proxy_fake_is_identity_guarded_and_records_every_request_as_unmatched() {
+        let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
+        let ports: Vec<u16> = fakes
+            .identities()
+            .iter()
+            .map(|identity| identity.relay_port)
+            .collect();
+        assert!(
+            ports.contains(&crate::docker::RELAY_PROXY_PORT),
+            "{ports:?}"
+        );
+        get(&format!("{}/mergeable", fakes.proxy.base(HostView::Local))).await;
+        let unmatched = fakes.proxy.unmatched().await;
+        assert_eq!(unmatched.len(), 1);
+        assert_eq!(unmatched[0].path, "/mergeable");
     }
 
     #[tokio::test]

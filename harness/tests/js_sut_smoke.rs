@@ -11,7 +11,9 @@ use harness::docker::{
 };
 use harness::keys::test_private_key_pem;
 use harness::observe::Fakes;
-use harness::scenario::Scenario;
+use harness::observe::HostView;
+use harness::run::run_scenario;
+use harness::scenario::{Redis, Scenario};
 use harness::sut::{DEFAULT_MAX_WAIT, DEFAULT_SETTLE, JsSut, Sut as _, SutEnv, wait_quiescent};
 use harness::webhook::{self, deliver, deliver_raw};
 use wiremock::matchers::{method, path};
@@ -705,4 +707,200 @@ async fn shadow_appearing_after_start_is_caught_by_the_next_check() {
 
     let error = sut.verify_fakes().await.unwrap_err();
     assert_foreign_answer_detected(&format!("{error:#}"));
+}
+
+fn smoke_title() -> Scenario {
+    harness::scenario::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios/e2e/smoke_title.yml"),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn redis_is_reachable_only_inside_the_run_and_holds_mergeables_cache() {
+    let mut scenario = smoke_title();
+    for file in &mut scenario.files {
+        file.content = file
+            .content
+            .replace("use_config_cache: false", "use_config_cache: true");
+    }
+    let fakes = Fakes::start(&scenario).await;
+    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    for (name, value) in [
+        ("CACHE_STORAGE", "redis"),
+        ("CACHE_REDIS_HOST", "redis"),
+        ("CACHE_REDIS_PORT", "6379"),
+    ] {
+        env.vars.insert(name.to_owned(), value.to_owned());
+    }
+    // CACHE_REDIS_HOST doubles as the password (lib/cache/cache.js:10).
+    env.redis = Some(Redis {
+        requirepass: Some("redis".to_owned()),
+    });
+    let sut = JsSut.start(env).await.unwrap();
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    let redis = sut
+        .redis_container()
+        .expect("redis started")
+        .name()
+        .to_owned();
+    assert_eq!(docker::docker(&["port", &redis]).await.unwrap().trim(), "");
+    let networks = docker::docker(&[
+        "inspect",
+        "--format",
+        "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}",
+        &redis,
+    ])
+    .await
+    .unwrap();
+    let networks: Vec<&str> = networks.split_whitespace().collect();
+    assert!(
+        matches!(networks[..], [network] if network.starts_with("mh-net-")),
+        "{networks:?}"
+    );
+
+    let payload =
+        harness::fixtures::build_payload(&scenario.events[0], &fakes, HostView::Container).unwrap();
+    let result = deliver(&sut, "d-redis", "pull_request", &payload)
+        .await
+        .unwrap();
+    assert_eq!(result.status, 200, "{result:?}");
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    let keys = sut
+        .redis_container()
+        .unwrap()
+        .exec(&["redis-cli", "--no-auth-warning", "-a", "redis", "KEYS", "*"])
+        .await
+        .unwrap();
+    let keys = String::from_utf8_lossy(&keys.stdout);
+    assert!(
+        keys.lines()
+            .any(|key| key.starts_with("shine2lay/MergeableTest")),
+        "{keys:?}\n{}",
+        sut.logs().await.unwrap_or_default()
+    );
+}
+
+/// Scheduler on (development mode: 2 s interval, no first-run delay) for
+/// the smoke test's repository, with `steps`.
+fn scheduler_scenario(steps: &serde_json::Value) -> Scenario {
+    let mut scenario = smoke_title();
+    scenario.events.clear();
+    scenario.expected = None;
+    let config =
+        "version: 2\nmergeable:\n  - when: schedule.repository\n    validate: []\n    pass: []\n";
+    for file in &mut scenario.files {
+        if file.path == ".github/mergeable.yml" {
+            config.clone_into(&mut file.content);
+        }
+    }
+    for (name, value) in [
+        ("MERGEABLE_SCHEDULER", "true"),
+        ("DISABLE_DELAY", "true"),
+        ("NODE_ENV", "development"),
+    ] {
+        scenario.env.insert(name.to_owned(), value.to_owned());
+    }
+    let mut extra: Scenario = serde_json::from_value(serde_json::json!({
+        "stubs": [
+            json_stub("GET", "/app/installations", 200, &serde_json::json!([
+                {"id": 176_535, "account": {"login": "shine2lay", "type": "User"}}
+            ])),
+            json_stub("GET", "/installation/repositories", 200, &serde_json::json!({
+                "total_count": 1,
+                "repositories": [{"id": 1, "name": "MergeableTest", "full_name": "shine2lay/MergeableTest", "owner": {"login": "shine2lay"}}]
+            })),
+        ],
+        "steps": steps,
+    }))
+    .unwrap();
+    scenario.stubs.append(&mut extra.stubs);
+    scenario.steps = extra.steps;
+    scenario
+}
+
+fn config_reads(run: &harness::expected::Expected) -> usize {
+    run.requests
+        .iter()
+        .filter(|r| r.method == "GET" && r.path.ends_with("/contents/.github%2Fmergeable.yml"))
+        .count()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn scheduler_tick_fires_the_interval_once_per_period() {
+    let startup = run_scenario(&scheduler_scenario(&serde_json::json!([])), &JsSut)
+        .await
+        .unwrap();
+    let ticked = run_scenario(
+        &scheduler_scenario(&serde_json::json!([{"tick": 2000}, {"tick": 1999}, {"tick": 1}])),
+        &JsSut,
+    )
+    .await
+    .unwrap();
+    assert!(config_reads(&startup) >= 1, "{startup:?}");
+    assert_eq!(
+        config_reads(&ticked),
+        config_reads(&startup) * 3,
+        "{ticked:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn http_step_sends_headers_and_body_signed_on_request() {
+    let call = |sign: bool| {
+        serde_json::json!({"http": {
+            "method": "POST",
+            "path": "/api/github/webhooks",
+            "headers": {"x-github-event": "ping", "x-github-delivery": "d-http", "content-type": "application/json"},
+            "body": "{\"zen\":\"Keep it logically awesome.\",\"hook_id\":1}",
+            "sign": sign,
+        }})
+    };
+    let scenario: Scenario =
+        serde_json::from_value(serde_json::json!({"steps": [call(true), call(false)]})).unwrap();
+    let result = run_scenario(&scenario, &JsSut).await.unwrap();
+    assert_eq!(result.http[0].status, 200, "{:?}", result.http);
+    assert_eq!(result.http[1].status, 400, "{:?}", result.http);
+    assert!(
+        result.http[1].body.contains("signature"),
+        "{:?}",
+        result.http
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn webhook_proxy_is_inert_without_the_dev_only_smee_client() {
+    let scenario: Scenario = serde_json::from_value(serde_json::json!({
+        "env": {"WEBHOOK_PROXY_URL": "{{fake_proxy}}/mergeable"},
+        "steps": [{"http": {"method": "GET", "path": "/ping"}}],
+    }))
+    .unwrap();
+    let result = run_scenario(&scenario, &JsSut).await.unwrap();
+    assert_eq!(result.proxy_requests, Vec::new());
+    assert_eq!(result.http[0].status, 200, "{:?}", result.http);
+
+    // The same at the SUT level: the proxy is reachable through the relay
+    // (identity check at start), Probot only warns, and nothing connects.
+    let fakes = Fakes::start(&scenario).await;
+    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    env.vars.insert(
+        "WEBHOOK_PROXY_URL".to_owned(),
+        format!("{}/mergeable", fakes.proxy.base(HostView::Container)),
+    );
+    let sut = JsSut.start(env).await.unwrap();
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    sut.verify_fakes().await.unwrap();
+    assert_eq!(fakes.proxy.recorded().await, Vec::new());
+    let logs = sut.logs().await.unwrap();
+    assert!(logs.contains("smee-client"), "{logs}");
 }

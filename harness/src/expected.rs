@@ -111,6 +111,9 @@ pub struct Expected {
     /// Requests made to the fake web host (e.g. `diff_url` fetches).
     #[serde(default)]
     pub web_requests: Vec<ExpectedRequest>,
+    /// Requests made to the fake webhook proxy (`WEBHOOK_PROXY_URL`); omitted when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proxy_requests: Vec<ExpectedRequest>,
     /// Responses to the webhook deliveries, in delivery order.
     #[serde(default)]
     pub deliveries: Vec<DeliveryResult>,

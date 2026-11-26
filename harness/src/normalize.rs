@@ -26,6 +26,8 @@ pub const FAKE_GITHUB: &str = "{{fake_github}}";
 pub const FAKE_JIRA: &str = "{{fake_jira}}";
 /// Placeholder of the fake web host's base URL.
 pub const FAKE_WEB: &str = "{{fake_web}}";
+/// Placeholder for the fake webhook proxy's base URL.
+pub const FAKE_PROXY: &str = "{{fake_proxy}}";
 
 /// Headers that carry mergeable behaviour; all others are dropped.
 const KEPT_HEADERS: [&str; 3] = ["accept", "authorization", "content-type"];
@@ -175,8 +177,12 @@ pub struct NormalizeCtx {
     pub app_id: String,
     /// Public half of the harness app key; verifies app JWTs.
     pub app_key: PublicKey,
-    /// The injected clock of the scenario; validates app JWT `iat` and `exp`.
+    /// The injected clock of the scenario at start; validates app JWT `iat` and `exp`.
     pub now: jiff::Timestamp,
+    /// The latest instant of the injected clock during the run: `now` plus
+    /// every scheduler tick. An app JWT is valid when it is valid at some
+    /// instant from `now` to `clock_end`.
+    pub clock_end: jiff::Timestamp,
 }
 
 impl NormalizeCtx {
@@ -193,6 +199,7 @@ impl NormalizeCtx {
                     (fakes.github.base(view), FAKE_GITHUB),
                     (fakes.jira.base(view), FAKE_JIRA),
                     (fakes.web.base(view), FAKE_WEB),
+                    (fakes.proxy.base(view), FAKE_PROXY),
                 ]
             })
             .collect();
@@ -201,6 +208,7 @@ impl NormalizeCtx {
             app_id: crate::sut::APP_ID.to_owned(),
             app_key: key.to_public_key(),
             now,
+            clock_end: now,
         })
     }
 }
@@ -284,6 +292,16 @@ pub const RULES: &[Rule] = &[
         apply: octokit_error,
     },
     Rule {
+        name: "metrics_runtime",
+        reason: "the nodejs_* and process_* families of GET /metrics are Node.js runtime state (design section 2, pre-approved); every other family stays compared",
+        apply: metrics_runtime,
+    },
+    Rule {
+        name: "metrics_timing",
+        reason: "http_request_duration_seconds bucket counts and _sum in GET /metrics depend on wall-clock request duration; names, labels, bucket boundaries and _count stay compared",
+        apply: metrics_timing,
+    },
+    Rule {
         name: "format_date_space",
         reason: "Node's ICU puts U+202F before AM/PM in {{formatDate}} output (design section 2 non-goal)",
         apply: format_date_space,
@@ -320,6 +338,7 @@ pub fn normalize_with(mut observed: Observed, ctx: &NormalizeCtx, rules: &[Rule]
         requests: convert(observed.requests),
         jira_requests: convert(observed.jira_requests),
         web_requests: convert(observed.web_requests),
+        proxy_requests: convert(observed.proxy_requests),
         deliveries: observed.deliveries,
         http: observed.http,
         ordering,
@@ -334,6 +353,7 @@ fn all_requests(observed: &mut Observed) -> impl Iterator<Item = &mut RecordedRe
         .iter_mut()
         .chain(&mut observed.jira_requests)
         .chain(&mut observed.web_requests)
+        .chain(&mut observed.proxy_requests)
 }
 
 /// Rewrites every text the SUT produced: request bodies (each JSON string),
@@ -421,7 +441,11 @@ fn app_jwt(observed: &mut Observed, ctx: &NormalizeCtx) {
 }
 
 /// Whether `token` is an RS256 JWT signed with the harness app key, issued by
-/// the app, and valid at the scenario's `now` for at most ten minutes.
+/// the app, and valid for at most ten minutes at some instant of the run's
+/// injected clock (from `now` to `clock_end`, which scheduler ticks advance).
+/// The check covers that whole window, not the instant the request was sent:
+/// the recorded request carries no send time, so a JWT minted before a tick
+/// and one minted after it are accepted alike.
 fn is_valid_app_jwt(token: &str, ctx: &NormalizeCtx) -> bool {
     let check = || -> Option<bool> {
         let mut parts = token.split('.');
@@ -444,18 +468,86 @@ fn is_valid_app_jwt(token: &str, ctx: &NormalizeCtx) -> bool {
             serde_json::Value::Number(iss) => iss.to_string() == ctx.app_id,
             _ => false,
         };
-        let now = ctx.now.as_second();
         let (iat, exp) = (claims["iat"].as_i64()?, claims["exp"].as_i64()?);
-        Some(
-            signed
-                && header["alg"] == "RS256"
-                && iss_matches
-                && iat <= now
-                && now < exp
-                && exp - now <= MAX_JWT_LIFETIME,
-        )
+        // Valid at some instant t of the run's clock: iat <= t < exp and
+        // exp - t <= MAX_JWT_LIFETIME, with now <= t <= clock_end.
+        let earliest = ctx.now.as_second().max(iat).max(exp - MAX_JWT_LIFETIME);
+        let latest = ctx.clock_end.as_second().min(exp - 1);
+        Some(signed && header["alg"] == "RS256" && iss_matches && earliest <= latest)
     };
     check() == Some(true)
+}
+
+/// Path of the Prometheus endpoint (index.js, `ENABLE_METRICS_ENDPOINT`).
+const METRICS_PATH: &str = "/metrics";
+/// Value of a timing-derived metric sample.
+pub const TIMING: &str = "<timing>";
+
+fn metrics_bodies(observed: &mut Observed) -> impl Iterator<Item = &mut String> {
+    observed
+        .http
+        .iter_mut()
+        .filter(|record| record.path.split('?').next() == Some(METRICS_PATH))
+        .map(|record| &mut record.body)
+}
+
+/// Runtime families of prom-client's default metrics.
+const RUNTIME_FAMILY_PREFIXES: [&str; 2] = ["nodejs_", "process_"];
+
+/// The metric family a line of the Prometheus text format belongs to: the
+/// name after `# HELP`/`# TYPE`, or the sample name.
+fn metric_family(line: &str) -> &str {
+    let name = line
+        .strip_prefix("# HELP ")
+        .or_else(|| line.strip_prefix("# TYPE "))
+        .unwrap_or(line);
+    name.split([' ', '{']).next().unwrap_or(name)
+}
+
+/// Drops the blocks (families, separated by a blank line) of the runtime
+/// families; every other block stays as it is.
+fn metrics_runtime(observed: &mut Observed, _: &NormalizeCtx) {
+    for body in metrics_bodies(observed) {
+        let ends_with_newline = body.ends_with('\n');
+        let kept: Vec<&str> = body
+            .trim_end_matches('\n')
+            .split("\n\n")
+            .filter(|block| {
+                let family = metric_family(block.lines().next().unwrap_or(""));
+                !RUNTIME_FAMILY_PREFIXES
+                    .iter()
+                    .any(|prefix| family.starts_with(prefix))
+            })
+            .collect();
+        let mut text = kept.join("\n\n");
+        if ends_with_newline && !text.is_empty() {
+            text.push('\n');
+        }
+        *body = text;
+    }
+}
+
+/// Replaces the value of `http_request_duration_seconds_bucket` and `_sum`
+/// samples by [`TIMING`].
+fn metrics_timing(observed: &mut Observed, _: &NormalizeCtx) {
+    const TIMED: [&str; 2] = [
+        "http_request_duration_seconds_bucket",
+        "http_request_duration_seconds_sum",
+    ];
+    for body in metrics_bodies(observed) {
+        *body = body
+            .split_inclusive('\n')
+            .map(|line| {
+                let content = line.trim_end_matches('\n');
+                match content.rsplit_once(' ') {
+                    Some((sample, _)) if TIMED.contains(&metric_family(content)) => {
+                        format!("{sample} {TIMING}{}", &line[content.len()..])
+                    }
+                    _ => line.to_owned(),
+                }
+            })
+            .collect();
+    }
 }
 
 fn api_prefix(observed: &mut Observed, _: &NormalizeCtx) {
@@ -1001,6 +1093,7 @@ mod tests {
             app_id: "1".into(),
             app_key: harness_key().to_public_key(),
             now: jiff::Timestamp::from_second(NOW).unwrap(),
+            clock_end: jiff::Timestamp::from_second(NOW).unwrap(),
         }
     }
 
@@ -1070,6 +1163,87 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    #[test]
+    fn proxy_requests_are_normalized_like_the_others() {
+        let observed = Observed {
+            proxy_requests: vec![with_header(
+                with_header(request("GET", "/mergeable"), "accept", "text/event-stream"),
+                "user-agent",
+                "smee-client",
+            )],
+            ..Observed::default()
+        };
+        let normalized = normalize(observed, &ctx());
+        assert_eq!(normalized.proxy_requests.len(), 1);
+        assert_eq!(normalized.proxy_requests[0].path, "/mergeable");
+        assert_eq!(
+            normalized.proxy_requests[0].headers,
+            BTreeMap::from([("accept".to_owned(), "text/event-stream".to_owned())])
+        );
+    }
+
+    #[test]
+    fn app_jwt_minted_after_a_tick_is_valid_within_the_ticked_clock() {
+        let hour = 3600;
+        let token = jwt(
+            &harness_key(),
+            &json!({"iat": NOW + hour - 30, "exp": NOW + hour + 570, "iss": "1"}),
+        );
+        let observed = || {
+            github(vec![with_header(
+                request("GET", "/app/installations"),
+                "authorization",
+                &format!("bearer {token}"),
+            )])
+        };
+        let authorization = |ctx: &NormalizeCtx| {
+            normalize(observed(), ctx).requests[0].headers["authorization"].clone()
+        };
+        let mut ticked = ctx();
+        ticked.clock_end = jiff::Timestamp::from_second(NOW + hour).unwrap();
+        assert_eq!(authorization(&ticked), format!("bearer {APP_JWT}"));
+        assert_eq!(authorization(&ctx()), format!("bearer {token}"));
+        ticked.clock_end = jiff::Timestamp::from_second(NOW + hour - 31).unwrap();
+        assert_eq!(authorization(&ticked), format!("bearer {token}"));
+    }
+
+    fn metrics(body: &str) -> Observed {
+        Observed {
+            http: vec![HttpRecord {
+                method: "GET".into(),
+                path: "/metrics".into(),
+                status: 200,
+                body: body.into(),
+            }],
+            ..Observed::default()
+        }
+    }
+
+    const METRICS: &str = "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n# TYPE github_ratelimit_remaining_total gauge\ngithub_ratelimit_remaining_total{installationId=\"1\"} 4999\n\n# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n# TYPE http_request_duration_seconds histogram\nhttp_request_duration_seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\nhttp_request_duration_seconds_bucket{le=\"+Inf\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\nhttp_request_duration_seconds_sum{route=\"/nope\",method=\"GET\",status=\"4XX\"} 0.001028805\nhttp_request_duration_seconds_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n\n# HELP process_cpu_user_seconds_total Total user CPU time spent in seconds.\n# TYPE process_cpu_user_seconds_total counter\nprocess_cpu_user_seconds_total 0.123803\n\n# HELP http_requests_total Counter for total requests received\n# TYPE http_requests_total counter\nhttp_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n\n# HELP nodejs_version_info Node.js version info.\n# TYPE nodejs_version_info gauge\nnodejs_version_info{version=\"v20.20.2\",major=\"20\",minor=\"20\",patch=\"2\"} 1\n";
+
+    #[test]
+    fn metrics_runtime_families_are_removed_and_timings_masked() {
+        let normalized = normalize(metrics(METRICS), &ctx());
+        assert_eq!(
+            normalized.http[0].body,
+            "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n# TYPE github_ratelimit_remaining_total gauge\ngithub_ratelimit_remaining_total{installationId=\"1\"} 4999\n\n# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n# TYPE http_request_duration_seconds histogram\nhttp_request_duration_seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_bucket{le=\"+Inf\",route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_sum{route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n\n# HELP http_requests_total Counter for total requests received\n# TYPE http_requests_total counter\nhttp_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n"
+        );
+    }
+
+    #[test]
+    fn metrics_rules_touch_only_the_metrics_endpoint() {
+        let mut observed = metrics(METRICS);
+        observed.http[0].path = "/ping".into();
+        assert_eq!(normalize(observed, &ctx()).http[0].body, METRICS);
+        let mut with_query = metrics(METRICS);
+        with_query.http[0].path = "/metrics?x=1".into();
+        assert!(
+            !normalize(with_query, &ctx()).http[0]
+                .body
+                .contains("nodejs_")
+        );
     }
 
     #[test]
@@ -1911,6 +2085,7 @@ mod tests {
                     (fakes.github.base(view), FAKE_GITHUB),
                     (fakes.jira.base(view), FAKE_JIRA),
                     (fakes.web.base(view), FAKE_WEB),
+                    (fakes.proxy.base(view), FAKE_PROXY),
                 ]
             })
             .collect();

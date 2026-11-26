@@ -71,6 +71,8 @@ pub enum Host {
     Jira,
     /// Fake web host.
     Web,
+    /// Fake webhook proxy.
+    Proxy,
 }
 
 /// Which system produced the run compared with the golden.
@@ -198,6 +200,7 @@ impl fmt::Display for Host {
             Self::Github => "GitHub",
             Self::Jira => "Jira",
             Self::Web => "web",
+            Self::Proxy => "proxy",
         })
     }
 }
@@ -339,6 +342,13 @@ pub fn compare(expected: &Expected, actual: &Expected, side: Side) -> Result<(),
         &[],
         &mut mismatches,
     );
+    compare_requests(
+        Host::Proxy,
+        &expected.proxy_requests,
+        &actual.proxy_requests,
+        &[],
+        &mut mismatches,
+    );
     compare_responses(expected, actual, side, &mut mismatches);
     let exit_differs = match side {
         Side::Reference => expected.sut_exited != actual.sut_exited,
@@ -457,6 +467,7 @@ fn check_undefined(actual: &Expected, mismatches: &mut Vec<Mismatch>) {
         (Host::Github, &actual.requests),
         (Host::Jira, &actual.jira_requests),
         (Host::Web, &actual.web_requests),
+        (Host::Proxy, &actual.proxy_requests),
     ];
     for (host, requests) in hosts {
         for request in requests {
@@ -807,6 +818,7 @@ mod tests {
             requests,
             jira_requests: Vec::new(),
             web_requests: Vec::new(),
+            proxy_requests: Vec::new(),
             deliveries: Vec::new(),
             http: Vec::new(),
             ordering,
@@ -917,6 +929,7 @@ mod tests {
                 Host::Github => writes.requests.push(write),
                 Host::Jira => writes.jira_requests.push(write),
                 Host::Web => writes.web_requests.push(write),
+                Host::Proxy => writes.proxy_requests.push(write),
             }
             let mismatches = compare(&golden, &writes, PORT_UNDEFINED).unwrap_err();
             assert!(
@@ -930,6 +943,33 @@ mod tests {
             compare(&golden, &exited, PORT_UNDEFINED).unwrap_err()[..],
             [Mismatch::SutExited { .. }]
         ));
+    }
+
+    #[test]
+    fn proxy_requests_are_compared_on_every_side() {
+        let golden = github(Vec::new(), Vec::new());
+        let mut actual = golden.clone();
+        actual.proxy_requests = vec![request("GET", "/mergeable", json!(null))];
+        for side in [Side::Reference, Side::Port { undefined: false }] {
+            let found = compare(&golden, &actual, side).unwrap_err();
+            assert!(
+                matches!(&found[..], [Mismatch::Extra { host: Host::Proxy, request }] if request.path == "/mergeable"),
+                "{found:?}"
+            );
+        }
+        actual.proxy_requests[0].method = "POST".into();
+        let found = compare(&golden, &actual, Side::Port { undefined: true }).unwrap_err();
+        assert!(
+            matches!(
+                &found[..],
+                [Mismatch::UndefinedWrite {
+                    host: Host::Proxy,
+                    ..
+                }]
+            ),
+            "{found:?}"
+        );
+        assert_eq!(compare(&actual, &actual, Side::Reference), Ok(()));
     }
 
     #[test]

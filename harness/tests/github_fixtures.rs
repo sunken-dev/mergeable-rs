@@ -393,7 +393,7 @@ fn every_scenario_has_one_id_per_login_and_one_login_per_id() {
         .filter(|scenario| !is_example(&scenario.id))
     {
         let mut found = Vec::new();
-        for delivery in &scenario.events {
+        for delivery in scenario.deliveries() {
             let mut payload = read_json(&fixture_dir().join(format!("{}.json", delivery.fixture)));
             json_patch::merge(&mut payload, &delivery.patch);
             logins_with_ids(&payload, &mut found);

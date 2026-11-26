@@ -47,6 +47,24 @@ Node 20) as the system under test for the behaviour harness. Build it with
   for every attempt (until the client gives up) stays valid, because it gives
   the same outcome with or without retries.
 
+## Webhook proxy is inert (production install)
+
+`WEBHOOK_PROXY_URL` makes Probot 13 call `createWebhookProxy`
+(`probot/lib/server/server.js:73-78`), which imports `smee-client` and, when
+the import fails, only logs "Run `npm install --save-dev smee-client` to
+proxy webhooks to localhost." (`probot/lib/helpers/webhook-proxy.js`).
+`smee-client` is a devDependency of the reference (`package.json`
+devDependencies; `package-lock.json` marks it `"dev": true`), and the image
+installs the reference with `npm ci --omit=dev`, as a production deployment
+does. So with any `WEBHOOK_PROXY_URL` the JS SUT logs that warning and never
+connects. The harness's fake webhook proxy records nothing in such runs (docker
+test `webhook_proxy_is_inert_without_the_dev_only_smee_client`).
+
+Parity target pending a design decision: `WEBHOOK_PROXY_URL` works with a
+full npm install (dev dependencies included), while the production image
+omits `smee-client`. Until that decision the harness records what the
+production install does; note it for the differences chapter.
+
 ## Building behind a registry mirror or TLS-intercepting proxy
 
 `cargo xtask js-image` forwards two optional build secrets to `npm ci`; neither
@@ -60,3 +78,7 @@ lockfile integrity hashes:
   process's `MERGEABLE_JS_SUT_NPMRC` variable (`--secret id=npmrc,env=…`)
   and is never written to disk or printed.
 - `NODE_EXTRA_CA_CERTS=<path>`: an extra CA bundle.
+
+Scenarios with `redis:` use the Redis image pinned by digest in
+`harness/src/docker.rs` (`REDIS_IMAGE`); the first such run pulls it once
+from Docker Hub (`docker run --pull missing`), later runs use the local copy.

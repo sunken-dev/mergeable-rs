@@ -231,3 +231,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - BUG-025: `getIssues` returns undefined on a 404 (`api.js:219`) and milestone deep validation dereferences it (`deepValidation.js:23-25`), ending in an internal error. A handler error answered with a delivery 500 is not a process crash, so decision 2 does not apply.
 - Task review: needs fixes (unlogged BUG-025, notes contradicting a golden) — fixed. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 30 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 32 — Task 14.1: harness support for runtime-surface scenarios
+- Ordered `steps` (delivery, scheduler tick, HTTP call with headers/body/signature); fake-timer mode switches on automatically; app JWTs are checked against the clock advanced by ticks. Optional throwaway Redis 7.4.12 (pinned digest) on the run's internal network, no published port. `/metrics` rules: `nodejs_*`/`process_*` families dropped (design §2), only duration bucket counts and `_sum` masked as `<timing>`, with self-tests that labels and `_count` stay compared.
+- Webhook proxy: the production install has no `smee-client` (a dev dependency), so `WEBHOOK_PROXY_URL` only logs a warning; a recording proxy fake (identity-guarded) proves the app never connects. Parity target pending a design decision by the user (the documented proxy works with a full npm install); no proxy scenario is recorded until then (pair reviewer MAJOR).
+- Crash rule refined: a crashing scenario is refused only after a tick or with the scheduler on without `DISABLE_DELAY` (decision 2 C1).
+- `record --check` over 719 scenarios unchanged. A delivery answered 202 "still processing" (Probot's 9 s handler timeout, seen once under `--jobs 6`) is now a harness error in record and check mode, so machine load cannot become a golden (pair reviewer MAJOR); Task 18 sets the CI job count.
+- REVIEW-LOOP: REQUIRED — recording, topology and normalization; the Task 7 reviewer reviews the exact set including this entry.

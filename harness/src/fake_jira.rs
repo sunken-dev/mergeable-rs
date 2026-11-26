@@ -63,6 +63,59 @@ stub_only_fake!(
     web
 );
 
+/// The fake webhook proxy (smee-style SSE source for `WEBHOOK_PROXY_URL`).
+///
+/// It has no stubs: it only records. Probot connects to a webhook proxy
+/// through `smee-client`, a devDependency of the reference that the
+/// production install (`npm ci --omit=dev`, `harness/js-sut/Dockerfile`)
+/// leaves out, so the JS app never contacts it; any request it receives is
+/// unmatched and fails the run.
+pub struct FakeProxy {
+    server: FakeServer,
+}
+
+impl FakeProxy {
+    /// Starts the server; recording begins immediately.
+    ///
+    /// # Panics
+    /// Panics when no listener can be bound.
+    pub async fn start() -> Self {
+        Self {
+            server: FakeServer::start(Kind::Proxy, &[], &[]).await,
+        }
+    }
+
+    pub(crate) fn server(&self) -> &FakeServer {
+        &self.server
+    }
+
+    /// Base URL of the server.
+    #[must_use]
+    pub fn base(&self, view: HostView) -> String {
+        self.server.base(view)
+    }
+
+    /// Every request received so far, in arrival order.
+    #[allow(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async interface shared by all fakes"
+    )]
+    pub async fn recorded(&self) -> Vec<RecordedRequest> {
+        self.server.recorded()
+    }
+
+    /// The requests that nothing answered: every request.
+    #[allow(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "async interface shared by all fakes"
+    )]
+    pub async fn unmatched(&self) -> Vec<RecordedRequest> {
+        self.server.unmatched()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
