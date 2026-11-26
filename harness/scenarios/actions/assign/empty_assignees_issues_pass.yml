@@ -1,0 +1,74 @@
+source:
+  - "js:__tests__/unit/actions/assign.test.js::check that assign is called for %s events"
+notes: "issues event case of the test.each."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: issues.opened
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+          - do: assign
+            assignees: []
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    responses:
+      - status: 201
+        body_fixture: issues.get
+events:
+  - event: issues
+    fixture: pr.payload
+    patch: {"action":"opened","number":null,"pull_request":null,"changes":null,"issue":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49","repository_url":"https://api.github.com/repos/shine2lay/MergeableTest","labels_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/labels{/name}","comments_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/comments","events_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/events","html_url":"https://github.com/shine2lay/MergeableTest/pull/49","id":275944099,"node_id":"MDExOlB1bGxSZXF1ZXN0MzI2OTYyOTAw","number":49,"title":"[WIP] Test3","user":{"login":"shine2lay","id":5243508,"node_id":"MDQ6VXNlcjUyNDM1MDg=","avatar_url":"https://avatars1.githubusercontent.com/u/5243508?v=4","gravatar_id":"","url":"https://api.github.com/users/shine2lay","html_url":"https://github.com/shine2lay","followers_url":"https://api.github.com/users/shine2lay/followers","following_url":"https://api.github.com/users/shine2lay/following{/other_user}","gists_url":"https://api.github.com/users/shine2lay/gists{/gist_id}","starred_url":"https://api.github.com/users/shine2lay/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/shine2lay/subscriptions","organizations_url":"https://api.github.com/users/shine2lay/orgs","repos_url":"https://api.github.com/users/shine2lay/repos","events_url":"https://api.github.com/users/shine2lay/events{/privacy}","received_events_url":"https://api.github.com/users/shine2lay/received_events","type":"User","site_admin":false},"labels":[],"state":"open","locked":false,"assignee":null,"assignees":[],"milestone":null,"comments":1,"created_at":"2019-05-04T19:46:32Z","updated_at":"2019-12-27T20:10:09Z","closed_at":null,"author_association":"OWNER","active_lock_reason":null,"pull_request":null,"body":"wwwsk","reactions":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/reactions","total_count":0,"+1":0,"-1":0,"laugh":0,"hooray":0,"confused":0,"heart":0,"rocket":0,"eyes":0},"timeline_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/timeline","performed_via_github_app":null,"state_reason":null},"comment":null}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      assignees: []
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

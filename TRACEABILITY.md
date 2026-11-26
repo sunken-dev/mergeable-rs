@@ -244,7 +244,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/commit.test.js::author_email option should match the regex | validators/commit/author_email_no_match_fail |
 | validators/commit.test.js::committer_email option should be used | validators/commit/committer_email_all_match_pass |
 | validators/commit.test.js::committer_email option should match the regex | validators/commit/committer_email_no_match_fail |
-| validators/contents.test.js::files pr_diff option works correctly | validators/contents/pr_diff_content_clean_pass, validators/contents/pr_diff_content_matches_exclude_fail |
+| validators/contents.test.js::files pr_diff option works correctly | validators/contents/pr_diff_content_clean_pass, validators/contents/pr_diff_content_matches_exclude_fail, validators/contents/file_path_special_characters_encoded (pins divergence decision 1) |
 | validators/contents.test.js::files ignore option works correctly | validators/contents/default_ignore_skips_mergeable_yml_fail, validators/contents/ignore_option_skips_file_pass |
 | validators/contents.test.js::fail gracefully if content is not found | validators/contents/content_not_found_fail |
 | validators/changeset.test.js::validate returns correctly | validators/changeset/must_exclude_matching_file_fail, validators/changeset/must_exclude_other_file_pass |
@@ -448,3 +448,30 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the end of string works properly | actions/annotations/at_end_of_text_replaced |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::@@annotation is replaced, prepending @ remains | actions/annotations/double_at_prefix_kept |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::replaces special annotation anywhere in the text | actions/annotations/inside_word_replaced |
+| actions/labels.test.js::check that close is called for %s events | actions/labels/add_appends_to_existing_pass, actions/labels/add_issues_event_pass, actions/labels/add_issue_comment_event_pass (pull_request, issues, issue_comment); schedule: deferred: schedule events are driven by the scheduler — Task 14; undefined: not observable: a delivered webhook always has an event name |
+| actions/labels.test.js::check that replace replaces existing labels | actions/labels/replace_replaces_existing_pass |
+| actions/labels.test.js::check that add appends to existing labels | actions/labels/add_appends_to_existing_pass |
+| actions/labels.test.js::check that delete removes from existing labels | actions/labels/delete_removes_from_existing_pass, actions/labels/special_characters_in_names_pass |
+| actions/labels.test.js::check the order of replace, add, delete | actions/labels/replace_add_delete_order_pass |
+| actions/labels.test.js::check that settings can be a single value | actions/labels/single_value_settings_pass |
+| actions/labels.test.js::check that unknown mode throw errors | actions/labels/mode_unknown_fail |
+| actions/labels.test.js::check that labels setting accepts an array | actions/labels/labels_array_mode_add_pass, actions/labels/mode_add_write_failure_crash (BUG-012) |
+| actions/labels.test.js::check that labels setting defaults to add mode | actions/labels/labels_default_mode_add_pass |
+| actions/labels.test.js::check that set mode works | actions/labels/labels_mode_replace_pass |
+| actions/labels.test.js::check that delete mode works | actions/labels/labels_mode_delete_glob_pass |
+| actions/labels.test.js::check that issues from scheduler are labelled | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/labels.test.js::check that labels from scheduler are deleted | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/labels.test.js::check that labels from scheduler are set | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/assign.test.js::check that assign is called for %s events | actions/assign/empty_assignees_pull_request_pass, actions/assign/empty_assignees_issues_pass, actions/assign/empty_assignees_issue_comment_pass (pull_request, issues, issue_comment); undefined: not observable: a delivered webhook always has an event name |
+| actions/assign.test.js::check that assignees are added when afterValidate is called with proper parameter | actions/assign/assignees_added_pass |
+| actions/assign.test.js::check that creator is added when assignee is @author or @sender or @bot | actions/assign/annotations_author_sender_bot_pass |
+| actions/assign.test.js::check only authorized users are added as assignee  | actions/assign/only_authorized_assignees_pass, actions/assign/no_authorized_assignees_pass, actions/assign/check_user_special_characters_encoded |
+| actions/close.test.js::check that close is called for %s events | actions/close/pull_request_closed_pass, actions/close/issues_event_closed_pass, actions/close/issue_comment_event_closed_pass (pull_request, issues, issue_comment); schedule: deferred: schedule events are driven by the scheduler — Task 14; undefined: not observable: a delivered webhook always has an event name |
+| actions/close.test.js::check that issue is closed | actions/close/pull_request_closed_pass, actions/close/write_failure_crash (BUG-012) |
+| actions/close.test.js::check that issues from scheduler are closed | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/request_review.test.js::check that user is requested a review if user is an collaborator | actions/request_review/collaborator_requested_pass, actions/request_review/request_rejected_swallowed_pass |
+| actions/request_review.test.js::check that author is removed from list of reviewer to request | actions/request_review/author_removed_pass |
+| actions/request_review.test.js::that requested Reviewers are not requested again | actions/request_review/already_requested_not_requested_again_pass |
+| actions/request_review.test.js::that non collaborator is not requested reviews | actions/request_review/non_collaborator_not_requested_pass, actions/request_review/non_collaborator_requested_with_collaborator_pass (BUG-013) |
+| actions/request_review.test.js::that requested teams are not requested again | actions/request_review/requested_team_not_requested_again_pass |
+| actions/request_review.test.js::that requested team reviewers are added | actions/request_review/team_reviewers_added_pass (BUG-013) |

@@ -175,3 +175,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Normalizer: a check-run summary that is "Error: <Filters|Validators|Actions> have thrown " plus Node's module-resolution error (`register.js:51-61`, posted by `processWorkflow.js:19-35`) masks only the Node part (design §5.4 runtime text, same class as checkpoints 17 and 22b).
 - Scenarios: `actions/checks/unknown_validator_check_run` and `unknown_filter_check_run` (a cancelled check run whose summary carries the placeholder); 512 scenarios re-check unchanged.
 - REVIEW-LOOP: REQUIRED for both commits — the Task 6 reviewer confirms the normalizer set (including this entry), the 12.1 reviewer the scenario set.
+
+## Checkpoint 26 — Task 12.2: labels, assign, close and request_review scenarios
+- 35 scenarios (fixtures committed separately in b9a3ed3, data only). BUG-012 (labels `mode` form and close do not await their writes) verified by two crash goldens; BUG-013 (`request_review` requests non-collaborators too). Schedule-only tests deferred to Task 14.
+- Decision 1 condition SATISFIED: `actions/assign/check_user_special_characters_encoded` (assignee path parameter) and `validators/contents/file_path_special_characters_encoded` (`contents/docs%2Fa%20b%23c%3Fd%20%C3%BC.md`); label names never reach a request path.
+- Decision 2 C6, pair reviewer's code reading: in `actions/labels/mode_add_write_failure_crash` the only write is the unawaited `POST …/issues/49/labels` (`labels.js:69-79`, `api.js:135-146` rethrows); in `actions/close/write_failure_crash` the only write is the unawaited `PATCH …/issues/49` (`close.js:17-30`, `api.js:224-236` returns the promise un-awaited). Both race only the `removeErrorComments` GET (floor 0, extra 0–1); gatekeeper: compliant.
+- Task review: approved; minors fixed (notes, neutral collaborator template, table order).
+- REVIEW-LOOP: REQUIRED — 35 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.

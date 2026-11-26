@@ -103,3 +103,21 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): a filter that errors (a nested filter class that does not exist, a missing or malformed `filter` option of and/or/not, unsupported or mistyped filter settings, a payload field that does not exist, a missing `key`) returns status `error`. processWorkflow skips the rule only for `fail`, so the rule runs as if the filter had passed: the validators run and the check run is posted. The filter's description and error text are never posted; they exist only in the result object (and in logs for the usage line). The scenarios prove the status through an and filter whose sibling fails: only the error status lets the rule run.
 - Expected per docs: `docs/configuration.rst:25` ("specify a series of optional filters to be checked and only runs validators if they are passing") and `:87` ("Filters are checks that mergeable will process in order to determine if validator will be executed"): a filter that is not passing, including one that errored, should keep the validators from running, or the error should be reported. That an errored filter should be reported is inferred, not documented.
 - Status: preserved (phase 2)
+
+## BUG-012: labels (mode) and close do not await their writes
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/actions/labels.js:68-76 (the `items.map` callback has a block body without `return`, `mode` and `labels` settings), reference/mergeable/lib/actions/close.js:20-27 (same pattern)
+- Scenario(s): the writes themselves are recorded in actions/labels/labels_array_mode_add_pass, actions/labels/labels_mode_replace_pass, actions/labels/labels_mode_delete_glob_pass, actions/close/pull_request_closed_pass; actions/labels/mode_add_write_failure_crash, actions/close/write_failure_crash (a 500 on the write)
+- Behaviour (JS 2.17.3): both actions pass `Promise.all` an array of `undefined`; the promises of `addLabels`, `setLabels`, `deleteLabels` and `updateIssues` are neither returned nor awaited. A failing write (HTTP 500 in the two crash scenarios, verified by five consistent recordings (decision 3)) is an unhandled rejection that ends the Node 20 process, as for BUG-003; the action-error comment is never posted. The workflow's removeErrorComments read of the comments races the exit (declared as racy_reads, 0 to 1). The `add`, `replace` and `delete` settings of labels return their promise and are not affected.
+- Expected per docs: `docs/changelog.rst:110` ("Create an error comment if errors have occurred during execution of actions #312"): an action failure is reported with an error comment.
+- Status: preserved (phase 2)
+
+## BUG-013: request_review requests reviewers that are not collaborators
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/actions/request_review.js:26-45 (`collaboratorsToRequest` only decides whether to request; `reviewerToRequest` is what is sent)
+- Scenario(s): actions/request_review/non_collaborator_requested_with_collaborator_pass, actions/request_review/team_reviewers_added_pass
+- Behaviour (JS 2.17.3): the collaborators are fetched and intersected with the wanted reviewers, but the review request carries every wanted reviewer that is not yet requested. With `reviewers: [shineTest, otherreviewer]` and only shineTest a collaborator, both are requested; with a team to request and no collaborator among the reviewers, the non-collaborator reviewer is requested too. A non-collaborator is dropped only when nothing else is to be requested (unit test `that non collaborator is not requested reviews`).
+- Expected per docs: `docs/actions/request_review.rst` only says "request specific reviews from specific reviewers, teams, or both"; that non-collaborators must not be requested is inferred from the code's own filter and the unit test, not documented.
+- Status: preserved (phase 2)

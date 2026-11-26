@@ -1,0 +1,95 @@
+source:
+  - "js:__tests__/unit/actions/close.test.js::check that issue is closed"
+notes: "The PATCH /repos/shine2lay/MergeableTest/issues/49 answers HTTP 500. close.js:20-27 does not await the write, so the rejection is unhandled and ends the Node 20 process (BUG-012, divergence decisions 2 and 3 as amended). Code path of the crashing delivery for the pair reviewer (decision 2 C6): one delivery, one rule with a pass action close and no checks action (so no check run is created or updated). The action's afterValidate takes the single actionable (the pull request) and makes exactly one request: PATCH /repos/shine2lay/MergeableTest/issues/49, which fails; there is no read before it and no other write, so the failing write is the only request of the action. In parallel the workflow, which never sees the rejection, starts removeErrorComments (processWorkflow.js:162): a GET .../issues/49/comments (empty list, so no DELETE follows) that may or may not reach the fake before the exit; racy_reads declares it as floor 0, 0 to 1 copies. The comments list must not contain a body with 'error'. No scheduler, no later trigger or HTTP call."
+bugs: [BUG-012]
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+            - do: close
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: PATCH
+      path: /repos/shine2lay/MergeableTest/issues/49
+    responses:
+      - status: 500
+        body: {"message": "boom"}
+events:
+  - event: pull_request
+    fixture: pr.payload
+racy_reads:
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+    floor: 0
+    min: 0
+    max: 1
+    reason: "floor 0: neither the close action nor anything else of the delivery reads the comments deterministically; extra 0 to 1: the GET from processWorkflow.js:162 removeErrorComments -> comment.js:49-56, started because the workflow never sees the unawaited write's rejection and racing the process exit"
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/issues/49
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      state: closed
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 0
+    body: <sut-exited>
+  http: []
+  ordering: []
+  sut_exited: 1
+  racy_reads:
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+    floor: 0
+    min: 0
+    max: 1
+    reason: "floor 0: neither the close action nor anything else of the delivery reads the comments deterministically; extra 0 to 1: the GET from processWorkflow.js:162 removeErrorComments -> comment.js:49-56, started because the workflow never sees the unawaited write's rejection and racing the process exit"

@@ -1,0 +1,95 @@
+source:
+  - "js:__tests__/unit/actions/request_review.test.js::check that user is requested a review if user is an collaborator"
+notes: "A rejected review request (422) is swallowed: the delivery still returns 200 and no action-error comment is posted."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+          - do: request_review
+            reviewers: ['shineTest']
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/collaborators
+    responses:
+      - status: 200
+        body_fixture: repos.list-collaborators
+        body_items: [{"login":"shineTest","id":39426258}]
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/pulls/49/requested_reviewers
+    responses:
+      - status: 422
+        body: {"message":"Validation Failed","errors":[],"documentation_url":"https://docs.github.com/rest/pulls/review-requests#request-reviewers-for-a-pull-request"}
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"pull_request":{"requested_reviewers":[]}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/collaborators
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/pulls/49/requested_reviewers
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      reviewers:
+      - shineTest
+      team_reviewers: []
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

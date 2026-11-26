@@ -1,0 +1,149 @@
+source:
+  - "js:__tests__/unit/actions/assign.test.js::check only authorized users are added as assignee "
+notes: "Assignee logins with a space, #, /, ? and non-ASCII characters make the check request path carry them: Octokit percent-encodes everything except A-Za-z0-9-._~ (including / as %2F); the golden shows the raw encoded paths (divergence decision 1). The ü user is unknown (404)."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+          - do: assign
+            assignees: ['a b', 'c#d', 'e/f', 'g?h', 'ünï']
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/assignees/a%20b
+    responses:
+      - status: 204
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/assignees/c%23d
+    responses:
+      - status: 204
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/assignees/e%2Ff
+    responses:
+      - status: 204
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/assignees/g%3Fh
+    responses:
+      - status: 204
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/assignees/%C3%BCn%C3%AF
+    responses:
+      - status: 404
+        body: {"message":"Not Found"}
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    responses:
+      - status: 201
+        body_fixture: issues.get
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/assignees/a%20b
+    query:
+      issue_number:
+      - "49"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/assignees/c%23d
+    query:
+      issue_number:
+      - "49"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/assignees/e%2Ff
+    query:
+      issue_number:
+      - "49"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/assignees/g%3Fh
+    query:
+      issue_number:
+      - "49"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/assignees/%C3%BCn%C3%AF
+    query:
+      issue_number:
+      - "49"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      assignees:
+      - a b
+      - c#d
+      - e/f
+      - g?h
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []
