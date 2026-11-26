@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Output;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, bail};
 use tokio::process::Command;
@@ -54,6 +54,74 @@ pub fn run_id() -> String {
         .map_or(0, |d| d.as_nanos());
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:x}-{}-{n}", std::process::id())
+}
+
+/// Parses the start time out of the name of a resource created from [`run_id`]
+/// (`mh-<kind>-<run_id>[-suffix]`).
+fn started_at(name: &str) -> Option<SystemTime> {
+    let nanos = name.splitn(3, '-').nth(2)?.split('-').next()?;
+    let nanos = u64::from_str_radix(nanos, 16).ok()?;
+    Some(UNIX_EPOCH + Duration::from_nanos(nanos))
+}
+
+/// Whether `name` was created more than `min_age` before `now`.
+fn is_stale(name: &str, now: SystemTime, min_age: Duration) -> bool {
+    started_at(name)
+        .and_then(|started| now.duration_since(started).ok())
+        .is_some_and(|age| age > min_age)
+}
+
+/// Removes labelled containers, then networks, then volumes that are older than
+/// `min_age`: leftovers of runs that were killed before their guards dropped.
+/// Younger resources may belong to tests running concurrently and are kept.
+/// Failures are ignored; the next run tries again.
+pub async fn remove_stale(min_age: Duration) {
+    let label = format!("label={LABEL}");
+    let now = SystemTime::now();
+    for (list, remove) in [
+        (
+            [
+                "ps",
+                "--all",
+                "--filter",
+                label.as_str(),
+                "--format",
+                "{{.Names}}",
+            ],
+            ["rm", "--force", "--volumes"].as_slice(),
+        ),
+        (
+            [
+                "network",
+                "ls",
+                "--filter",
+                label.as_str(),
+                "--format",
+                "{{.Name}}",
+            ],
+            ["network", "rm"].as_slice(),
+        ),
+        (
+            [
+                "volume",
+                "ls",
+                "--filter",
+                label.as_str(),
+                "--format",
+                "{{.Name}}",
+            ],
+            ["volume", "rm", "--force"].as_slice(),
+        ),
+    ] {
+        let Ok(listing) = docker(&list).await else {
+            continue;
+        };
+        for name in listing.lines().filter(|name| is_stale(name, now, min_age)) {
+            let mut args = remove.to_vec();
+            args.push(name);
+            let _ = docker_output(&args).await;
+        }
+    }
 }
 
 /// Runs `docker <args>` and returns its stdout.
@@ -184,6 +252,23 @@ impl Container {
         docker(&["stop", "--time", "10", &self.name])
             .await
             .map(drop)
+    }
+
+    /// The exit code if the container is no longer running, `None` while it runs.
+    /// The container is not started with `--rm`, so its state and logs stay
+    /// inspectable until it is dropped.
+    ///
+    /// # Errors
+    /// Fails when docker cannot inspect the container or prints something unexpected.
+    pub async fn exit_code(&self) -> anyhow::Result<Option<i64>> {
+        let state = docker(&[
+            "inspect",
+            "--format",
+            "{{.State.Running}} {{.State.ExitCode}}",
+            &self.name,
+        ])
+        .await?;
+        parse_state(&state)
     }
 
     /// The container's stdout and stderr so far, for diagnostics.
@@ -376,6 +461,17 @@ fn relay_script(outbound: &[Forward], sut_ports: &[u16]) -> anyhow::Result<Strin
     Ok(script)
 }
 
+fn parse_state(state: &str) -> anyhow::Result<Option<i64>> {
+    match state.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["true", _] => Ok(None),
+        ["false", code] => code
+            .parse()
+            .map(Some)
+            .with_context(|| format!("unexpected exit code in docker state: {state:?}")),
+        _ => bail!("unexpected docker state output: {state:?}"),
+    }
+}
+
 fn parse_published_port(mapping: &str) -> anyhow::Result<u16> {
     mapping
         .lines()
@@ -444,6 +540,39 @@ mod tests {
     }
 
     #[test]
+    fn start_time_is_read_from_resource_names() {
+        let id = run_id();
+        let started = started_at(&format!("mh-sut-{id}")).unwrap();
+        assert!(started.elapsed().unwrap() < Duration::from_secs(5));
+        assert_eq!(
+            started_at(&format!("mh-cov-{id}-copy")),
+            started_at(&format!("mh-relay-{id}"))
+        );
+        assert_eq!(
+            started_at("mh-net-3e8-1-0"),
+            Some(UNIX_EPOCH + Duration::from_nanos(0x3e8))
+        );
+        assert_eq!(started_at("unrelated"), None);
+        assert_eq!(started_at("mh-sut-zzz-1-0"), None);
+    }
+
+    #[test]
+    fn only_old_resources_are_stale() {
+        let now = UNIX_EPOCH + Duration::from_secs(10_000);
+        let minute = Duration::from_secs(60);
+        let created = |secs_ago: u64| {
+            let nanos = (now - Duration::from_secs(secs_ago))
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            format!("mh-sut-{nanos:x}-1-0")
+        };
+        assert!(is_stale(&created(61), now, minute));
+        assert!(!is_stale(&created(59), now, minute));
+        assert!(!is_stale("not-ours", now, minute));
+    }
+
+    #[test]
     fn run_ids_are_unique() {
         assert_ne!(run_id(), run_id());
     }
@@ -484,6 +613,14 @@ mod tests {
             describe(&["run", "--env", "PRIVATE_KEY=secret", "image"]),
             "run --env PRIVATE_KEY=… image"
         );
+    }
+
+    #[test]
+    fn container_state_is_parsed() {
+        assert_eq!(parse_state("true 0\n").unwrap(), None);
+        assert_eq!(parse_state("false 137\n").unwrap(), Some(137));
+        assert!(parse_state("").is_err());
+        assert!(parse_state("false x").is_err());
     }
 
     #[test]

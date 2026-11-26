@@ -541,6 +541,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
+ "hmac",
  "jiff",
  "percent-encoding",
  "rand",
@@ -549,6 +550,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "wiremock",

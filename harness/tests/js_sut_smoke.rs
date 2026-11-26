@@ -11,6 +11,10 @@ use harness::docker::{
     SUT_PORT,
 };
 use harness::keys::test_private_key_pem;
+use harness::observe::Fakes;
+use harness::scenario::Scenario;
+use harness::sut::{DEFAULT_MAX_WAIT, DEFAULT_SETTLE, JsSut, Sut as _, SutEnv, wait_quiescent};
+use harness::webhook::{self, deliver, deliver_raw};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -408,4 +412,229 @@ async fn preload_writes_coverage_on_sigterm() {
     });
     std::fs::remove_dir_all(&dest).unwrap();
     assert!(covers_app, "no coverage of /app/index.js in {files:?}");
+}
+
+fn scenario(value: serde_json::Value) -> Scenario {
+    serde_json::from_value(value).unwrap()
+}
+
+async fn start_js_sut(fakes: &Fakes) -> harness::sut::RunningSut {
+    let sut = JsSut
+        .start(SutEnv::for_js(fakes, TEST_NOW).unwrap())
+        .await
+        .unwrap();
+    wait_quiescent(fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    sut
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_accepts_signed_delivery() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let sut = start_js_sut(&fakes).await;
+    let result = deliver(
+        &sut,
+        "d-1",
+        "ping",
+        &serde_json::json!({"zen": "Keep it logically awesome."}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.status, 200, "{result:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_rejects_bad_signature() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let sut = start_js_sut(&fakes).await;
+    let body = br#"{"zen":"Keep it logically awesome."}"#;
+    let wrong = webhook::sign(body, "not-the-secret");
+    let result = deliver_raw(&sut, "d-2", "ping", body, &wrong)
+        .await
+        .unwrap();
+    assert_eq!(result.status, 400);
+    assert_eq!(
+        result.body,
+        r#"{"error":"Error: [@octokit/webhooks] signature does not match event payload and secret"}"#
+    );
+    assert!(
+        fakes.github.recorded().await.is_empty(),
+        "rejected delivery caused GitHub traffic"
+    );
+}
+
+const PR_FIXTURE: &str = "../reference/mergeable/__fixtures__/e2e/pr.payload.json";
+
+fn json_stub(method: &str, path: &str, status: u16, body: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "request": {"method": method, "path": path},
+        "responses": [{"status": status, "body": body}],
+    })
+}
+
+/// A scenario where one `pull_request.edited` delivery makes a check-run
+/// create and update, a comment and a label write; the comment POST answers
+/// `comment_status` and the labels PUT answers `labels_status`.
+fn writes_scenario(comment_status: u16, labels_status: u16) -> Scenario {
+    let repo = "/repos/shine2lay/MergeableTest";
+    let config = "version: 2\nmergeable:\n  - when: pull_request.edited\n    validate:\n      - do: title\n        must_include:\n          regex: 'never-in-title'\n    fail:\n      - do: checks\n        status: 'failure'\n      - do: comment\n        payload:\n          body: 'Title is wrong'\n      - do: labels\n        add: ['needs-title']\n";
+    scenario(serde_json::json!({
+        "files": [
+            {"repo": "shine2lay/MergeableTest", "path": ".github/mergeable.yml", "content": config},
+            {"repo": "shine2lay/.github", "path": ".github/mergeable.settings.yml", "content": "version: 1\nmergeable:\n  use_config_from_pull_request: true\n  use_config_cache: false\n  use_org_as_default_config: false\n"},
+        ],
+        "stubs": [
+            json_stub("POST", &format!("{repo}/check-runs"), 201, &serde_json::json!({"id": 4})),
+            json_stub("PATCH", &format!("{repo}/check-runs/4"), 200, &serde_json::json!({"id": 4})),
+            json_stub("GET", &format!("{repo}/pulls/49/files"), 200, &serde_json::json!([])),
+            json_stub("GET", &format!("{repo}/issues/49/comments"), 200, &serde_json::json!([])),
+            json_stub("POST", &format!("{repo}/issues/49/comments"), comment_status, &serde_json::json!({"id": 9})),
+            json_stub("GET", &format!("{repo}/issues/49/labels"), 200, &serde_json::json!([])),
+            json_stub("PUT", &format!("{repo}/issues/49/labels"), labels_status, &serde_json::json!([])),
+        ],
+    }))
+}
+
+fn pr_payload() -> serde_json::Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(PR_FIXTURE);
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn records_series_of_writes_and_comment() {
+    let fakes = Fakes::start(&writes_scenario(201, 201)).await;
+    let sut = start_js_sut(&fakes).await;
+    let started = Instant::now();
+    let result = deliver(&sut, "d-3", "pull_request", &pr_payload())
+        .await
+        .unwrap();
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    assert_eq!(result.status, 200, "{result:?}");
+    // The four writes run concurrently, so only their set is stable.
+    let mut writes = write_calls(&fakes).await;
+    writes.sort();
+    assert_eq!(
+        writes,
+        [
+            "PATCH /repos/shine2lay/MergeableTest/check-runs/4",
+            "POST /repos/shine2lay/MergeableTest/check-runs",
+            "POST /repos/shine2lay/MergeableTest/issues/49/comments",
+            "PUT /repos/shine2lay/MergeableTest/issues/49/labels",
+        ]
+    );
+    let recorded = fakes.github.recorded().await;
+    let comment = recorded
+        .iter()
+        .find(|r| r.method == "POST" && r.path.ends_with("/issues/49/comments"))
+        .unwrap();
+    let body = comment.body.as_ref().unwrap()["body"].as_str().unwrap();
+    assert!(body.contains("Title is wrong"), "{body}");
+    assert!(
+        fakes.github.unmatched().await.is_empty(),
+        "{:?}",
+        fakes.github.unmatched().await
+    );
+    assert_eq!(
+        sut.exited().await.unwrap(),
+        None,
+        "SUT died: {}",
+        sut.logs().await.unwrap()
+    );
+    // Throttled, Octokit spaces writes by 1 s and the comment by 3 s, so these
+    // four writes would take well over 5 s; unthrottled they take ~0.4 s.
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_does_not_retry_failed_writes() {
+    let fakes = Fakes::start(&writes_scenario(201, 500)).await;
+    let sut = start_js_sut(&fakes).await;
+    let started = Instant::now();
+    deliver(&sut, "d-4", "pull_request", &pr_payload())
+        .await
+        .unwrap();
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+
+    let label_writes = write_calls(&fakes)
+        .await
+        .iter()
+        .filter(|call| call.starts_with("PUT ") && call.ends_with("/issues/49/labels"))
+        .count();
+    assert_eq!(
+        label_writes, 1,
+        "a 500 answer must be hit exactly once (retry off)"
+    );
+    // With retry on, Octokit retries a 500 three times after 1 s, 4 s and 9 s.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+async fn write_calls(fakes: &Fakes) -> Vec<String> {
+    fakes
+        .github
+        .recorded()
+        .await
+        .iter()
+        .filter(|r| r.method != "GET" && !r.path.ends_with("/access_tokens"))
+        .map(|r| format!("{} {}", r.method, r.path))
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_stop_copies_coverage_to_coverage_dir() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let dest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/harness/coverage-test")
+        .join(docker::run_id());
+    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    env.coverage_dir = Some(dest.clone());
+    let sut = JsSut.start(env).await.unwrap();
+    sut.stop().await.unwrap();
+
+    let files = std::fs::read_dir(&dest).unwrap().count();
+    std::fs::remove_dir_all(&dest).unwrap();
+    assert!(files > 0, "no coverage files copied");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_exit_is_detected_when_comment_write_fails() {
+    let fakes = Fakes::start(&writes_scenario(500, 201)).await;
+    let sut = start_js_sut(&fakes).await;
+    assert_eq!(sut.exited().await.unwrap(), None);
+    // The unhandled rejection of the failed comment write kills the SUT, so the
+    // delivery may or may not get an answer.
+    let _ = deliver(&sut, "d-5", "pull_request", &pr_payload()).await;
+    wait_quiescent(&fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut code = sut.exited().await.unwrap();
+    while code.is_none() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        code = sut.exited().await.unwrap();
+    }
+    assert!(
+        code.is_some_and(|code| code != 0),
+        "expected a non-zero exit code, got {code:?}"
+    );
+    assert!(
+        !sut.logs().await.unwrap().is_empty(),
+        "logs stay readable after exit"
+    );
 }

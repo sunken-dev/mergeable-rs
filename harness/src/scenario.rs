@@ -464,6 +464,7 @@ mod tests {
                 before: 0,
                 after: 0,
             }],
+            sut_exited: Some(1),
         }
     }
 

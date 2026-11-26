@@ -79,4 +79,35 @@ pub struct Expected {
     /// Ordering requirements between `requests`.
     #[serde(default)]
     pub ordering: Vec<OrderingConstraint>,
+    /// Exit code of the SUT process if it had exited when the run ended (see
+    /// `RunningSut::exited`); absent when it was still running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sut_exited: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sut_exited_defaults_to_none_and_is_omitted_when_none() {
+        let expected: Expected = serde_json::from_str("{}").unwrap();
+        assert_eq!(expected.sut_exited, None);
+        assert!(
+            !serde_json::to_string(&expected)
+                .unwrap()
+                .contains("sut_exited")
+        );
+    }
+
+    #[test]
+    fn sut_exited_round_trips() {
+        let expected: Expected = serde_json::from_str(r#"{"sut_exited": 1}"#).unwrap();
+        assert_eq!(expected.sut_exited, Some(1));
+        assert!(
+            serde_json::to_string(&expected)
+                .unwrap()
+                .contains(r#""sut_exited":1"#)
+        );
+    }
 }
