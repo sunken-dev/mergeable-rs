@@ -4,6 +4,16 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 
 Scenarios of the options processors `owners`, `teams` and `assignees` live under `validators/approvals/` (`owners_*`, `required_assignees_*`, `limit_*`) and `validators/author/` (`one_of_*team*`), because those processors are only reachable through the `approvals` and `author` validators.
 
+Row labels in the second column:
+
+- scenario ids (comma separated): the scenarios that reproduce the test through a webhook;
+- `not observable: <reason>`: the result has no external effect;
+- `unreachable through the app: <reason>`: no configuration reaches the tested input;
+- `deferred: <how> — Task <n>`: observable, but covered by a later task;
+- `pending: ...` is not allowed in a commit.
+
+Filter outcomes are observed by status only: a filter with status pass or error lets the rule run (validators run, check run posted), status fail skips it with no check run. Filter descriptions and error texts are never posted (processWorkflow.js:84-95), so scenarios cannot show them; error scenarios therefore wrap the filter in an `and` with a failing sibling (see BUG-011).
+
 | JS test | Scenario ids / not observable |
 |---|---|
 | validators/options_processor/options.test.js::return correct output if all inputs are valid | validators/options/mixed_rules_pass |
@@ -315,3 +325,85 @@ Scenarios of the options processors `owners`, `teams` and `assignees` live under
 | validators/options_processor/options/jira.test.js::return pass if input meets the criteria | validators/jira/ticket_found_pass |
 | validators/options_processor/options/jira.test.js::return fail if input doesn't meet the regex criteria | validators/jira/regex_no_match_fail |
 | validators/options_processor/options/jira.test.js::return fail if JIRA Ticket ID couldn't be found | validators/jira/ticket_not_found_fail |
+| filters/and.test.js::should run subtasks | filters/and/subtask_fails_fail |
+| filters/and.test.js::should return output of second task if first fails | filters/and/second_task_passes_first_fails_fail |
+| filters/and.test.js::should return output of first task to pass when multiple are given | filters/and/all_tasks_pass |
+| filters/and.test.js::Error is returned when filter is missing | filters/and/filter_missing_error |
+| filters/and.test.js::Error is returned when filter is not an array | filters/and/filter_not_array_error |
+| filters/and.test.js::Error is returned when filter is empty | filters/and/filter_empty_error |
+| filters/and.test.js::Error is returned when filter uses unsupported classes | filters/and/unsupported_class_error |
+| filters/and.test.js::Supports nested and filter | filters/and/nested_or_fail |
+| filters/and.test.js::error if one of the sub filter errored | filters/and/sub_filter_error |
+| filters/author.test.js::should fail with unexpected author | filters/author/must_include_other_fail |
+| filters/author.test.js::should fail with unexpected author one_of author | filters/author/one_of_other_fail |
+| filters/author.test.js::should pass with expected author | filters/author/must_include_pass |
+| filters/author.test.js::should pass with one_of author | filters/author/one_of_pass |
+| filters/author.test.js::should fail with excluded author | filters/author/must_exclude_fail |
+| filters/author.test.js::should fail with none_of author | filters/author/none_of_fail |
+| filters/author.test.js::should pass with none_of author | filters/author/none_of_other_pass |
+| filters/author.test.js::should pass with expected author from correct team | filters/author/team_must_include_member_pass |
+| filters/author.test.js::should pass with one_of author from correct team | filters/author/one_of_team_must_include_member_pass |
+| filters/author.test.js::should fail with expected author from incorrect team | filters/author/team_must_include_not_member_fail |
+| filters/author.test.js::should fail with one_of author from incorrect team | filters/author/one_of_team_must_include_not_member_fail |
+| filters/author.test.js::should fail with unexpected author from correct team | filters/author/team_must_include_other_fail |
+| filters/author.test.js::should fail with one_of author from correct team | filters/author/one_of_team_must_include_other_fail |
+| filters/author.test.js::should pass when the author is a member of the team | filters/author/team_member_pass |
+| filters/author.test.js::should pass when the author is one_of the members of the team | filters/author/one_of_team_member_pass |
+| filters/author.test.js::should fail when the author is not a member of the team | filters/author/team_pending_membership_fail |
+| filters/author.test.js::should fail when the author is not one_of the members of the team | filters/author/one_of_team_other_members_fail |
+| filters/author.test.js::should pass when the author is not member of the none_of team | filters/author/none_of_team_not_member_pass |
+| filters/author.test.js::should fail when the author is member of the none_of team | filters/author/none_of_team_member_fail |
+| filters/author.test.js::should pass when the author is one_of @author | filters/author/one_of_at_author_pass |
+| filters/author.test.js::should fail when the author is none_of @author | filters/author/none_of_at_author_fail |
+| filters/baseRef.test.js::should fail with unexpected baseRef | filters/baseRef/must_include_other_fail |
+| filters/baseRef.test.js::should pass with expected baseRef | filters/baseRef/must_include_pass |
+| filters/baseRef.test.js::should fail with excluded baseRef | filters/baseRef/must_exclude_fail |
+| filters/baseRef.test.js::should pass with excluded baseRef | filters/baseRef/must_exclude_other_pass |
+| filters/filter.test.js::Returns correctly with one supported event | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
+| filters/filter.test.js::Returns correctly with more than one supported event | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
+| filters/filter.test.js::Returns correctly with a wildcard in the event name | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
+| filters/filter.test.js::throw error if the type mismatch | filters/filter/type_mismatch_error, filters/filter/valid_types_fail |
+| filters/filter.test.js::throw error if unknown type | filters/filter/unsupported_option_error, filters/filter/valid_types_fail |
+| filters/filter.test.js::nested settings work | filters/filter/nested_unsupported_option_error, filters/filter/nested_valid_options_fail |
+| filters/filter.test.js::multiple settings type work | unreachable through the app: no filter declares a list of types for a setting (supportedSettings values are one type name or a nested object); the single-type validation is covered by filters/filter/* |
+| filters/not.test.js::Should pass if subtasks fails | filters/not/subtask_fails_pass |
+| filters/not.test.js::Should fail if subtasks passes | filters/not/subtask_passes_fail |
+| filters/not.test.js::Error is returned when filter has more than one item | filters/not/filter_missing_error, filters/not/two_filters_error |
+| filters/not.test.js::Error is returned when filter is missing | filters/not/filter_missing_error |
+| filters/not.test.js::Error is returned when filter is not an array | filters/not/filter_not_array_error |
+| filters/not.test.js::Error is returned when filter is empty | filters/not/filter_empty_error |
+| filters/not.test.js::Error is returned when filter uses unsupported classes | filters/not/unsupported_class_error |
+| filters/not.test.js::Error if one of the sub filters errored | filters/not/sub_filter_error |
+| filters/or.test.js::should run subtasks | filters/or/subtask_fails_fail |
+| filters/or.test.js::should return output of second task if first fails | filters/or/second_task_passes_pass |
+| filters/or.test.js::should return output of first task to pass when multiple are given | filters/or/first_task_passes_pass |
+| filters/or.test.js::Error is returned when validate is missing | filters/or/filter_missing_error |
+| filters/or.test.js::Error is returned when validate is not an array | filters/or/filter_not_array_error |
+| filters/or.test.js::Error is returned when validate is empty | filters/or/filter_empty_error |
+| filters/or.test.js::Error is returned when validate uses unsupported classes | filters/or/unsupported_class_error |
+| filters/or.test.js::Supports nested or validator | filters/or/nested_or_pass |
+| filters/or.test.js::error status if one of the sub validator errored | filters/or/sub_filter_error |
+| filters/payload.test.js::that checks are done against correct field | filters/payload/review_state_pass, filters/payload/review_state_fail |
+| filters/payload.test.js::that proper errors are returned if the field does not exist | filters/payload/field_missing_error |
+| filters/payload.test.js::that checks work against objects in an array with must_include | filters/payload/labels_must_include_key_pass, filters/payload/labels_must_include_key_fail |
+| filters/payload.test.js::that checks work against objects in an array with must_exclude | filters/payload/labels_must_exclude_key_pass, filters/payload/labels_must_exclude_key_fail |
+| filters/payload.test.js::that proper errors are returned if a key is required but not provided in must_include | filters/payload/labels_must_include_key_missing_error |
+| filters/payload.test.js::that proper errors are returned if a key is required but not provided in must_exclude | filters/payload/labels_must_exclude_key_missing_error |
+| filters/payload.test.js::that boolean checks succeed | filters/payload/boolean_draft_true_pass, filters/payload/boolean_draft_true_match_fail |
+| filters/repository.test.js::fail gracefully if invalid regex | filters/repository/invalid_regex_must_exclude_pass |
+| filters/repository.test.js::public repo with private filter | filters/repository/public_with_private_filter_fail |
+| filters/repository.test.js::public repo with public filter | filters/repository/public_with_public_filter_pass |
+| filters/repository.test.js::private repo with public filter | filters/repository/private_with_public_filter_fail |
+| filters/repository.test.js::private repo with private filter | filters/repository/private_with_private_filter_pass |
+| filters/repository.test.js::must include topic | filters/repository/topics_must_include_pass |
+| filters/repository.test.js::fail to must include topic | filters/repository/topics_must_include_fail |
+| filters/repository.test.js::must exclude topic | filters/repository/topics_must_exclude_pass |
+| filters/repository.test.js::fail to must exclude topic | filters/repository/topics_must_exclude_fail |
+| filters/repository.test.js::fail to must include name | filters/repository/name_must_include_fail |
+| filters/repository.test.js::must_include name passes | filters/repository/name_must_include_pass |
+| filters/repository.test.js::fail to must exclude name | filters/repository/name_must_exclude_fail |
+| filters/repository.test.js::must_exclude name passes | filters/repository/name_must_exclude_pass |
+| filters/options_processor/options/boolean.test.js::return pass if input is a string that meets the criteria | filters/payload/boolean_string_true_pass, filters/payload/boolean_string_false_pass |
+| filters/options_processor/options/boolean.test.js::return pass if input is a boolean that meets the criteria | filters/payload/boolean_draft_true_pass, filters/payload/boolean_draft_false_pass |
+| filters/options_processor/options/boolean.test.js::return fail if input does not meet the criteria | filters/payload/boolean_draft_true_match_fail, filters/payload/boolean_false_match_string_true_fail |
+| filters/options_processor/options/boolean.test.js::return error if inputs are not in expected format | filters/payload/boolean_array_input_error |

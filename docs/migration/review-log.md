@@ -148,3 +148,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: needs fixes (pending rows, mixed harness and scenario changes, `--with-js` not run) — resolved by the split into 74bd9e3 (harness), 4575f15 (masking) and this commit; `cargo xtask ci --with-js` exit 0.
 - Pair reviewer: MAJOR (Jira port limitation) resolved with BUG-010 and the plan note; Task 11 must extend the masking to "Unsupported filter " when a scenario reaches it.
 - REVIEW-LOOP: REQUIRED — 66 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 23 — Task 11: filter scenarios
+- 85 scenarios for the and, or, not, baseRef, author, repository and payload filters and the filter base; `repos.get-all-topics` fixture committed separately (399cf85, data only). Filter outcomes are observable by status only (`processWorkflow.js:84-95`): fail skips the rule, pass and error run it; error scenarios wrap the filter in `and` with a failing sibling.
+- BUG-011: a filter that errors neither skips the rule nor is reported.
+- Task review: approved; minors (TRACEABILITY header defines the row labels and the status-only observation) fixed.
+- Pair reviewer: 0 BLOCKING, 0 MAJOR; the `Invalid Filters` path (`processWorkflow.js:47-79`) and the three `Filter#isEventSupported` tests go to Task 13.
+- REVIEW-LOOP: REQUIRED for the scenarios (task reviewer confirms the staged set including this entry); NOT REQUIRED for the fixture commit.
