@@ -1268,7 +1268,7 @@ mod tests {
     fn racy_reads_must_be_get_or_head_with_min_at_most_max() {
         let read = |method: &str, min: usize, max: usize| {
             format!(
-                "racy_reads:\n  - {{method: {method}, path: /a, min: {min}, max: {max}, reason: 'x.js:1'}}\n"
+                "racy_reads:\n  - {{method: {method}, path: /a, query: {{}}, headers: {{}}, floor: 0, min: {min}, max: {max}, reason: 'x.js:1'}}\n"
             )
         };
         for (method, min, max) in [("GET", 0, 1), ("HEAD", 2, 2)] {
@@ -1295,6 +1295,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn racy_read_is_a_complete_request_without_body() {
+        for (name, entry, needle) in [
+            (
+                "no_query",
+                "{method: GET, path: /a, headers: {}, floor: 0, min: 0, max: 1, reason: x}",
+                "query",
+            ),
+            (
+                "no_headers",
+                "{method: GET, path: /a, query: {}, floor: 0, min: 0, max: 1, reason: x}",
+                "headers",
+            ),
+            (
+                "body",
+                "{method: GET, path: /a, query: {}, headers: {}, body: {}, floor: 0, min: 0, max: 1, reason: x}",
+                "body",
+            ),
+        ] {
+            let path = scratch(
+                &format!("racy_{name}.yml"),
+                &format!("racy_reads:\n  - {entry}\n"),
+            );
+            let message = load(&path).unwrap_err().to_string();
+            assert!(message.contains(needle), "{name}: {message}");
+        }
+    }
     #[test]
     fn rejects_stub_without_responses() {
         for list in ["stubs", "jira", "web"] {

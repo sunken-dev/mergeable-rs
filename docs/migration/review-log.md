@@ -158,3 +158,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 
 ## Checkpoint 23b — plan items from Task 11
 - Task 13 gains the three `Filter#isEventSupported` tests and the `Invalid Filters` error site. REVIEW-LOOP: NOT REQUIRED — plan text only.
+
+## Checkpoint 24a — racy reads carry the full request and count only extras (decision 3 amendment)
+- Gatekeeper amended decision 3 after the first crash golden: a racy read is a complete request (query required, headers) and its range counts only copies beyond those matched by `expected.requests`; deterministic copies (declared `floor`, never inferred from the runs) stay ordinary golden requests, and only they get a derived "before the failing write" ordering constraint; the recorder refuses runs outside floor+min..floor+max or with a violated ordering. Recorder, loader and comparison implement it; self-tests cover a different query/header, a missing pre-write read (ordering mismatch), too many extras and a missing read.
+- Verified: passes `cargo xtask ci` on its own; `record --check` over all 510 scenarios unchanged except the new crash scenario (committed with Task 12.1).
+- REVIEW-LOOP: REQUIRED — recording and comparison logic; the Task 7 reviewer reviews this commit's exact set including this entry and the decisions-log amendment.

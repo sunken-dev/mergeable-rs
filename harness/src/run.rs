@@ -22,9 +22,15 @@
 //! (`Expected::sut_exited`). [`record_scenario`] records such a scenario
 //! [`CRASH_RUNS`] times and accepts it only when
 //! - the scenario names its bug in `bugs:`;
-//! - every run matches the golden built from the first: requests no
-//!   `racy_reads` declaration covers are identical, and each declared read's
-//!   count lies in its `[min, max]` range ([`ensure_consistent`]);
+//! - every run matches the golden ([`golden_from_runs`]) built from the
+//!   first: all requests are identical except extra exact copies of a
+//!   `racy_reads` request beyond its declared `floor`, whose number lies in
+//!   the declared `[min, max]` range, and each of the `floor` deterministic
+//!   copies arrives before the failing write, the GitHub write that arrives
+//!   last in every run ([`ensure_consistent`]). Recording is refused when
+//!   a run's copies are outside `[floor + min, floor + max]`, there is no
+//!   failing write, the last write differs between runs, or a deterministic
+//!   copy did not precede it in every run;
 //! - no timer-driven work can still be running at the crash: every earlier
 //!   trigger reached quiescence (guaranteed, a timeout fails the run) and the
 //!   scheduler is off (`MERGEABLE_SCHEDULER` is not `true`).
@@ -40,8 +46,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail};
 
-use crate::compare::{Side, compare, report};
-use crate::expected::{DeliveryResult, Expected, HttpRecord, OrderingConstraint, RacyRead};
+use crate::compare::{Side, arrival_positions, compare, report};
+use crate::expected::{
+    DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
+};
 use crate::fixtures::build_payload;
 use crate::normalize::{NormalizeCtx, normalize};
 use crate::observe::{Fakes, Observed, RecordedRequest};
@@ -331,28 +339,67 @@ where
     } else if !scenario.racy_reads.is_empty() {
         bail!("racy_reads is only for scenarios in which the SUT exits, and this SUT did not");
     }
-    let golden = declare_racy_reads(runs[0].clone(), &scenario.racy_reads);
+    let golden = golden_from_runs(&runs, &scenario.racy_reads)?;
     ensure_consistent(&golden, &runs)?;
     Ok(Recording { golden, runs })
 }
 
-/// `run` with `reads` declared: the GitHub requests they match are removed
-/// (ordering constraints are re-indexed; those involving a removed request
-/// are dropped) and the declaration is stored in their place.
-#[must_use]
-pub fn declare_racy_reads(mut run: Expected, reads: &[RacyRead]) -> Expected {
-    let mut new_index = Vec::with_capacity(run.requests.len());
+/// The golden of a recording: the first run, with
+/// - for each `reads` declaration, only its declared `floor` of copies (the
+///   first to arrive) as ordinary requests; later copies are extras the
+///   declaration's range covers. Ordering constraints are re-indexed (those on
+///   a removed copy are dropped) and the declarations stored;
+/// - when the SUT exited and reads are declared, each deterministic copy
+///   constrained to arrive before the failing write: the GitHub write (not
+///   GET or HEAD) that arrives last in every run.
+///
+/// # Errors
+/// Fails when a run's copies of a declared read are outside
+/// `[floor + min, floor + max]`, or the deterministic copies cannot be pinned
+/// before the failing write: there is no write, the last write differs
+/// between runs, or a deterministic copy did not precede it in every run.
+///
+/// # Panics
+/// When `runs` is empty.
+pub fn golden_from_runs(runs: &[Expected], reads: &[RacyRead]) -> anyhow::Result<Expected> {
+    for (number, run) in runs.iter().enumerate() {
+        for read in reads {
+            let copies = run.requests.iter().filter(|r| read.matches(r)).count();
+            let (low, high) = (read.floor + read.min, read.floor + read.max);
+            if !(low..=high).contains(&copies) {
+                bail!(
+                    "run {} sent {copies} copies of racy read {} {}; floor {} plus {} to {} extra allows {low} to {high}",
+                    number + 1,
+                    read.method,
+                    read.path,
+                    read.floor,
+                    read.min,
+                    read.max
+                );
+            }
+        }
+    }
+    let mut golden = runs[0].clone();
+    let mut kept_copies = vec![0; reads.len()];
+    let mut new_index = Vec::with_capacity(golden.requests.len());
     let mut kept = Vec::new();
-    for request in std::mem::take(&mut run.requests) {
-        if reads.iter().any(|read| read.matches(&request)) {
+    for request in std::mem::take(&mut golden.requests) {
+        let extra = reads
+            .iter()
+            .position(|read| read.matches(&request))
+            .is_some_and(|read| {
+                kept_copies[read] += 1;
+                kept_copies[read] > reads[read].floor
+            });
+        if extra {
             new_index.push(None);
         } else {
             new_index.push(Some(kept.len()));
             kept.push(request);
         }
     }
-    run.requests = kept;
-    run.ordering = run
+    golden.requests = kept;
+    golden.ordering = golden
         .ordering
         .iter()
         .filter_map(|constraint| {
@@ -362,8 +409,88 @@ pub fn declare_racy_reads(mut run: Expected, reads: &[RacyRead]) -> Expected {
             })
         })
         .collect();
-    run.racy_reads = reads.to_vec();
-    run
+    golden.racy_reads = reads.to_vec();
+    if golden.sut_exited.is_some() && !reads.is_empty() {
+        derive_write_ordering(&mut golden, runs)?;
+    }
+    Ok(golden)
+}
+
+fn describe_request(request: &ExpectedRequest) -> String {
+    format!("{} {}", request.method, request.path)
+}
+
+/// Constrains each deterministic copy of a declared racy read in a crash
+/// golden to arrive before the failing write: the GitHub write (a request
+/// other than GET or HEAD) that arrives last in every run. Positions are those
+/// [`arrival_positions`] binds, so a deterministic copy is the first to
+/// arrive. Without the constraint, a run sending only the racy extra after the
+/// write would pass for the deterministic read before it (gatekeeper decision
+/// 3, amended). No other request and no earlier write is constrained: the order
+/// between different requests is not compared elsewhere either.
+///
+/// # Errors
+/// Fails when there is no write, the last write differs between runs, or a
+/// deterministic copy did not arrive before the failing write in every run.
+fn derive_write_ordering(golden: &mut Expected, runs: &[Expected]) -> anyhow::Result<()> {
+    let is_write = |request: &ExpectedRequest| !matches!(request.method.as_str(), "GET" | "HEAD");
+    let positions: Vec<Vec<Option<usize>>> = runs
+        .iter()
+        .map(|run| arrival_positions(&golden.requests, &run.requests))
+        .collect();
+    let last_write = |run: &[Option<usize>]| {
+        golden
+            .requests
+            .iter()
+            .enumerate()
+            .filter(|(_, request)| is_write(request))
+            .max_by_key(|(index, _)| run[*index])
+            .map(|(index, _)| index)
+    };
+    let Some(failing) = last_write(&positions[0]) else {
+        bail!(
+            "racy reads are declared but the crash has no failing write (no GitHub write request)"
+        );
+    };
+    if let Some(number) = positions
+        .iter()
+        .position(|run| last_write(run) != Some(failing))
+    {
+        bail!(
+            "the failing write is not the same in every run: {} is the last write of run 1 but not of run {}",
+            describe_request(&golden.requests[failing]),
+            number + 1
+        );
+    }
+    let deterministic: Vec<usize> = (0..golden.requests.len())
+        .filter(|&index| {
+            golden
+                .racy_reads
+                .iter()
+                .any(|read| read.matches(&golden.requests[index]))
+        })
+        .collect();
+    for before in deterministic {
+        if let Some(number) = positions
+            .iter()
+            .position(|run| !matches!((run[before], run[failing]), (Some(b), Some(a)) if b < a))
+        {
+            bail!(
+                "the deterministic copy of racy read {} did not arrive before the failing write {} in run {}",
+                describe_request(&golden.requests[before]),
+                describe_request(&golden.requests[failing]),
+                number + 1
+            );
+        }
+        let constraint = OrderingConstraint {
+            before,
+            after: failing,
+        };
+        if !golden.ordering.contains(&constraint) {
+            golden.ordering.push(constraint);
+        }
+    }
+    Ok(())
 }
 
 /// Checks the rules for a scenario whose SUT exits.
@@ -432,7 +559,6 @@ fn describe(requests: &[RecordedRequest]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::expected::ExpectedRequest;
     use crate::sut::JsSut;
 
     const REPO: &str = "/repos/shine2lay/MergeableTest";
@@ -475,16 +601,24 @@ mod tests {
         }))
     }
 
-    /// The comment action's own GET (`comment.js:7`, always before its POST)
-    /// plus the racing `removeErrorComments` GET.
+    /// The racing `removeErrorComments` copy of the comment action's GET
+    /// (`comment.js:7`, which stays a deterministic golden request).
     fn comment_reads() -> RacyRead {
         RacyRead {
             method: "GET".into(),
             path: format!("{REPO}/issues/49/comments"),
-            query: None,
-            min: 1,
-            max: 2,
-            reason: "processWorkflow.js:162 removeErrorComments -> comment.js:49-56 races the unawaited comment POST (comment.js:65-75)".into(),
+            query: std::collections::BTreeMap::new(),
+            headers: std::collections::BTreeMap::from([
+                ("accept".into(), "application/vnd.github.v3+json".into()),
+                (
+                    "authorization".into(),
+                    "token <installation-token:176535>".into(),
+                ),
+            ]),
+            floor: 1,
+            min: 0,
+            max: 1,
+            reason: "floor 1: the comment action's own GET (comment.js:7); extra: processWorkflow.js:162 removeErrorComments -> comment.js:49-56 races the unawaited comment POST (comment.js:65-75)".into(),
         }
     }
 
@@ -704,67 +838,187 @@ mod tests {
         assert!(files > 0, "no V8 coverage files from the crashed SUT");
     }
 
+    fn req(method: &str, path: &str) -> ExpectedRequest {
+        ExpectedRequest {
+            method: method.into(),
+            ..get(path)
+        }
+    }
+
+    const C: &str = "/c";
+
+    /// `GET /c` with no headers, as [`req`] builds it.
+    fn c_read(floor: usize, min: usize, max: usize) -> RacyRead {
+        RacyRead {
+            method: "GET".into(),
+            path: C.into(),
+            query: std::collections::BTreeMap::new(),
+            headers: std::collections::BTreeMap::new(),
+            floor,
+            min,
+            max,
+            reason: "x.js:1".into(),
+        }
+    }
+
+    fn crash_run(requests: &[(&str, &str)]) -> Expected {
+        Expected {
+            requests: requests.iter().map(|(m, p)| req(m, p)).collect(),
+            ..crashed()
+        }
+    }
+
+    fn paths(run: &Expected) -> Vec<String> {
+        run.requests
+            .iter()
+            .map(|r| format!("{} {}", r.method, r.path))
+            .collect()
+    }
+
+    #[test]
+    fn golden_keeps_the_declared_floor_of_a_racy_read() {
+        let runs = [
+            crash_run(&[("GET", "/a"), ("GET", C), ("POST", C)]),
+            crash_run(&[("GET", "/a"), ("GET", C), ("POST", C), ("GET", C)]),
+            crash_run(&[("GET", "/a"), ("GET", C), ("GET", C), ("POST", C)]),
+        ];
+        let golden = golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap();
+        assert_eq!(paths(&golden), ["GET /a", "GET /c", "POST /c"]);
+        assert_eq!(golden.racy_reads, [c_read(1, 0, 1)]);
+        assert!(ensure_consistent(&golden, &runs).is_ok());
+
+        let always_extra = [runs[1].clone(), runs[2].clone()];
+        let golden = golden_from_runs(&always_extra, &[c_read(1, 0, 1)]).unwrap();
+        assert_eq!(paths(&golden), ["GET /a", "GET /c", "POST /c"]);
+        assert!(ensure_consistent(&golden, &runs[..1]).is_ok());
+    }
+
+    #[test]
+    fn golden_floor_may_be_zero() {
+        let runs = [
+            crash_run(&[("GET", "/a"), ("POST", C)]),
+            crash_run(&[("GET", "/a"), ("POST", C), ("GET", C)]),
+        ];
+        let golden = golden_from_runs(&runs, &[c_read(0, 0, 1)]).unwrap();
+        assert_eq!(paths(&golden), ["GET /a", "POST /c"]);
+        assert!(ensure_consistent(&golden, &runs).is_ok());
+    }
+
+    #[test]
+    fn copies_outside_floor_plus_range_are_refused() {
+        for (requests, count) in [
+            (&[("GET", "/a"), ("POST", C)][..], 0),
+            (&[("GET", C), ("POST", C), ("GET", C), ("GET", C)][..], 3),
+        ] {
+            let runs = [crash_run(&[("GET", C), ("POST", C)]), crash_run(requests)];
+            let error = format!(
+                "{:#}",
+                golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap_err()
+            );
+            assert!(
+                error.contains("run 2")
+                    && error.contains(&format!("{count} copies"))
+                    && error.contains("1 to 2"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn crash_golden_orders_deterministic_racy_copies_before_the_failing_write_only() {
+        let runs = [
+            crash_run(&[
+                ("GET", "/a"),
+                ("GET", C),
+                ("PATCH", "/w"),
+                ("POST", C),
+                ("GET", C),
+            ]),
+            crash_run(&[("GET", C), ("GET", "/a"), ("PATCH", "/w"), ("POST", C)]),
+        ];
+        let golden = golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap();
+        assert_eq!(paths(&golden), ["GET /a", "GET /c", "PATCH /w", "POST /c"]);
+        let order = |before, after| OrderingConstraint { before, after };
+        assert_eq!(golden.ordering, [order(1, 3)]);
+
+        let no_racy = [
+            crash_run(&[("GET", "/a"), ("POST", C)]),
+            crash_run(&[("POST", C), ("GET", "/a")]),
+        ];
+        assert_eq!(golden_from_runs(&no_racy, &[]).unwrap().ordering, []);
+        let surviving = [with_requests(&["/a", C]), with_requests(&["/a", C])].map(|mut run| {
+            run.requests.push(req("POST", C));
+            run
+        });
+        assert_eq!(
+            golden_from_runs(&surviving, &[c_read(1, 0, 0)])
+                .unwrap()
+                .ordering,
+            []
+        );
+    }
+
+    #[test]
+    fn deterministic_copy_not_before_the_failing_write_in_every_run_is_refused() {
+        let runs = [
+            crash_run(&[("GET", C), ("POST", C)]),
+            crash_run(&[("POST", C), ("GET", C)]),
+        ];
+        let error = format!(
+            "{:#}",
+            golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap_err()
+        );
+        assert!(
+            error.contains("run 2") && error.contains("GET /c") && error.contains("POST /c"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn failing_write_must_be_the_last_write_in_every_run() {
+        let runs = [
+            crash_run(&[("GET", C), ("PATCH", "/w"), ("POST", C)]),
+            crash_run(&[("GET", C), ("POST", C), ("PATCH", "/w")]),
+        ];
+        let error = format!(
+            "{:#}",
+            golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap_err()
+        );
+        assert!(error.contains("failing write"), "{error}");
+        let no_write = [crash_run(&[("GET", C)]), crash_run(&[("GET", C)])];
+        let error = format!(
+            "{:#}",
+            golden_from_runs(&no_write, &[c_read(1, 0, 1)]).unwrap_err()
+        );
+        assert!(error.contains("failing write"), "{error}");
+    }
+
     #[test]
     fn undeclared_variation_across_runs_is_refused() {
-        let comments = format!("{REPO}/issues/49/comments");
         let runs = [
-            with_requests(&["/a", &comments]),
-            with_requests(&["/a", &comments, &comments]),
+            crash_run(&[("GET", "/a"), ("GET", C), ("POST", C)]),
+            crash_run(&[("GET", "/a"), ("GET", C), ("POST", C), ("GET", C)]),
         ];
-        let golden = declare_racy_reads(runs[0].clone(), &[]);
+        let golden = golden_from_runs(&runs, &[]).unwrap();
         let error = format!("{:#}", ensure_consistent(&golden, &runs).unwrap_err());
         assert!(
             error.contains("run 2") && error.contains("extra GitHub request GET"),
             "{error}"
         );
 
-        let golden = declare_racy_reads(runs[0].clone(), &[comment_reads()]);
-        assert!(ensure_consistent(&golden, &runs).is_ok());
-        let error = format!(
-            "{:#}",
-            ensure_consistent(&golden, &[with_requests(&["/a"])]).unwrap_err()
-        );
+        let golden = golden_from_runs(&runs, &[c_read(1, 0, 1)]).unwrap();
+        let three = crash_run(&[
+            ("GET", "/a"),
+            ("GET", C),
+            ("POST", C),
+            ("GET", C),
+            ("GET", C),
+        ]);
+        let error = format!("{:#}", ensure_consistent(&golden, &[three]).unwrap_err());
         assert!(
-            error.contains("racy read GET") && error.contains("got 0"),
+            error.contains("racy read GET") && error.contains("got 2"),
             "{error}"
         );
-    }
-
-    #[test]
-    fn declaring_racy_reads_removes_their_requests_and_reindexes_ordering() {
-        let comments = format!("{REPO}/issues/49/comments");
-        let mut run = with_requests(&[&comments, "/a", &comments, "/b", "/c"]);
-        run.ordering = vec![
-            OrderingConstraint {
-                before: 1,
-                after: 3,
-            },
-            OrderingConstraint {
-                before: 2,
-                after: 4,
-            },
-            OrderingConstraint {
-                before: 3,
-                after: 4,
-            },
-        ];
-        let golden = declare_racy_reads(run, &[comment_reads()]);
-        let paths: Vec<&str> = golden.requests.iter().map(|r| r.path.as_str()).collect();
-        assert_eq!(paths, ["/a", "/b", "/c"]);
-        assert_eq!(
-            golden.ordering,
-            [
-                OrderingConstraint {
-                    before: 0,
-                    after: 1
-                },
-                OrderingConstraint {
-                    before: 1,
-                    after: 2
-                },
-            ]
-        );
-        assert_eq!(golden.racy_reads, [comment_reads()]);
     }
 
     #[tokio::test]
@@ -775,7 +1029,7 @@ mod tests {
             .unwrap();
         let runs = &recording.runs;
         assert_eq!(runs.len(), CRASH_RUNS);
-        assert_eq!(&recording.golden, &runs[0]);
+        assert_eq!(recording.golden.requests, runs[0].requests);
         for run in runs {
             assert_eq!(run.deliveries, [DeliveryResult::sut_exited()]);
             assert!(
@@ -806,13 +1060,30 @@ mod tests {
             .collect();
         eprintln!("comment GETs per run: {counts:?}");
         assert_eq!(recording.golden.racy_reads, [comment_reads()]);
-        assert!(
-            !recording
-                .golden
+        let golden = &recording.golden;
+        let get = golden
+            .requests
+            .iter()
+            .position(|r| r.path == comments && r.method == "GET");
+        let post = golden
+            .requests
+            .iter()
+            .position(|r| r.path == comments && r.method == "POST");
+        let (Some(get), Some(post)) = (get, post) else {
+            panic!("golden lacks the deterministic GET or the POST: {golden:?}");
+        };
+        assert_eq!(
+            golden
                 .requests
                 .iter()
-                .any(|r| r.path == comments && r.method == "GET")
+                .filter(|r| r.path == comments && r.method == "GET")
+                .count(),
+            1
         );
+        assert!(golden.ordering.contains(&OrderingConstraint {
+            before: get,
+            after: post
+        }));
         assert_eq!(recording.golden.deliveries, [DeliveryResult::sut_exited()]);
     }
 

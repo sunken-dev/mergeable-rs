@@ -57,10 +57,10 @@ pub enum Host {
 
 /// Which system produced the run compared with the golden.
 ///
-/// On every side except an undefined port, GitHub requests matching one of
-/// the golden's `racy_reads` are only counted, and the count must lie in the
-/// declared range (gatekeeper decision 3); all other requests are compared
-/// as usual.
+/// On every side except an undefined port, GitHub requests are first bound
+/// to the golden's requests; the left-over exact copies of one of the golden's
+/// `racy_reads` are only counted, and their number must lie in the declared
+/// range (gatekeeper decision 3, amended). Everything else is compared as usual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     /// The JS reference the goldens are recorded from (`cargo xtask record`,
@@ -255,7 +255,7 @@ impl fmt::Display for Mismatch {
             }
             Self::RacyReadCount { read, actual } => write!(
                 f,
-                "racy read {} {}: expected {} to {} requests, got {actual} ({})",
+                "racy read {} {}: expected {} to {} extra copies, got {actual} ({})",
                 read.method, read.path, read.min, read.max, read.reason
             ),
             Self::UndefinedWrite { host, request } => write!(
@@ -291,11 +291,11 @@ pub fn compare(expected: &Expected, actual: &Expected, side: Side) -> Result<(),
             Err(mismatches)
         };
     }
-    let actual_requests = take_racy_reads(&expected.racy_reads, &actual.requests, &mut mismatches);
     let matched = compare_requests(
         Host::Github,
         &expected.requests,
-        &actual_requests,
+        &actual.requests,
+        &expected.racy_reads,
         &mut mismatches,
     );
     for constraint in &expected.ordering {
@@ -311,12 +311,14 @@ pub fn compare(expected: &Expected, actual: &Expected, side: Side) -> Result<(),
         Host::Jira,
         &expected.jira_requests,
         &actual.jira_requests,
+        &[],
         &mut mismatches,
     );
     compare_requests(
         Host::Web,
         &expected.web_requests,
         &actual.web_requests,
+        &[],
         &mut mismatches,
     );
     compare_responses(expected, actual, side, &mut mismatches);
@@ -337,17 +339,23 @@ pub fn compare(expected: &Expected, actual: &Expected, side: Side) -> Result<(),
     }
 }
 
-/// Matches golden requests to equal actual requests, the k-th equal golden
-/// request to the k-th equal actual one, and reports what is left over.
-/// Returns, per golden request, the index of the actual request it matched.
-fn compare_requests(
-    host: Host,
+/// For each golden request, the index of the actual request it is bound
+/// to: the k-th golden request among equal ones binds to the k-th equal
+/// actual request in arrival order; `None` when there is none left.
+#[must_use]
+pub fn arrival_positions(
     expected: &[ExpectedRequest],
     actual: &[ExpectedRequest],
-    mismatches: &mut Vec<Mismatch>,
 ) -> Vec<Option<usize>> {
+    bind_equal(expected, actual).0
+}
+
+fn bind_equal(
+    expected: &[ExpectedRequest],
+    actual: &[ExpectedRequest],
+) -> (Vec<Option<usize>>, Vec<bool>) {
     let mut used = vec![false; actual.len()];
-    let matched: Vec<Option<usize>> = expected
+    let matched = expected
         .iter()
         .map(|wanted| {
             let index = (0..actual.len())
@@ -356,6 +364,39 @@ fn compare_requests(
             Some(index)
         })
         .collect();
+    (matched, used)
+}
+
+/// Binds golden requests to equal actual requests ([`arrival_positions`]),
+/// counts the remaining actual requests that are copies of a racy-read
+/// declaration (their number must lie in its range), and reports what is
+/// left over. Returns, per golden request, the index of the actual request it
+/// matched.
+fn compare_requests(
+    host: Host,
+    expected: &[ExpectedRequest],
+    actual: &[ExpectedRequest],
+    racy: &[RacyRead],
+    mismatches: &mut Vec<Mismatch>,
+) -> Vec<Option<usize>> {
+    let (matched, mut used) = bind_equal(expected, actual);
+    let mut extras = vec![0; racy.len()];
+    for (index, request) in actual.iter().enumerate() {
+        if !used[index]
+            && let Some(read) = racy.iter().position(|read| read.matches(request))
+        {
+            extras[read] += 1;
+            used[index] = true;
+        }
+    }
+    for (read, count) in racy.iter().zip(extras) {
+        if !(read.min..=read.max).contains(&count) {
+            mismatches.push(Mismatch::RacyReadCount {
+                read: read.clone(),
+                actual: count,
+            });
+        }
+    }
     for (wanted, _) in expected
         .iter()
         .zip(&matched)
@@ -389,33 +430,6 @@ fn compare_requests(
         });
     }
     matched
-}
-
-/// Counts the GitHub requests each golden racy-read declaration matches,
-/// reports counts outside the declared range, and returns the other requests
-/// in arrival order.
-fn take_racy_reads(
-    reads: &[RacyRead],
-    requests: &[ExpectedRequest],
-    mismatches: &mut Vec<Mismatch>,
-) -> Vec<ExpectedRequest> {
-    let mut counts = vec![0; reads.len()];
-    let mut rest = Vec::new();
-    for request in requests {
-        match reads.iter().position(|read| read.matches(request)) {
-            Some(index) => counts[index] += 1,
-            None => rest.push(request.clone()),
-        }
-    }
-    for (read, actual) in reads.iter().zip(counts) {
-        if !(read.min..=read.max).contains(&actual) {
-            mismatches.push(Mismatch::RacyReadCount {
-                read: read.clone(),
-                actual,
-            });
-        }
-    }
-    rest
 }
 
 /// Safety of the port in an undefined scenario: it must not exit and must

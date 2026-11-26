@@ -6,12 +6,15 @@ use std::collections::BTreeMap;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use harness::compare::{Host, Mismatch, Side, compare};
-use harness::expected::{DeliveryResult, Expected, ExpectedRequest, HttpRecord, RacyRead};
+use harness::expected::{
+    DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
+};
 use harness::keys::test_private_key_pem;
 use harness::normalize::{
     FAKE_GITHUB, FAKE_JIRA, FAKE_WEB, NormalizeCtx, RULES, Rule, normalize, normalize_with,
 };
 use harness::observe::{Observed, RecordedRequest, TrafficClass};
+use harness::run::golden_from_runs;
 use rsa::PrivateKey;
 use rsa::pkcs1::DecodeRsaPrivateKey as _;
 use rsa::pkcs1v15::SigningKey;
@@ -827,76 +830,274 @@ fn rule_format_date_space_near_miss_kept() {
     );
 }
 
-fn racy_comment_reads(min: usize, max: usize) -> RacyRead {
+const COMMENTS: &str = "/repos/octo/repo/issues/1/comments";
+
+/// The realistic run with `before` comment GETs before the comment POST and
+/// `after` comment GETs after it.
+fn comment_gets(before: usize, after: usize) -> Expected {
+    let mut run = observed();
+    let post = run
+        .requests
+        .iter()
+        .position(|r| r.method == "POST" && r.path == COMMENTS)
+        .unwrap();
+    for _ in 0..before {
+        run.requests.insert(post, request("GET", COMMENTS, TOKEN));
+    }
+    for _ in 0..after {
+        run.requests.push(request("GET", COMMENTS, TOKEN));
+    }
+    normalize(run, &ctx())
+}
+
+fn position(run: &Expected, method: &str) -> usize {
+    run.requests
+        .iter()
+        .position(|r| r.method == method && r.path == COMMENTS)
+        .unwrap()
+}
+
+/// The normalized comment GET as a racy-read declaration.
+fn comment_read(min: usize, max: usize) -> RacyRead {
+    let run = comment_gets(1, 0);
+    let get = &run.requests[position(&run, "GET")];
     RacyRead {
-        method: "GET".into(),
-        path: "/repos/octo/repo/issues/1/comments".into(),
-        query: None,
+        method: get.method.clone(),
+        path: get.path.clone(),
+        query: get.query.clone(),
+        headers: get.headers.clone(),
+        floor: 1,
         min,
         max,
         reason: "processWorkflow.js:162 removeErrorComments -> comment.js:49-56".into(),
     }
 }
 
-/// A run with `count` comment reads added to the realistic run.
-fn with_comment_reads(count: usize) -> Expected {
-    let mut run = observed();
-    for _ in 0..count {
-        run.requests
-            .push(request("GET", "/repos/octo/repo/issues/1/comments", TOKEN));
-    }
-    normalize(run, &ctx())
+/// One deterministic comment GET before the POST, ordered before it, plus
+/// 0 to 1 racy extra copies.
+fn racy_golden() -> Expected {
+    let mut golden = comment_gets(1, 0);
+    let constraint = OrderingConstraint {
+        before: position(&golden, "GET"),
+        after: position(&golden, "POST"),
+    };
+    golden.ordering.push(constraint);
+    golden.racy_reads = vec![comment_read(0, 1)];
+    golden
 }
 
-fn racy_golden(min: usize, max: usize) -> Expected {
-    Expected {
-        racy_reads: vec![racy_comment_reads(min, max)],
-        ..golden()
-    }
-}
+const SIDES: [Side; 2] = [Side::Reference, Side::Port { undefined: false }];
 
 #[test]
-fn racy_read_count_within_range_matches_on_both_sides() {
-    for count in 1..=2 {
-        for side in [Side::Reference, Side::Port { undefined: false }] {
+fn racy_extras_within_range_match_on_both_sides() {
+    for (before, after) in [(1, 0), (1, 1), (2, 0)] {
+        for side in SIDES {
             assert_eq!(
-                compare(&racy_golden(1, 2), &with_comment_reads(count), side),
+                compare(&racy_golden(), &comment_gets(before, after), side),
                 Ok(()),
-                "{count} {side:?}"
+                "{before} {after} {side:?}"
             );
         }
     }
 }
 
 #[test]
-fn racy_read_count_outside_range_is_a_mismatch() {
-    for count in [0, 3] {
-        for side in [Side::Reference, Side::Port { undefined: false }] {
-            let found = compare(&racy_golden(1, 2), &with_comment_reads(count), side)
-                .expect_err("count outside the declared range was not detected");
-            assert_eq!(
-                found,
-                [Mismatch::RacyReadCount {
-                    read: racy_comment_reads(1, 2),
-                    actual: count,
-                }],
-                "{side:?}"
+fn racy_cleanup_get_alone_breaks_the_ordering() {
+    let golden = racy_golden();
+    for side in SIDES {
+        let found = compare(&golden, &comment_gets(0, 1), side).unwrap_err();
+        assert_eq!(
+            found,
+            [Mismatch::Order(golden.ordering.last().unwrap().clone())],
+            "{side:?}"
+        );
+    }
+}
+
+#[test]
+fn racy_extras_above_max_are_a_mismatch() {
+    for side in SIDES {
+        let found = compare(&racy_golden(), &comment_gets(1, 2), side).unwrap_err();
+        assert_eq!(
+            found,
+            [Mismatch::RacyReadCount {
+                read: comment_read(0, 1),
+                actual: 2,
+            }],
+            "{side:?}"
+        );
+    }
+}
+
+#[test]
+fn missing_deterministic_read_is_missing_even_when_racy() {
+    for side in SIDES {
+        let found = compare(&racy_golden(), &comment_gets(0, 0), side).unwrap_err();
+        assert!(
+            matches!(&found[..], [Mismatch::Missing { request, .. }] if request.method == "GET" && request.path == COMMENTS),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn racy_copy_with_other_query_or_header_is_not_counted() {
+    let with_extra = |change: fn(&mut RecordedRequest)| {
+        let mut run = observed();
+        let post = run
+            .requests
+            .iter()
+            .position(|r| r.method == "POST" && r.path == COMMENTS)
+            .unwrap();
+        run.requests.insert(post, request("GET", COMMENTS, TOKEN));
+        let mut extra = request("GET", COMMENTS, TOKEN);
+        change(&mut extra);
+        run.requests.push(extra);
+        normalize(run, &ctx())
+    };
+    let changes: [fn(&mut RecordedRequest); 2] = [
+        |r| {
+            r.query.insert("page".into(), vec!["2".into()]);
+        },
+        |r| {
+            r.headers
+                .insert("accept".into(), "application/vnd.github.raw".into());
+        },
+    ];
+    for change in changes {
+        for side in SIDES {
+            let found = compare(&racy_golden(), &with_extra(change), side).unwrap_err();
+            assert!(
+                matches!(&found[..], [Mismatch::Extra { request, .. }] if request.path == COMMENTS),
+                "{found:?}"
             );
         }
     }
 }
 
+/// A crash run: config GET, `before` comment GETs, the failing comment POST,
+/// then `after` comment GETs.
+fn crash_with_gets(before: usize, after: usize) -> Expected {
+    Expected {
+        sut_exited: Some(1),
+        ..comment_gets(before, after)
+    }
+}
+
 #[test]
-fn racy_read_declaration_covers_only_its_key() {
-    let mut run = observed();
-    run.requests
-        .push(request("GET", "/repos/octo/repo/issues/1/comments", TOKEN));
-    let mut other = request("GET", "/repos/octo/repo/issues/2/comments", TOKEN);
-    other.query.insert("page".into(), vec!["2".into()]);
-    run.requests.push(other);
-    let found = mismatches(&racy_golden(0, 2), &normalize(run, &ctx()));
+fn derived_crash_ordering_constrains_only_declared_racy_reads() {
+    let runs = [
+        crash_with_gets(1, 0),
+        crash_with_gets(1, 1),
+        crash_with_gets(2, 0),
+    ];
+    let golden = golden_from_runs(&runs, &[comment_read(0, 1)]).unwrap();
+    let get = position(&golden, "GET");
+    let post = position(&golden, "POST");
     assert!(
-        matches!(&found[..], [Mismatch::Extra { request, .. }] if request.path.ends_with("/2/comments")),
-        "{found:?}"
+        golden.ordering.contains(&OrderingConstraint {
+            before: get,
+            after: post
+        }),
+        "{:?}",
+        golden.ordering
+    );
+
+    let mut config_after_post = crash_with_gets(1, 0);
+    let config = config_after_post
+        .requests
+        .iter()
+        .position(|r| r.path.ends_with("/contents/.github%2Fmergeable.yml"))
+        .unwrap();
+    let moved = config_after_post.requests.remove(config);
+    config_after_post.requests.push(moved);
+    config_after_post.sut_exited = None;
+    let port_side = Side::Port { undefined: false };
+    assert_eq!(compare(&golden, &config_after_post, port_side), Ok(()));
+
+    let mut survived = crash_with_gets(0, 1);
+    survived.sut_exited = None;
+    let found = compare(&golden, &survived, port_side).unwrap_err();
+    assert_eq!(
+        found,
+        [Mismatch::Order(OrderingConstraint {
+            before: get,
+            after: post
+        })]
+    );
+}
+
+#[test]
+fn declared_floor_holds_when_every_recorded_run_has_the_extra() {
+    let runs = [
+        crash_with_gets(2, 0),
+        crash_with_gets(1, 1),
+        crash_with_gets(2, 0),
+    ];
+    let golden = golden_from_runs(&runs, &[comment_read(0, 1)]).unwrap();
+    let copies = golden
+        .requests
+        .iter()
+        .filter(|r| r.method == "GET" && r.path == COMMENTS)
+        .count();
+    assert_eq!(copies, 1);
+    let mut later = crash_with_gets(1, 0);
+    later.sut_exited = None;
+    assert_eq!(
+        compare(&golden, &later, Side::Port { undefined: false }),
+        Ok(())
+    );
+    assert_eq!(
+        compare(&golden, &crash_with_gets(1, 0), Side::Reference),
+        Ok(())
+    );
+}
+
+/// A crash run with `before` comment GETs and the check-run update moved
+/// after them, between the GETs and the failing comment POST.
+fn crash_with_update_after_gets(before: usize) -> Expected {
+    let mut run = observed();
+    let update = run.requests.remove(PATCH_INDEX);
+    let post = run
+        .requests
+        .iter()
+        .position(|r| r.method == "POST" && r.path == COMMENTS)
+        .unwrap();
+    run.requests.insert(post, update);
+    for _ in 0..before {
+        run.requests.insert(post, request("GET", COMMENTS, TOKEN));
+    }
+    Expected {
+        sut_exited: Some(1),
+        ..normalize(run, &ctx())
+    }
+}
+
+#[test]
+fn earlier_write_gets_no_derived_constraint() {
+    let runs = [
+        crash_with_update_after_gets(1),
+        crash_with_update_after_gets(2),
+    ];
+    let golden = golden_from_runs(&runs, &[comment_read(0, 1)]).unwrap();
+    let get = position(&golden, "GET");
+    let post = position(&golden, "POST");
+    let patch = golden
+        .requests
+        .iter()
+        .position(|r| r.method == "PATCH")
+        .unwrap();
+    assert!(get < patch && patch < post, "{golden:?}");
+    assert!(golden.ordering.contains(&OrderingConstraint {
+        before: get,
+        after: post
+    }));
+    assert!(
+        !golden
+            .ordering
+            .iter()
+            .any(|c| c.before == get && c.after == patch),
+        "{:?}",
+        golden.ordering
     );
 }

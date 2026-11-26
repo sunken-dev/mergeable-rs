@@ -267,7 +267,9 @@ mod tests {
         let read = RacyRead {
             method: "GET".into(),
             path: "/x".into(),
-            query: None,
+            query: std::collections::BTreeMap::new(),
+            headers: std::collections::BTreeMap::new(),
+            floor: 0,
             min: 0,
             max: 1,
             reason: "x.js:1".into(),

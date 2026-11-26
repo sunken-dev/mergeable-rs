@@ -130,9 +130,13 @@ pub struct Expected {
     pub racy_reads: Vec<RacyRead>,
 }
 
-/// A GitHub read a run sends a varying number of times because it races the
-/// SUT's exit (gatekeeper decision 3). Every run must send between `min` and
-/// `max` requests matching it, counting deterministic ones with the same key.
+/// Identical copies of a GitHub read that a run sends a varying number of
+/// times because they race the SUT's exit (gatekeeper decision 3, amended).
+/// The declaration is a complete normalized request without body; a request
+/// counts under it only when it equals that request exactly. The scenario
+/// declares the deterministic `floor`, kept as ordinary golden requests; the
+/// range bounds the copies beyond those, so every run sends between
+/// `floor + min` and `floor + max` copies.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RacyRead {
@@ -140,12 +144,16 @@ pub struct RacyRead {
     pub method: String,
     /// Request path, as compared (percent-encoded as sent).
     pub path: String,
-    /// Query the request must have exactly; any query when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub query: Option<BTreeMap<String, Vec<String>>>,
-    /// Fewest matching requests a run may send.
+    /// Query, every value of a repeated name in order; `{}` when empty.
+    pub query: BTreeMap<String, Vec<String>>,
+    /// Behaviour headers, as normalized; `{}` when none.
+    pub headers: BTreeMap<String, String>,
+    /// Copies every run sends deterministically, justified in `reason`; the
+    /// golden keeps the first `floor` copies as ordinary requests.
+    pub floor: usize,
+    /// Fewest extra copies a run may send.
     pub min: usize,
-    /// Most matching requests a run may send.
+    /// Most extra copies a run may send.
     pub max: usize,
     /// Code reference explaining the race, e.g.
     /// `processWorkflow.js:162 removeErrorComments -> comment.js:49-56`.
@@ -153,15 +161,22 @@ pub struct RacyRead {
 }
 
 impl RacyRead {
-    /// Whether `request` is one of the reads this declaration counts.
+    /// The request this declaration stands for.
+    #[must_use]
+    pub fn request(&self) -> ExpectedRequest {
+        ExpectedRequest {
+            method: self.method.clone(),
+            path: self.path.clone(),
+            query: self.query.clone(),
+            headers: self.headers.clone(),
+            body: None,
+        }
+    }
+
+    /// Whether `request` is a copy of the declared request.
     #[must_use]
     pub fn matches(&self, request: &ExpectedRequest) -> bool {
-        request.method == self.method
-            && request.path == self.path
-            && self
-                .query
-                .as_ref()
-                .is_none_or(|query| *query == request.query)
+        *request == self.request()
     }
 }
 
