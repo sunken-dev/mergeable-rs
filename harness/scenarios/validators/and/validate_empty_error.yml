@@ -1,0 +1,107 @@
+source:
+  - "js:__tests__/unit/validators/and.test.js::Error is returned when validate is empty"
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: and
+              validate: []
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"pull_request":{"milestone":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/milestones/1","html_url":"https://github.com/shine2lay/MergeableTest/milestone/1","labels_url":"https://api.github.com/repos/shine2lay/MergeableTest/milestones/1/labels","id":5000001,"node_id":"MDk6TWlsZXN0b25lNTAwMDAwMQ==","number":1,"title":"Version 1","description":null,"creator":{"login":"shine2lay","id":5243508,"node_id":"MDQ6VXNlcjUyNDM1MDg=","avatar_url":"https://avatars1.githubusercontent.com/u/5243508?v=4","gravatar_id":"","url":"https://api.github.com/users/shine2lay","html_url":"https://github.com/shine2lay","followers_url":"https://api.github.com/users/shine2lay/followers","following_url":"https://api.github.com/users/shine2lay/following{/other_user}","gists_url":"https://api.github.com/users/shine2lay/gists{/gist_id}","starred_url":"https://api.github.com/users/shine2lay/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/shine2lay/subscriptions","organizations_url":"https://api.github.com/users/shine2lay/orgs","repos_url":"https://api.github.com/users/shine2lay/repos","events_url":"https://api.github.com/users/shine2lay/events{/privacy}","received_events_url":"https://api.github.com/users/shine2lay/received_events","type":"User","site_admin":false},"open_issues":1,"closed_issues":0,"state":"open","created_at":"2023-12-31T12:00:00Z","updated_at":"2023-12-31T12:00:00Z","due_on":null,"closed_at":null}}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: action_required
+      name: Mergeable
+      output:
+        summary: |-
+          ### Status: ERROR
+                Some or All of the validators have returned 'error' status, please check below for details
+                
+                Here are some stats of the run: 
+                1 validations were run. 
+                0 ***PASSED***
+                0 ***FAILED***
+                1 ***ERRORED***
+        text: |-
+          #### :heavy_exclamation_mark: Validator: AND
+          Status ERROR
+           * :heavy_exclamation_mark: ***Failed to validate because the 'validate' option is missing or empty. Please check the documentation.***
+                 Input : 
+                 Settings : ```[]```
+          <!-- #mergeable-data {"id":4,"eventName":"pull_request","action":"edited"} #mergeable-data -->
+        title: Mergeable found some failed checks!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 4

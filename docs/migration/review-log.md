@@ -142,3 +142,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 22b — "Unsupported validator" runtime text (normalizer part of Task 10.5)
 - The logical validators render "Unsupported validator " (mergeable-authored, kept exact) followed by Node's module-resolution error (`logicalConnectiveValidatorProcessor.js:30-38`); the Node part becomes `<js-error>` (design §5.4, controller ruling, same class as checkpoint 17) and matches the port's own one-line message. All other goldens unchanged (record --check over 390 scenarios).
 - REVIEW-LOOP: REQUIRED — normalization and comparison logic; the Task 6 reviewer reviews this commit's exact set including this entry. Verified to pass `cargo xtask ci` on its own.
+
+## Checkpoint 22 — Task 10.5: size, jira, and, or, not and validator base scenarios
+- 66 scenarios (including the three "unsupported classes" scenarios that use the 22b masking). BUG-002 classified operational: the size validator fetches `diff_url` with only `accept: */*` and passes silently on a 404 (private-repository consequence marked as inference). BUG-010 (operational): `JIRA_HOST` cannot carry a port.
+- Task review: needs fixes (pending rows, mixed harness and scenario changes, `--with-js` not run) — resolved by the split into 74bd9e3 (harness), 4575f15 (masking) and this commit; `cargo xtask ci --with-js` exit 0.
+- Pair reviewer: MAJOR (Jira port limitation) resolved with BUG-010 and the plan note; Task 11 must extend the masking to "Unsupported filter " when a scenario reaches it.
+- REVIEW-LOOP: REQUIRED — 66 goldens; the task reviewer confirms the staged set including this entry.

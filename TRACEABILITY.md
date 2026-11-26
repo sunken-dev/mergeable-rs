@@ -263,3 +263,55 @@ Scenarios of the options processors `owners`, `teams` and `assignees` live under
 | validators/dependent.test.js::that mergeable is false when only some of the dependent files are modified | validators/dependent/files_only_some_modified_fail |
 | validators/dependent.test.js::test description is correct | validators/dependent/files_default_description_fail |
 | validators/dependent.test.js::test that custom message is correct | validators/dependent/files_custom_message_fail |
+| validators/size.test.js::errors if both max and total are passed | validators/size/max_and_total_error |
+| validators/size.test.js::backwards compatibility test for max and total | validators/size/max_alias_fail |
+| validators/size.test.js::errors if invalid configurations is passed | validators/size/lines_missing_error |
+| validators/size.test.js::fails when size of changes is above count | validators/size/above_count_fail |
+| validators/size.test.js::passes when changes equal to count | validators/size/equal_count_pass |
+| validators/size.test.js::partial fails and passing when part of PR is within count | validators/size/partial_fail |
+| validators/size.test.js::ignores specified files | validators/size/ignore_file_pass |
+| validators/size.test.js::match hidden files | validators/size/hidden_file_fail |
+| validators/size.test.js::ignores glob patterns | validators/size/ignore_glob_directories_pass, validators/size/ignore_glob_basename_pattern_pass, validators/size/match_glob_pass |
+| validators/size.test.js::handles empty ignore args | validators/size/empty_ignore_fail, validators/size/empty_ignore_pass |
+| validators/size.test.js::both single line comments and block comments are ignored | validators/size/ignore_comments_js_non_comment_line_fail, validators/size/ignore_comments_js_comments_only_pass |
+| validators/size.test.js::non supported file extension are ignored | validators/size/ignore_comments_unsupported_extension_fail |
+| validators/size.test.js::.js file extension works properly | validators/size/ignore_comments_js_single_line_pass, validators/size/ignore_comments_js_block_pass |
+| validators/size.test.js::.py file extension works properly | validators/size/ignore_comments_py_header_mismatch_fail, validators/size/ignore_comments_py_comments_only_pass |
+| validators/and.test.js::should run subtasks | validators/and/subtask_fails_fail |
+| validators/and.test.js::should return output of second task if first fails | validators/and/second_task_passes_first_fails_fail |
+| validators/and.test.js::should return output of first task to pass when multiple are given | validators/and/all_tasks_pass |
+| validators/and.test.js::Error is returned when validate is missing | validators/and/validate_missing_error |
+| validators/and.test.js::Error is returned when validate is not an array | validators/and/validate_not_array_error |
+| validators/and.test.js::Error is returned when validate is empty | validators/and/validate_empty_error |
+| validators/and.test.js::Error is returned when validate uses unsupported classes | validators/and/unsupported_validator_error |
+| validators/and.test.js::Supports nested and validator | validators/and/nested_or_one_fails_fail |
+| validators/and.test.js::error if one of the sub validator errored | validators/and/nested_sub_validator_error_error |
+| validators/or.test.js::should run subtasks | validators/or/subtask_fails_fail |
+| validators/or.test.js::should return output of second task if first fails | validators/or/second_task_passes_first_fails_pass |
+| validators/or.test.js::should return output of first task to pass when multiple are given | validators/or/first_task_passes_second_fails_pass |
+| validators/or.test.js::Error is returned when validate is missing | validators/or/validate_missing_error |
+| validators/or.test.js::Error is returned when validate is not an array | validators/or/validate_not_array_error |
+| validators/or.test.js::Error is returned when validate is empty | validators/or/validate_empty_error |
+| validators/or.test.js::Error is returned when validate uses unsupported classes | validators/or/unsupported_validator_error |
+| validators/or.test.js::Supports nested or validator | validators/or/nested_or_pass |
+| validators/or.test.js::error status if one of the sub validator errored | validators/or/nested_sub_validator_error_error |
+| validators/not.test.js::Should pass if subtask fails | validators/not/subtask_fails_pass |
+| validators/not.test.js::Should fail if subtask passes | validators/not/subtask_passes_fail |
+| validators/not.test.js::Error is returned when validate has more than one item | validators/not/two_items_error |
+| validators/not.test.js::Error is returned when validate is missing | validators/not/validate_missing_error |
+| validators/not.test.js::Error is returned when validate is not an array | validators/not/validate_not_array_error |
+| validators/not.test.js::Error is returned when validate is empty | validators/not/validate_empty_error |
+| validators/not.test.js::Error is returned when validate uses unsupported classes | validators/not/unsupported_validator_error |
+| validators/not.test.js::Error if the sub validator errored | validators/not/nested_sub_validator_error_two_items_error, validators/not/nested_sub_validator_error_error |
+| validators/validator.test.js::Returns correctly with one supported event | validators/validator/event_exact_list_unsupported_action_closed, validators/validator/event_other_object_not_supported_skipped |
+| validators/validator.test.js::Returns correctly with more than one supported event | validators/validator/event_exact_list_unsupported_action_closed |
+| validators/validator.test.js::Returns correctly with a wildcard in the event name | validators/validator/event_wildcard_action_supported_pass, validators/validator/event_other_object_not_supported_skipped |
+| validators/validator.test.js::throw error if the type mismatch | validators/validator/setting_type_mismatch_error, validators/validator/setting_type_valid_pass |
+| validators/validator.test.js::throw error if unknown type | validators/validator/unknown_option_error, validators/validator/unknown_option_supported_pass |
+| validators/validator.test.js::nested settings work | validators/validator/nested_unknown_option_error, validators/validator/nested_option_supported_pass |
+| validators/validator.test.js::multiple settings type work | validators/validator/multiple_types_string_pass, validators/validator/multiple_types_array_pass, validators/validator/multiple_types_number_error |
+| validators/options_processor/options/jira.test.js::Return false with wrong ticket with findIssue | validators/jira/find_issue_error_fail |
+| validators/options_processor/options/jira.test.js::return error if inputs are not in expected format | validators/jira/regex_missing_error |
+| validators/options_processor/options/jira.test.js::return pass if input meets the criteria | validators/jira/ticket_found_pass |
+| validators/options_processor/options/jira.test.js::return fail if input doesn't meet the regex criteria | validators/jira/regex_no_match_fail |
+| validators/options_processor/options/jira.test.js::return fail if JIRA Ticket ID couldn't be found | validators/jira/ticket_not_found_fail |
