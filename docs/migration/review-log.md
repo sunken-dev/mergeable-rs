@@ -69,3 +69,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: approved, no Critical/Important findings; minors fixed (BUG-002 kind field, BUG-003 documentation citation).
 - Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR; verified the brief's copy of design §2 and §5.4 is exact and the bug entries match the reference. Fixed: the brief makes earlier decisions binding precedent; BUG-003 cites `docs/changelog.rst:110`, limits lost work to work still pending at exit, and links the racing `removeErrorComments` read to decision 3.
 - REVIEW-LOOP: NOT REQUIRED — documentation only, checked against the reference by the pair reviewer.
+
+## Checkpoint 13 — recorder runs every scenario at least twice
+- Change: every scenario is recorded twice; any exit or difference escalates to five runs; a crash in only some runs is refused as not reproducible. Recording, `--check` and the coverage gate take twice as long; a crash first appearing after two agreeing surviving runs is still missed (Task 18's double `record --check` narrows that).
+- Task 7 reviewer: approved; minors (cost in the commit body, test naming).
+- Pair reviewer: 0 BLOCKING, 0 MAJOR, 3 MINOR (Task 18 relies on the double check; coverage gate needs `--jobs` before bulk scenarios; fixture naming).
+- REVIEW-LOOP: REQUIRED — changes how every golden is recorded; the Task 7 reviewer confirms the staged set including this entry.

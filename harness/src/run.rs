@@ -277,33 +277,59 @@ pub struct Recording {
     pub runs: Vec<Expected>,
 }
 
-/// Records `scenario` against `sut`: once, or [`CRASH_RUNS`] times when the
-/// SUT exits, in which case every run must match the golden built from the
-/// first ([`ensure_consistent`]).
+/// Records `scenario` against `sut`.
+///
+/// Every scenario is run twice. Two surviving runs that agree are the
+/// recording. Otherwise (a run exited, or the runs differ) it is run
+/// [`CRASH_RUNS`] times in total: the SUT must exit in all runs or in none
+/// ("crash is not reproducible" otherwise), a crash must satisfy
+/// [`check_crash_rules`], and every run must match the golden built from the
+/// first ([`ensure_consistent`]). A crash that shows up only after two equal
+/// surviving runs is not detected.
 ///
 /// # Errors
-/// As [`run_scenario`], or when a crash rule ([`check_crash_rules`]) is
-/// broken, the runs disagree, or a scenario declares `racy_reads` but its SUT
-/// does not exit.
+/// As [`run_scenario`], or when a crash rule is broken, the runs disagree,
+/// the crash is not reproducible, or a scenario declares `racy_reads` but its
+/// SUT does not exit.
 pub async fn record_scenario(
     scenario: &Scenario,
     sut: &impl Sut,
     coverage_dir: Option<&Path>,
 ) -> anyhow::Result<Recording> {
-    let first = run(scenario, sut, coverage_dir).await?;
-    if first.sut_exited.is_none() {
-        if !scenario.racy_reads.is_empty() {
-            bail!("racy_reads is only for scenarios in which the SUT exits, and this SUT did not");
+    record_runs(scenario, |index| {
+        run(scenario, sut, if index == 0 { coverage_dir } else { None })
+    })
+    .await
+}
+
+/// [`record_scenario`] with `run_once(n)` making its n-th run (0-based).
+///
+/// # Errors
+/// As [`record_scenario`].
+async fn record_runs<F, Fut>(scenario: &Scenario, mut run_once: F) -> anyhow::Result<Recording>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<Expected>>,
+{
+    let mut runs = vec![run_once(0).await?, run_once(1).await?];
+    let stable_survival = runs.iter().all(|run| run.sut_exited.is_none())
+        && compare(&runs[0], &runs[1], Side::Reference).is_ok();
+    if !stable_survival {
+        while runs.len() < CRASH_RUNS {
+            runs.push(run_once(runs.len()).await?);
         }
-        return Ok(Recording {
-            golden: first.clone(),
-            runs: vec![first],
-        });
     }
-    check_crash_rules(scenario)?;
-    let mut runs = vec![first];
-    for _ in 1..CRASH_RUNS {
-        runs.push(run(scenario, sut, None).await?);
+    let exits = runs.iter().filter(|run| run.sut_exited.is_some()).count();
+    if exits > 0 && exits < runs.len() {
+        bail!(
+            "crash is not reproducible: the SUT exited in {exits} of {} runs",
+            runs.len()
+        );
+    }
+    if exits > 0 {
+        check_crash_rules(scenario)?;
+    } else if !scenario.racy_reads.is_empty() {
+        bail!("racy_reads is only for scenarios in which the SUT exits, and this SUT did not");
     }
     let golden = declare_racy_reads(runs[0].clone(), &scenario.racy_reads);
     ensure_consistent(&golden, &runs)?;
@@ -564,6 +590,81 @@ mod tests {
             requests: paths.iter().map(|path| get(path)).collect(),
             ..result(200)
         }
+    }
+
+    fn crashed() -> Expected {
+        Expected {
+            deliveries: vec![DeliveryResult::sut_exited()],
+            sut_exited: Some(1),
+            ..result(200)
+        }
+    }
+
+    /// Records `scenario` with runs taken from `sequence` in order; returns
+    /// the outcome and how many runs were made.
+    async fn record_sequence(
+        scenario: &Scenario,
+        sequence: &[Expected],
+    ) -> (anyhow::Result<Recording>, usize) {
+        let made = std::cell::Cell::new(0);
+        let outcome = record_runs(scenario, |index| {
+            made.set(made.get() + 1);
+            let run = sequence[index.min(sequence.len() - 1)].clone();
+            async move { Ok(run) }
+        })
+        .await;
+        (outcome, made.get())
+    }
+
+    #[tokio::test]
+    async fn stable_survival_is_recorded_from_two_runs() {
+        let (outcome, made) =
+            record_sequence(&comment_crash(1, &[]), &[result(200), result(200)]).await;
+        let recording = outcome.unwrap();
+        assert_eq!(made, 2);
+        assert_eq!(recording.runs, [result(200), result(200)]);
+        assert_eq!(recording.golden, result(200));
+    }
+
+    #[tokio::test]
+    async fn crash_in_only_some_runs_is_not_reproducible() {
+        let survive_then_crash = [result(200), crashed()];
+        let crash_then_survive = [crashed(), crashed(), result(200)];
+        for sequence in [&survive_then_crash[..], &crash_then_survive[..]] {
+            let (outcome, made) = record_sequence(&comment_crash(1, &["BUG-003"]), sequence).await;
+            let error = format!("{:#}", outcome.unwrap_err());
+            assert!(error.contains("crash is not reproducible"), "{error}");
+            assert_eq!(made, CRASH_RUNS);
+        }
+    }
+
+    #[tokio::test]
+    async fn surviving_first_run_with_crashing_second_takes_the_crash_path() {
+        let (outcome, made) =
+            record_sequence(&comment_crash(1, &[]), &[result(200), crashed()]).await;
+        let error = format!("{:#}", outcome.unwrap_err());
+        assert_eq!(made, CRASH_RUNS);
+        assert!(error.contains("crash is not reproducible"), "{error}");
+        assert!(error.contains("4 of 5"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn crash_in_every_run_follows_the_crash_rules() {
+        let (outcome, made) = record_sequence(&comment_crash(1, &[]), &[crashed()]).await;
+        assert!(format!("{:#}", outcome.unwrap_err()).contains("bugs:"));
+        assert_eq!(made, CRASH_RUNS);
+        let (outcome, made) = record_sequence(&comment_crash(1, &["BUG-003"]), &[crashed()]).await;
+        assert_eq!(outcome.unwrap().runs.len(), CRASH_RUNS);
+        assert_eq!(made, CRASH_RUNS);
+    }
+
+    #[tokio::test]
+    async fn differing_surviving_runs_are_refused_after_all_runs() {
+        let (outcome, made) =
+            record_sequence(&comment_crash(1, &[]), &[result(200), result(500)]).await;
+        let error = format!("{:#}", outcome.unwrap_err());
+        assert_eq!(made, CRASH_RUNS);
+        assert!(error.contains("run 2:"), "{error}");
     }
 
     #[test]
