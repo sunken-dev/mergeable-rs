@@ -25,3 +25,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Pair reviewer: 0 BLOCKING, 2 MAJOR (CI never ran on non-main branches; consequence of disabled retry/throttling for goldens undocumented), 4 MINOR. Fixed: CI runs on every push and on manual dispatch; js-sut README states the scenario rule (no retryable or rate-limited response followed by a different response for the same matcher), enforced by the scenario loader and fakes in Tasks 3/4; `Container::stop()` documents the SIGTERM wait. Remaining minors are tracked for Task 5 and the final review.
 - Open: the Linux `harness-js` CI job has not run yet (the repository has no remote).
 - REVIEW-LOOP: REQUIRED — parity-relevant SUT behaviour and build credential handling; the task reviewer re-reviews the complete staged set including this entry; result in commit body.
+
+## Checkpoint 5 — Task 3: scenario schema and loader
+- Task review: approved, no Critical/Important findings. Minors tracked: TDD red step skipped (disclosed; tests pin the contract), golden round-trip with awkward strings to be made a permanent test in Task 7, loader heuristics fail closed.
+- Pair reviewer: 0 BLOCKING, 1 MAJOR (golden had no place for requests to the fake web host, so the size validator's `diff_url` fetch would never be compared), 3 MINOR. Fixed: `Expected.web_requests`; the retryable-then-different rule applies to GitHub stubs only (Jira and web clients have no retry layer); `write_expected` writes atomically. Carried to Task 4: raw serving of non-JSON stub bodies.
+- REVIEW-LOOP: REQUIRED — the golden format and stub validation decide what goldens mean; the task reviewer re-reviews the complete staged set including this entry; result in commit body.

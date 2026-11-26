@@ -1,0 +1,31 @@
+# Smallest useful scenario: one repo file, one stubbed GitHub route, one delivery.
+source:
+  - "doc:examples#minimal"
+notes: Example used by the loader tests.
+env:
+  LOG_LEVEL: warn
+now: 2024-01-01T00:00:00Z
+files:
+  - repo: octo/repo
+    path: .github/mergeable.yml
+    git_ref: main
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.opened
+          validate: []
+stubs:
+  - request:
+      method: GET
+      path: /repos/octo/repo/pulls/1
+    responses:
+      - status: 200
+        headers:
+          content-type: application/json
+        body:
+          number: 1
+events:
+  - event: pull_request
+    fixture: pull_request.opened
+    patch:
+      number: 1
