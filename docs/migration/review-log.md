@@ -75,3 +75,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task 7 reviewer: approved; minors (cost in the commit body, test naming).
 - Pair reviewer: 0 BLOCKING, 0 MAJOR, 3 MINOR (Task 18 relies on the double check; coverage gate needs `--jobs` before bulk scenarios; fixture naming).
 - REVIEW-LOOP: REQUIRED — changes how every golden is recorded; the Task 7 reviewer confirms the staged set including this entry.
+
+## Checkpoint 14 — coverage gate `--jobs`
+- Task 8 reviewer: approved. Pair reviewer: 0 BLOCKING, 0 MAJOR, 1 MINOR (Task 18 passes `--jobs` in CI).
+- REVIEW-LOOP: NOT REQUIRED — flag passthrough with tests; no change to what the gate decides.

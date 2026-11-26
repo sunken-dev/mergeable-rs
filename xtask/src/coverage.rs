@@ -431,7 +431,7 @@ fn has_coverage_files(dir: &Path) -> bool {
     })
 }
 
-fn gate(root: &Path) -> Result<Vec<String>, String> {
+fn gate(root: &Path, jobs: u16) -> Result<Vec<String>, String> {
     let expected = expected_sources(&root.join(REFERENCE_DIR))?;
     let coverage_dir = root.join(COVERAGE_DIR);
     let report_dir = root.join(REPORT_DIR);
@@ -441,7 +441,7 @@ fn gate(root: &Path) -> Result<Vec<String>, String> {
     }
     let exe = std::env::current_exe().map_err(|e| format!("current executable: {e}"))?;
     let status = Command::new(exe)
-        .args(["record", "--check", "--coverage", COVERAGE_DIR])
+        .args(record_args(jobs))
         .current_dir(root)
         .status()
         .map_err(|e| format!("record could not start: {e}"))?;
@@ -468,9 +468,31 @@ fn gate(root: &Path) -> Result<Vec<String>, String> {
     Ok(problems)
 }
 
+/// Options of `cargo xtask coverage`.
+#[derive(clap::Args)]
+pub struct Args {
+    /// Number of scenarios recorded at the same time (`record --jobs`).
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
+    jobs: u16,
+}
+
+/// Arguments of the `record` run that produces the coverage files.
+fn record_args(jobs: u16) -> Vec<String> {
+    [
+        "record",
+        "--check",
+        "--coverage",
+        COVERAGE_DIR,
+        "--jobs",
+        &jobs.to_string(),
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
 /// Runs `cargo xtask coverage` from the workspace `root`.
-pub fn run(root: &Path) -> ExitCode {
-    match gate(root) {
+pub fn run(root: &Path, args: &Args) -> ExitCode {
+    match gate(root, args.jobs) {
         Ok(problems) if problems.is_empty() => {
             eprintln!("xtask coverage: every uncovered line and branch is justified");
             ExitCode::SUCCESS
@@ -625,6 +647,37 @@ mod tests {
             assert!(error.contains(problem), "{markdown}: {error}");
             assert!(error.contains(":2:"), "{markdown}: {error}");
         }
+    }
+
+    #[test]
+    fn record_run_gets_check_coverage_dir_and_jobs() {
+        assert_eq!(
+            record_args(4),
+            [
+                "record",
+                "--check",
+                "--coverage",
+                "target/js-coverage",
+                "--jobs",
+                "4"
+            ]
+        );
+    }
+
+    #[test]
+    fn jobs_default_to_one_and_must_be_positive() {
+        use clap::Parser as _;
+        #[derive(clap::Parser)]
+        struct Cli {
+            #[command(flatten)]
+            args: Args,
+        }
+        assert_eq!(Cli::try_parse_from(["x"]).unwrap().args.jobs, 1);
+        assert_eq!(
+            Cli::try_parse_from(["x", "--jobs", "3"]).unwrap().args.jobs,
+            3
+        );
+        assert!(Cli::try_parse_from(["x", "--jobs", "0"]).is_err());
     }
 
     #[test]
