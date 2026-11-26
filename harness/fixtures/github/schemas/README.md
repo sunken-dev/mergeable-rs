@@ -28,6 +28,12 @@ cargo xtask github-schemas
 To move to another commit or GHES version, change `COMMIT` / `DESCRIPTIONS` in
 `xtask/src/github_schemas.rs`, rerun, and update this file.
 
+## Webhook payloads
+
+`webhooks.check-suite-completed` and `webhooks.status` are the `application/json` request body schemas of the webhooks `check-suite-completed` and `status` in the `x-webhooks` section of the GHES 3.23 and api.github.com descriptions (`WEBHOOK_SCHEMAS` in `xtask/src/github_schemas.rs`; same conversion). `harness/fixtures/payloads/check_suite.payload.json` and `status.payload.json` validate against both. `pr.payload.json` is the reference's fixture, kept unchanged. It fails the current `pull-request-edited` schema (vendored as `webhooks.pull-request-edited`) in exactly the fields `pull_request.auto_merge`, `labels[].archived_at`/`archived_by` and `requested_teams[].type`; `pr_payload_fails_its_webhook_schema_only_in_the_known_fields` asserts that error set so any other change surfaces.
+
+ASSUMPTION (unverified): `search.issues-and-pull-requests.json` carries `search_type: lexical` only because the vendored schema requires `search_type`; whether GitHub returns it for a plain issue search is not verified.
+
 ## Classic Projects API
 
 `projects.list-for-repo`, `projects.list-columns` and `projects.list-cards` stand for the classic Projects API (design 6.3), which the GHES 3.23 and api.github.com descriptions no longer contain. Their schemas come from `descriptions/ghes-3.16/dereferenced/ghes-3.16.deref.json` at the same commit (operation ids `projects-classic/list-for-repo`, `projects-classic/list-columns`, `projects-classic/list-cards`) and live in `ghes-3.16/`; those fixtures validate against GHES 3.16 only.

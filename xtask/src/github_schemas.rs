@@ -9,6 +9,10 @@
 //! (`nullable` becomes a `null` type) and writes it to
 //! `harness/fixtures/github/schemas/<description>/<name>.schema.json`. A manual
 //! step; tests read only the vendored files.
+//!
+//! The `application/json` request body schema of each webhook in
+//! [`WEBHOOK_SCHEMAS`] (the `x-webhooks` section of GHES 3.23 and api.github.com)
+//! is vendored the same way, for the payload fixtures.
 
 use std::fs;
 use std::path::Path;
@@ -20,7 +24,7 @@ use serde_json::{Map, Value};
 pub const COMMIT: &str = "36dd877176930e2f62cba7f678b818a7af1dad65";
 
 /// Schema name, operation id and response status.
-pub const SCHEMAS: [(&str, &str, &str); 18] = [
+pub const SCHEMAS: [(&str, &str, &str); 21] = [
     (
         "apps.create-installation-access-token",
         "apps/create-installation-access-token",
@@ -40,6 +44,7 @@ pub const SCHEMAS: [(&str, &str, &str); 18] = [
     ("pulls.list-commits", "pulls/list-commits", "200"),
     ("pulls.list-files", "pulls/list-files", "200"),
     ("pulls.list-reviews", "pulls/list-reviews", "200"),
+    ("pulls.merge", "pulls/merge", "200"),
     ("pulls.request-reviewers", "pulls/request-reviewers", "201"),
     ("repos.compare-commits", "repos/compare-commits", "200"),
     ("repos.get-all-topics", "repos/get-all-topics", "200"),
@@ -47,6 +52,16 @@ pub const SCHEMAS: [(&str, &str, &str); 18] = [
     (
         "repos.list-collaborators",
         "repos/list-collaborators",
+        "200",
+    ),
+    (
+        "repos.list-pull-requests-associated-with-commit",
+        "repos/list-pull-requests-associated-with-commit",
+        "200",
+    ),
+    (
+        "search.issues-and-pull-requests",
+        "search/issues-and-pull-requests",
         "200",
     ),
     (
@@ -59,6 +74,14 @@ pub const SCHEMAS: [(&str, &str, &str); 18] = [
         "teams/list-members-in-org",
         "200",
     ),
+];
+
+/// Schema name and key in the `x-webhooks` section of each webhook the payload
+/// fixtures stand for.
+pub const WEBHOOK_SCHEMAS: [(&str, &str); 3] = [
+    ("webhooks.check-suite-completed", "check-suite-completed"),
+    ("webhooks.pull-request-edited", "pull-request-edited"),
+    ("webhooks.status", "status"),
 ];
 
 const DRAFT4: &str = "http://json-schema.org/draft-04/schema#";
@@ -140,14 +163,40 @@ pub fn run(root: &Path) -> Result<(), String> {
         for &(schema_name, operation, status) in schemas {
             let schema = response_schema(&description, operation, status)
                 .map_err(|error| format!("{name}: {error}"))?;
-            let file = out_dir.join(format!("{schema_name}.schema.json"));
-            let mut json = serde_json::to_string_pretty(&schema).expect("a JSON value serializes");
-            json.push('\n');
-            fs::write(&file, json).map_err(|error| format!("{}: {error}", file.display()))?;
-            eprintln!("wrote {}", file.display());
+            write_schema(&out_dir, schema_name, &schema)?;
+        }
+        if name != CLASSIC_DESCRIPTION {
+            for (schema_name, webhook) in WEBHOOK_SCHEMAS {
+                let schema = webhook_schema(&description, webhook)
+                    .map_err(|error| format!("{name}: {error}"))?;
+                write_schema(&out_dir, schema_name, &schema)?;
+            }
         }
     }
     Ok(())
+}
+
+fn write_schema(out_dir: &Path, schema_name: &str, schema: &Value) -> Result<(), String> {
+    let file = out_dir.join(format!("{schema_name}.schema.json"));
+    let mut json = serde_json::to_string_pretty(schema).expect("a JSON value serializes");
+    json.push('\n');
+    fs::write(&file, json).map_err(|error| format!("{}: {error}", file.display()))?;
+    eprintln!("wrote {}", file.display());
+    Ok(())
+}
+
+/// The `application/json` request body schema of webhook `key` in `x-webhooks`, as JSON Schema draft 4.
+fn webhook_schema(description: &Value, key: &str) -> Result<Value, String> {
+    let schema = &description["x-webhooks"][key]["post"]["requestBody"]["content"]["application/json"]
+        ["schema"];
+    if schema.is_null() {
+        return Err(format!("no webhook {key} with an application/json schema"));
+    }
+    let mut converted = to_json_schema(schema);
+    if let Value::Object(map) = &mut converted {
+        map.insert("$schema".into(), DRAFT4.into());
+    }
+    Ok(converted)
 }
 
 /// The `application/json` schema of the `status` response of `operation`, as JSON Schema draft 4.
@@ -206,7 +255,9 @@ fn to_json_schema(schema: &Value) -> Value {
     match converted.get("type").cloned() {
         Some(Value::String(kind)) => {
             converted.insert("type".into(), serde_json::json!([kind, "null"]));
-            if let Some(Value::Array(values)) = converted.get_mut("enum") {
+            if let Some(Value::Array(values)) = converted.get_mut("enum")
+                && !values.contains(&Value::Null)
+            {
                 values.push(Value::Null);
             }
             Value::Object(converted)
@@ -236,6 +287,15 @@ mod tests {
         assert_eq!(
             to_json_schema(&schema),
             json!({"type": ["string", "null"], "enum": ["a", "b", null]})
+        );
+    }
+
+    #[test]
+    fn nullable_enum_already_listing_null_keeps_it_once() {
+        let schema = json!({"type": "string", "nullable": true, "enum": ["a", null]});
+        assert_eq!(
+            to_json_schema(&schema),
+            json!({"type": ["string", "null"], "enum": ["a", null]})
         );
     }
 
@@ -275,6 +335,21 @@ mod tests {
         assert_eq!(
             converted["properties"]["choice"]["oneOf"][0]["type"],
             json!(["string", "null"])
+        );
+    }
+
+    #[test]
+    fn extracts_the_json_request_schema_of_a_webhook() {
+        let description = json!({"x-webhooks": {"status": {"post": {"requestBody": {"content": {
+            "application/json": {"schema": {"type": "object", "nullable": true}}
+        }}}}}});
+        let schema = webhook_schema(&description, "status").unwrap();
+        assert_eq!(schema["$schema"], DRAFT4);
+        assert_eq!(schema["type"], json!(["object", "null"]));
+        assert!(
+            webhook_schema(&description, "push")
+                .unwrap_err()
+                .contains("push")
         );
     }
 

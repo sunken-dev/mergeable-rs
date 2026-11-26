@@ -182,3 +182,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Decision 2 C6, pair reviewer's code reading: in `actions/labels/mode_add_write_failure_crash` the only write is the unawaited `POST …/issues/49/labels` (`labels.js:69-79`, `api.js:135-146` rethrows); in `actions/close/write_failure_crash` the only write is the unawaited `PATCH …/issues/49` (`close.js:17-30`, `api.js:224-236` returns the promise un-awaited). Both race only the `removeErrorComments` GET (floor 0, extra 0–1); gatekeeper: compliant.
 - Task review: approved; minors fixed (notes, neutral collaborator template, table order).
 - REVIEW-LOOP: REQUIRED — 35 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 27a — webhook payload fixtures and schema tooling (Task 12.3 fixtures)
+- `cargo xtask github-schemas` also vendors webhook payload schemas (`x-webhooks`); `check_suite` and `status` payload fixtures validate against them and stay consistent with `pr.payload.json` (repo, PR, head sha); `pr.payload.json` (the reference fixture, unchanged) fails the current schema only in four documented fields, asserted by a test. REST fixtures `pulls.merge`, `repos.list-pull-requests-associated-with-commit`, `search.issues-and-pull-requests`; a nullable enum already listing null keeps it once.
+- Task review approved; pair reviewer: REVIEW-LOOP REQUIRED (schema tooling). Verified to pass `cargo xtask ci` on its own.

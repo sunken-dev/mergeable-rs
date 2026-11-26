@@ -16,7 +16,7 @@ const DESCRIPTIONS: [&str; 2] = ["ghes-3.23", "api.github.com"];
 
 /// Fixture name and the schema (`schemas/<description>/<schema>.schema.json`)
 /// of the response it stands for. Every fixture has one.
-const SCHEMAS: [(&str, &str); 21] = [
+const SCHEMAS: [(&str, &str); 24] = [
     (
         "apps.create-installation-access-token",
         "apps.create-installation-access-token",
@@ -34,11 +34,20 @@ const SCHEMAS: [(&str, &str); 21] = [
     ("pulls.list-commits", "pulls.list-commits"),
     ("pulls.list-files", "pulls.list-files"),
     ("pulls.list-reviews", "pulls.list-reviews"),
+    ("pulls.merge", "pulls.merge"),
     ("pulls.request-reviewers", "pulls.request-reviewers"),
     ("repos.compare-commits", "repos.compare-commits"),
     ("repos.get-all-topics", "repos.get-all-topics"),
     ("repos.get-content.file", "repos.get-content"),
     ("repos.list-collaborators", "repos.list-collaborators"),
+    (
+        "repos.list-pull-requests-associated-with-commit",
+        "repos.list-pull-requests-associated-with-commit",
+    ),
+    (
+        "search.issues-and-pull-requests",
+        "search.issues-and-pull-requests",
+    ),
     (
         "teams.get-membership-for-user-in-org",
         "teams.get-membership-for-user-in-org",
@@ -116,6 +125,94 @@ fn schema_errors(schema_name: &str, instance: &serde_json::Value) -> Vec<String>
 
 fn scenarios() -> Vec<Scenario> {
     load_all(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios")).unwrap()
+}
+
+/// Payload fixture name and the schema of the webhook it stands for.
+const PAYLOAD_SCHEMAS: [(&str, &str); 2] = [
+    ("check_suite.payload", "webhooks.check-suite-completed"),
+    ("status.payload", "webhooks.status"),
+];
+
+#[test]
+fn payload_fixtures_validate_against_their_webhook_schemas() {
+    let mut failures = Vec::new();
+    for (name, schema) in PAYLOAD_SCHEMAS {
+        let payload = read_json(&fixture_dir().join(format!("{name}.json")));
+        for error in schema_errors(schema, &payload) {
+            failures.push(format!("{name}: {error}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Schema errors of the reference's `pr.payload` fixture, kept unchanged: fields its 2019 payload lacks.
+/// Array indexes are shown as `*`.
+const PR_PAYLOAD_KNOWN_ERRORS: [&str; 4] = [
+    "/pull_request: \"auto_merge\" is a required property",
+    "/pull_request/labels/*: \"archived_at\" is a required property",
+    "/pull_request/labels/*: \"archived_by\" is a required property",
+    "/pull_request/requested_teams/*: \"type\" is a required property",
+];
+
+#[test]
+fn pr_payload_fails_its_webhook_schema_only_in_the_known_fields() {
+    let payload = read_json(&fixture_dir().join("pr.payload.json"));
+    let found: BTreeSet<String> = schema_errors("webhooks.pull-request-edited", &payload)
+        .into_iter()
+        .map(|error| {
+            let (_, rest) = error.split_once(": ").unwrap();
+            let (path, message) = rest.split_once(": ").unwrap();
+            let path: Vec<&str> = path
+                .split('/')
+                .map(|part| {
+                    if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
+                        "*"
+                    } else {
+                        part
+                    }
+                })
+                .collect();
+            format!("{}: {message}", path.join("/"))
+        })
+        .collect();
+    let known: BTreeSet<String> = PR_PAYLOAD_KNOWN_ERRORS
+        .iter()
+        .map(|e| (*e).to_owned())
+        .collect();
+    assert_eq!(found, known);
+}
+
+#[test]
+fn webhook_schemas_reject_an_incomplete_payload() {
+    let mut payload = read_json(&fixture_dir().join("check_suite.payload.json"));
+    payload["check_suite"]
+        .as_object_mut()
+        .unwrap()
+        .remove("head_sha");
+    assert_ne!(
+        schema_errors("webhooks.check-suite-completed", &payload),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn check_suite_and_status_payloads_describe_the_pull_request_of_pr_payload() {
+    let pr = read_json(&fixture_dir().join("pr.payload.json"));
+    let suite = read_json(&fixture_dir().join("check_suite.payload.json"));
+    let status = read_json(&fixture_dir().join("status.payload.json"));
+    let head_sha = &pr["pull_request"]["head"]["sha"];
+    let suite_pull = &suite["check_suite"]["pull_requests"][0];
+    assert_eq!(&suite["check_suite"]["head_sha"], head_sha);
+    assert_eq!(&status["sha"], head_sha);
+    assert_eq!(&suite_pull["number"], &pr["pull_request"]["number"]);
+    assert_eq!(
+        &suite_pull["base"]["ref"],
+        &pr["pull_request"]["base"]["ref"]
+    );
+    for payload in [&pr, &suite, &status] {
+        assert_eq!(payload["repository"], pr["repository"]);
+        assert_eq!(payload["installation"], pr["installation"]);
+    }
 }
 
 #[test]

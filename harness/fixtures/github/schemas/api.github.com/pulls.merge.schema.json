@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "description": "Pull Request Merge Result",
+  "properties": {
+    "merged": {
+      "type": "boolean"
+    },
+    "message": {
+      "type": "string"
+    },
+    "sha": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "merged",
+    "message",
+    "sha"
+  ],
+  "title": "Pull Request Merge Result",
+  "type": "object"
+}
