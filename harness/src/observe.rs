@@ -286,7 +286,10 @@ impl FakeServer {
 
     pub(crate) fn base(&self, view: HostView) -> String {
         match view {
-            HostView::Container => format!("http://relay:{}", self.kind.relay_port()),
+            HostView::Container => match self.kind.relay_port() {
+                80 => "http://relay".to_owned(),
+                port => format!("http://relay:{port}"),
+            },
             HostView::Local => format!("http://127.0.0.1:{}", self.server.address().port()),
         }
     }

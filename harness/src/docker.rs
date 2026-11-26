@@ -36,8 +36,10 @@ pub const COVERAGE_DIR: &str = "/coverage";
 pub const SUT_PORT: u16 = 3000;
 /// Relay port forwarding to the fake GitHub.
 pub const RELAY_GITHUB_PORT: u16 = 8080;
-/// Relay port forwarding to the fake Jira.
-pub const RELAY_JIRA_PORT: u16 = 8081;
+/// Relay port forwarding to the fake Jira. Port 80, because jira-client gets
+/// the host name without a port from mergeable (`JIRA_HOST`) and uses the
+/// protocol's default port.
+pub const RELAY_JIRA_PORT: u16 = 80;
 /// Relay port forwarding to the fake web host (`diff_url`).
 pub const RELAY_WEB_PORT: u16 = 8082;
 /// Relay port forwarding to Redis.

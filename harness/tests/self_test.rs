@@ -32,7 +32,7 @@ fn ctx() -> NormalizeCtx {
             ("http://127.0.0.1:4001".into(), FAKE_GITHUB),
             ("http://relay:8080".into(), FAKE_GITHUB),
             ("http://127.0.0.1:4002".into(), FAKE_JIRA),
-            ("http://relay:8081".into(), FAKE_JIRA),
+            ("http://relay".into(), FAKE_JIRA),
             ("http://127.0.0.1:4003".into(), FAKE_WEB),
             ("http://relay:8082".into(), FAKE_WEB),
         ],

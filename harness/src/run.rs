@@ -191,7 +191,7 @@ async fn fire(
             .await
             .map(|record| observed.http.push(record)),
         Trigger::Delivery(index, delivery) => {
-            let payload = build_payload(delivery, &fakes.github, sut.host_view())?;
+            let payload = build_payload(delivery, fakes, sut.host_view())?;
             let id = format!("delivery-{}", index + 1);
             deliver(running, &id, &delivery.event, &payload)
                 .await

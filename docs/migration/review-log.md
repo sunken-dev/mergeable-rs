@@ -132,3 +132,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 21b — plan item for the deferred stale tests
 - Task 14 gains the `stale.test.js` scenarios deferred from Task 10.4.
 - REVIEW-LOOP: NOT REQUIRED — plan text only (pair reviewer, checkpoint 21).
+
+## Checkpoint 22a — Jira through the relay on port 80 and fake-web payload URLs (harness part of Task 10.5)
+- jira-client takes no port (`lib/validators/options_processor/options/jira.js:54-59`) and formats `relay:8081` as `http://[relay:8081]/`, so the relay serves Jira on port 80 and the JS base environment sets `JIRA_HOST=relay`, `JIRA_PROTOCOL=http`; the plan records that the Rust SUT must reach the fake Jira the same way (decided in the phase-2 plan). Payloads can reference `{{fake_web}}` (`diff_url`). Base URLs are replaced only as a whole authority.
+- Task review: approved. Pair reviewer: 0 BLOCKING, 1 MAJOR (the port limitation is a JS bug and a phase-2 constraint) — documented here and in the plan; the bug entry lands with the scenarios.
+- Verified: passes `cargo xtask ci` on its own; `cargo xtask ci --with-js` exit 0 on the full set (386 scenarios unchanged).
+- REVIEW-LOOP: REQUIRED — network contract, payload building and a normalization rule; the task reviewer confirms this commit's exact set including this entry.

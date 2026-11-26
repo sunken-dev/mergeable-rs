@@ -1,17 +1,17 @@
 //! Shared webhook payload fixtures (`harness/fixtures/payloads/<name>.json`).
 //!
 //! A delivery's payload is its fixture with the delivery's JSON merge patch
-//! (RFC 7396) applied, then every `{{fake_github}}` in a string value replaced
-//! by the fake GitHub's base URL as the SUT sees it.
+//! (RFC 7396) applied, then every `{{fake_github}}` and `{{fake_web}}` in a string
+//! value replaced by the base URL of the fake GitHub or the fake web host as the
+//! SUT sees it (`{{fake_web}}` serves `diff_url` and similar).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 
-use crate::fake_github::FakeGithub;
-use crate::normalize::FAKE_GITHUB;
-use crate::observe::HostView;
+use crate::normalize::{FAKE_GITHUB, FAKE_WEB};
+use crate::observe::{Fakes, HostView};
 use crate::scenario::Delivery;
 
 /// Directory holding the GitHub response fixtures (`<name>.json`).
@@ -38,7 +38,7 @@ pub fn fixture_dir() -> PathBuf {
 /// Fails when the fixture cannot be read or is not JSON.
 pub fn build_payload(
     delivery: &Delivery,
-    fake: &FakeGithub,
+    fakes: &Fakes,
     view: HostView,
 ) -> anyhow::Result<serde_json::Value> {
     let path = fixture_dir().join(format!("{}.json", delivery.fixture));
@@ -47,7 +47,8 @@ pub fn build_payload(
     let mut payload: serde_json::Value = serde_json::from_str(&text)
         .with_context(|| format!("parsing fixture {}", path.display()))?;
     json_patch::merge(&mut payload, &delivery.patch);
-    replace_in_strings(&mut payload, FAKE_GITHUB, &fake.base(view));
+    replace_in_strings(&mut payload, FAKE_GITHUB, &fakes.github.base(view));
+    replace_in_strings(&mut payload, FAKE_WEB, &fakes.web.base(view));
     Ok(payload)
 }
 
@@ -107,8 +108,8 @@ mod tests {
         }
     }
 
-    async fn fake() -> FakeGithub {
-        FakeGithub::start(&scenario_from_yaml("{}")).await
+    async fn fake() -> Fakes {
+        Fakes::start(&scenario_from_yaml("{}")).await
     }
 
     #[tokio::test]
@@ -154,7 +155,7 @@ mod tests {
             "other": "{{fake_jira}}",
         });
         for view in [HostView::Container, HostView::Local] {
-            let base = fake.base(view);
+            let base = fake.github.base(view);
             let payload =
                 build_payload(&delivery("pr.payload", patch.clone()), &fake, view).unwrap();
             assert_eq!(
@@ -164,6 +165,20 @@ mod tests {
             assert_eq!(payload["list"], json!([base, format!("x {base} {base}")]));
             assert_eq!(payload["{{fake_github}}"], "keys are left alone");
             assert_eq!(payload["other"], "{{fake_jira}}");
+        }
+    }
+
+    #[tokio::test]
+    async fn fake_web_placeholder_is_replaced_for_the_view() {
+        let fake = fake().await;
+        let patch = json!({"pull_request": {"diff_url": "{{fake_web}}/o/r/pull/49.diff"}});
+        for view in [HostView::Container, HostView::Local] {
+            let payload =
+                build_payload(&delivery("pr.payload", patch.clone()), &fake, view).unwrap();
+            assert_eq!(
+                payload["pull_request"]["diff_url"],
+                format!("{}/o/r/pull/49.diff", fake.web.base(view))
+            );
         }
     }
 

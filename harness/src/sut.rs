@@ -55,6 +55,12 @@ impl SutEnv {
             ("WEBHOOK_SECRET", WEBHOOK_SECRET),
             ("GHE_HOST", &format!("relay:{RELAY_GITHUB_PORT}")),
             ("GHE_PROTOCOL", "http"),
+            // Jira as the JS side reaches it: jira-client takes no port from
+            // mergeable (jira.js:54-59), so the relay listens on port 80. A
+            // scenario can only blank JIRA_HOST with "", which behaves like
+            // unset for the process.env checks.
+            ("JIRA_PROTOCOL", "http"),
+            ("JIRA_HOST", "relay"),
             ("MERGEABLE_TEST_NOW", now),
             ("NODE_ENV", "production"),
             ("LOG_LEVEL", "warn"),

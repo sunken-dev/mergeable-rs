@@ -436,15 +436,25 @@ fn fake_host(observed: &mut Observed, ctx: &NormalizeCtx) {
     });
 }
 
-/// Replaces `base` where it is not followed by a further port digit.
+/// Replaces `base` where it ends a URL authority: followed by the end of the
+/// text, whitespace, a quote, closing punctuation or `/`, `?`, `#`. A base
+/// without port (`http://relay`) thus never matches the start of another
+/// authority (`http://relay:8080`, `http://relay-proxy.example`).
 fn replace_base(text: &str, base: &str, placeholder: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(base) {
         let end = at + base.len();
-        let next_is_digit = rest[end..].starts_with(|c: char| c.is_ascii_digit());
+        let ends_authority = rest[end..].chars().next().is_none_or(|c| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '/' | '?' | '#' | '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ',' | ';'
+                )
+        });
+        let continues = !ends_authority;
         out.push_str(&rest[..at]);
-        out.push_str(if next_is_digit { base } else { placeholder });
+        out.push_str(if continues { base } else { placeholder });
         rest = &rest[end..];
     }
     out.push_str(rest);
@@ -762,7 +772,7 @@ mod tests {
                 ("http://127.0.0.1:4001".into(), FAKE_GITHUB),
                 ("http://relay:8080".into(), FAKE_GITHUB),
                 ("http://127.0.0.1:4002".into(), FAKE_JIRA),
-                ("http://relay:8081".into(), FAKE_JIRA),
+                ("http://relay".into(), FAKE_JIRA),
                 ("http://127.0.0.1:4003".into(), FAKE_WEB),
                 ("http://relay:8082".into(), FAKE_WEB),
             ],
@@ -955,6 +965,20 @@ mod tests {
     }
 
     #[test]
+    fn base_without_port_matches_only_a_whole_authority() {
+        let kept = "http://relay:8080/x http://relay-proxy.example/y http://relay.example.com/z";
+        assert_eq!(replace_base(kept, "http://relay", FAKE_JIRA), kept);
+        assert_eq!(
+            replace_base(
+                "a http://relay/b http://relay\"c\" http://relay",
+                "http://relay",
+                FAKE_JIRA
+            ),
+            "a {{fake_jira}}/b {{fake_jira}}\"c\" {{fake_jira}}"
+        );
+    }
+
+    #[test]
     fn jira_basic_auth_kept_verbatim() {
         let observed = Observed {
             jira_requests: vec![
@@ -1010,7 +1034,7 @@ mod tests {
     #[test]
     fn fake_host_is_placeholdered() {
         let text = "gh http://127.0.0.1:4001/a http://relay:8080/b \
-                    jira http://127.0.0.1:4002/c http://relay:8081/d \
+                    jira http://127.0.0.1:4002/c http://relay/d \
                     web http://127.0.0.1:4003/e http://relay:8082/f \
                     other http://127.0.0.1:40011/g http://example.com:4001/h";
         assert_eq!(
@@ -1038,7 +1062,7 @@ mod tests {
                 method: "GET".into(),
                 path: "/metrics".into(),
                 status: 200,
-                body: "http://relay:8081".into(),
+                body: "http://relay".into(),
             }],
             ..Observed::default()
         };

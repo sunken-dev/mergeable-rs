@@ -119,7 +119,7 @@ web:
     async fn container_views_use_relay_ports() {
         let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
         assert_eq!(fakes.github.base(HostView::Container), "http://relay:8080");
-        assert_eq!(fakes.jira.base(HostView::Container), "http://relay:8081");
+        assert_eq!(fakes.jira.base(HostView::Container), "http://relay");
         assert_eq!(fakes.web.base(HostView::Container), "http://relay:8082");
     }
 }
