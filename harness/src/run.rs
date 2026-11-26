@@ -586,6 +586,23 @@ mod tests {
         assert!(error.contains("500"), "{error}");
     }
 
+    #[tokio::test]
+    #[ignore = "needs docker"]
+    async fn crashing_scenario_still_leaves_coverage_files() {
+        let dir = std::env::temp_dir().join(format!("mh-crash-cov-{}", crate::docker::run_id()));
+        let result = run_scenario_with_coverage(&merge_crash(&["BUG-003"]), &JsSut, &dir).await;
+        let files = std::fs::read_dir(&dir).map_or(0, |entries| {
+            entries
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+                .count()
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        let observed = result.unwrap();
+        assert_eq!(observed.deliveries, [DeliveryResult::sut_exited()]);
+        assert!(files > 0, "no V8 coverage files from the crashed SUT");
+    }
+
     #[test]
     fn undeclared_variation_across_runs_is_refused() {
         let comments = format!("{REPO}/issues/49/comments");

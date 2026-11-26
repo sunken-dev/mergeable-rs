@@ -1,5 +1,6 @@
 //! Project automation, invoked as `cargo xtask <command>`.
 
+mod coverage;
 mod js_image;
 mod record;
 
@@ -27,6 +28,8 @@ enum Task {
     JsImage,
     /// Run scenarios against the JS SUT and write their goldens (needs the JS image).
     Record(record::Args),
+    /// Run all scenarios under V8 coverage and fail on unjustified uncovered JS lines/branches.
+    Coverage,
 }
 
 struct Step {
@@ -130,6 +133,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Task::Ci { with_js } => run_steps(&ci_steps(with_js)),
         Task::Record(args) => record::run(&workspace_root().join("harness/scenarios"), &args),
+        Task::Coverage => coverage::run(workspace_root()),
         Task::JsImage => {
             let root = workspace_root();
             match js_image::run(root) {

@@ -59,3 +59,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 10 — gatekeeper decisions 1–3 recorded in the design and decisions log
 - Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR; fixed: one definition of `undefined: true` in §5.4, "identical apart from declared `racy_reads`", the optional racy-read query stated (the gatekeeper confirms it at the first crash golden). The gatekeeper brief file follows in Task 9.
 - REVIEW-LOOP: NOT REQUIRED — documentation only, recording decisions already made about reviewed code.
+
+## Checkpoint 11 — Task 8: JS coverage gate
+- Task review: approved, no Critical/Important findings. Minors tracked: entries are only lines starting with `- `, duplicate docker helper, the gate itself needs Docker to test.
+- Pair reviewer: 0 BLOCKING, 1 MAJOR (the gate passed if c8's report listed no files), 1 MINOR (the justifications file claimed crash scenarios produce no coverage; disproved in the image). Fixed: the gate compares the report's file set with the reference's `index.js`, `scheduler/index.js` and `lib/**/*.js` in both directions; the doc states that only failing runs contribute nothing; a docker test shows a crashing scenario leaves coverage. The gate runs in the `harness-js` CI job from Task 18.
+- REVIEW-LOOP: REQUIRED — phase-1 exit gate; the task reviewer re-reviews the complete staged set including this entry; result in commit body.
