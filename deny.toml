@@ -22,6 +22,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Path dependencies between the unpublished workspace crates are not wildcards.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

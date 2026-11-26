@@ -7,5 +7,15 @@ license.workspace = true
 publish.workspace = true
 description = "Black-box behaviour harness for the mergeable GitHub App"
 
+[dependencies]
+anyhow.workspace = true
+rand.workspace = true
+rsa.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+wiremock.workspace = true
+
 [lints]
 workspace = true

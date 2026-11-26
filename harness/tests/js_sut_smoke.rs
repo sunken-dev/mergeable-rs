@@ -1,0 +1,411 @@
+//! Smoke tests of the JS SUT image and its isolation (plan Task 2).
+//! They need Docker and the image from `cargo xtask js-image`.
+
+use std::collections::BTreeMap;
+use std::net::TcpListener;
+use std::process::Output;
+use std::time::{Duration, Instant};
+
+use harness::docker::{
+    self, Container, CoverageVolume, Forward, JS_SUT_IMAGE, Network, RELAY_GITHUB_PORT, Relay,
+    SUT_PORT,
+};
+use harness::keys::test_private_key_pem;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const TEST_NOW: &str = "2024-01-02T03:04:05Z";
+const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// SUT plus relay (and optionally a coverage volume) on a fresh internal
+/// network; fields drop in declaration order, so both containers are gone
+/// before the volume and the network are removed.
+struct Topology {
+    sut: Container,
+    relay: Relay,
+    coverage: Option<CoverageVolume>,
+    network: Network,
+}
+
+impl Topology {
+    async fn start(outbound: &[Forward]) -> Self {
+        Self::start_with(outbound, false).await
+    }
+
+    async fn start_with(outbound: &[Forward], with_coverage: bool) -> Self {
+        let run_id = docker::run_id();
+        let network = Network::create(&run_id).await.unwrap();
+        let coverage = if with_coverage {
+            Some(CoverageVolume::create(&run_id).await.unwrap())
+        } else {
+            None
+        };
+        let relay = Relay::start(&network, &run_id, outbound, &[SUT_PORT])
+            .await
+            .unwrap();
+        let env = BTreeMap::from([
+            ("APP_ID".to_owned(), "1".to_owned()),
+            (
+                "PRIVATE_KEY".to_owned(),
+                test_private_key_pem().unwrap().to_owned(),
+            ),
+            ("WEBHOOK_SECRET".to_owned(), "harness-secret".to_owned()),
+            ("MERGEABLE_TEST_NOW".to_owned(), TEST_NOW.to_owned()),
+        ]);
+        let sut = docker::start_sut(&network, &run_id, JS_SUT_IMAGE, &env, coverage.as_ref())
+            .await
+            .unwrap();
+        Self {
+            sut,
+            relay,
+            coverage,
+            network,
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!(
+            "http://127.0.0.1:{}",
+            self.relay.host_port(SUT_PORT).unwrap()
+        )
+    }
+
+    /// Polls `GET /ping` through the relay until the SUT answers.
+    async fn wait_for_ping(&self) -> reqwest::Response {
+        let client = reqwest::Client::new();
+        let url = format!("{}/ping", self.base_url());
+        let deadline = Instant::now() + BOOT_TIMEOUT;
+        loop {
+            match client
+                .get(&url)
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await
+            {
+                Ok(response) => return response,
+                Err(_) if Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                Err(error) => panic!(
+                    "SUT did not answer {url} within {BOOT_TIMEOUT:?}: {error}\n{}",
+                    self.sut.logs().await.unwrap_or_default()
+                ),
+            }
+        }
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_owned()
+}
+
+async fn run_in_image(env: &[(&str, &str)], cmd: &[&str]) -> Output {
+    let env_args: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let mut args = vec![
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "--label",
+        docker::LABEL,
+    ];
+    for e in &env_args {
+        args.extend(["--env", e.as_str()]);
+    }
+    args.push(JS_SUT_IMAGE);
+    args.extend_from_slice(cmd);
+    docker::docker_output(&args).await.unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_boots_and_answers_ping() {
+    let topology = Topology::start(&[]).await;
+    let response = topology.wait_for_ping().await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.unwrap(), "PONG");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_loads_probot_default_app_from_app_dir() {
+    let topology = Topology::start(&[]).await;
+    topology.wait_for_ping().await;
+    let page = reqwest::get(format!("{}/probot", topology.base_url()))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(page.contains("@mergeability/mergeable"), "{page}");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_ping_through_relay() {
+    let topology = Topology::start(&[]).await;
+    let response = topology.wait_for_ping().await;
+    assert_eq!(response.text().await.unwrap(), "PONG");
+
+    // The relay's published port is the only way in: the SUT publishes nothing
+    // and is attached to the internal network alone.
+    let ports = docker::docker(&["port", topology.sut.name()])
+        .await
+        .unwrap();
+    assert_eq!(ports.trim(), "");
+    let networks = docker::docker(&[
+        "inspect",
+        "--format",
+        "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}",
+        topology.sut.name(),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(networks.trim(), topology.network.name());
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_cannot_reach_internet() {
+    let topology = Topology::start(&[]).await;
+    let output = topology
+        .sut
+        .exec(&[
+            "node",
+            "-e",
+            "fetch('https://api.github.com', { signal: AbortSignal.timeout(3000) })\
+             .then((r) => { console.log('reached', r.status) }, (e) => { console.log('failed', String(e.cause ?? e)); process.exit(1) })",
+        ])
+        .await
+        .unwrap();
+    let stdout = text(&output.stdout);
+    assert!(
+        !output.status.success(),
+        "SUT reached the internet: {stdout}"
+    );
+    assert!(
+        stdout.starts_with("failed"),
+        "{stdout} {}",
+        text(&output.stderr)
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_reaches_fake_through_relay() {
+    let listener = TcpListener::bind("0.0.0.0:0").unwrap();
+    let host_port = listener.local_addr().unwrap().port();
+    let fake = MockServer::builder().listener(listener).start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/zen"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Design for failure."))
+        .expect(1)
+        .mount(&fake)
+        .await;
+
+    let topology = Topology::start(&[Forward {
+        relay_port: RELAY_GITHUB_PORT,
+        host_port,
+    }])
+    .await;
+    let output = topology
+        .sut
+        .exec(&[
+            "node",
+            "-e",
+            "fetch('http://relay:8080/api/v3/zen').then((r) => r.text()).then(console.log)",
+        ])
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "Design for failure.");
+    fake.verify().await;
+}
+
+/// Three label writes through an installation Octokit built the way Probot
+/// builds it in `run.cjs` (`Probot.defaults({ Octokit })`, `auth(1)`), against a local
+/// server; prints the elapsed milliseconds. `OCTOKIT=reference` uses the
+/// object-form defaults of the reference's own tests instead of `HarnessOctokit`.
+const OCTOKIT_TIMING_SCRIPT: &str = r#"
+const { createRequire } = require('node:module')
+const http = require('node:http')
+const appRequire = createRequire('/app/package.json')
+const { Probot, ProbotOctokit } = appRequire('probot')
+const { HarnessOctokit } = require('/harness/run.cjs')
+const server = http.createServer((req, res) => {
+  req.resume()
+  const body = req.url.endsWith('/access_tokens')
+    ? '{"token":"t","expires_at":"2099-01-01T00:00:00Z"}'
+    : '{}'
+  req.on('end', () => { res.writeHead(201, { 'content-type': 'application/json' }); res.end(body) })
+})
+server.listen(0, '127.0.0.1', async () => {
+  const P = Probot.defaults({
+    appId: 1,
+    privateKey: process.env.PRIVATE_KEY,
+    baseUrl: 'http://127.0.0.1:' + server.address().port,
+    logLevel: 'fatal',
+    Octokit: process.env.OCTOKIT === 'reference'
+      ? ProbotOctokit.defaults({ retry: { enabled: false }, throttle: { enabled: false } })
+      : HarnessOctokit
+  })
+  const octokit = await new P().auth(1)
+  await octokit.request('GET /repos/o/r')
+  const start = performance.now()
+  for (let i = 0; i < 3; i++) {
+    await octokit.request('POST /repos/o/r/issues/1/labels', { labels: ['x'] })
+  }
+  console.log(Math.round(performance.now() - start))
+  server.close()
+})
+"#;
+
+async fn three_writes_ms(octokit: &str) -> u64 {
+    let output = run_in_image(
+        &[
+            ("MERGEABLE_TEST_NOW", TEST_NOW),
+            ("PRIVATE_KEY", test_private_key_pem().unwrap()),
+            ("OCTOKIT", octokit),
+        ],
+        &[
+            "node",
+            "--require",
+            "/harness/preload.cjs",
+            "-e",
+            OCTOKIT_TIMING_SCRIPT,
+        ],
+    )
+    .await;
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    text(&output.stdout).parse().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_octokit_throttling_and_retry_are_disabled() {
+    // Control: the object-form defaults the reference's tests use are overridden
+    // by Probot's throttle options, so writes get spaced by Bottleneck (>= 1 s).
+    let reference_ms = three_writes_ms("reference").await;
+    eprintln!("three writes, reference object-form defaults: {reference_ms} ms");
+    assert!(
+        reference_ms >= 1500,
+        "control did not throttle: {reference_ms} ms"
+    );
+    let harness_ms = three_writes_ms("harness").await;
+    eprintln!("three writes, HarnessOctokit: {harness_ms} ms");
+    assert!(
+        harness_ms < 500,
+        "HarnessOctokit still throttles: {harness_ms} ms"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn preload_freezes_clock() {
+    let output = run_in_image(
+        &[("MERGEABLE_TEST_NOW", TEST_NOW)],
+        &[
+            "node",
+            "--require",
+            "/harness/preload.cjs",
+            "-e",
+            "console.log(new Date().toISOString())",
+        ],
+    )
+    .await;
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "2024-01-02T03:04:05.000Z");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn preload_clock_does_not_advance_on_its_own() {
+    let output = run_in_image(
+        &[("MERGEABLE_TEST_NOW", TEST_NOW)],
+        &[
+            "node",
+            "--require",
+            "/harness/preload.cjs",
+            "-e",
+            "const start = Date.now(); setTimeout(() => console.log(Date.now() - start), 200)",
+        ],
+    )
+    .await;
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), "0");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn preload_requires_test_now() {
+    let output = run_in_image(
+        &[],
+        &["node", "--require", "/harness/preload.cjs", "-e", ""],
+    )
+    .await;
+    assert!(!output.status.success());
+    assert!(
+        text(&output.stderr).contains("MERGEABLE_TEST_NOW must be set"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn preload_scheduler_tick_advances_clock_and_intervals() {
+    let script = "let fired = 0; setInterval(() => { fired += 1 }, 60000);\
+        fetch('http://127.0.0.1:9100/__harness/tick?ms=60000', { method: 'POST' })\
+        .then((r) => r.text())\
+        .then((body) => { console.log(body, new Date().toISOString(), fired); process.exit(0) })";
+    let output = run_in_image(
+        &[
+            ("MERGEABLE_TEST_NOW", TEST_NOW),
+            ("MERGEABLE_TEST_FAKE_TIMERS", "scheduler"),
+            ("HARNESS_CONTROL_PORT", "9100"),
+        ],
+        &["node", "--require", "/harness/preload.cjs", "-e", script],
+    )
+    .await;
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stdout),
+        "2024-01-02T03:05:05.000Z 2024-01-02T03:05:05.000Z 1"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn preload_writes_coverage_on_sigterm() {
+    let topology = Topology::start_with(&[], true).await;
+    topology.wait_for_ping().await;
+    topology.sut.stop().await.unwrap();
+
+    let dest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/harness/coverage-test")
+        .join(docker::run_id());
+    topology
+        .coverage
+        .as_ref()
+        .unwrap()
+        .copy_to(&dest)
+        .await
+        .unwrap();
+    let files: Vec<_> = std::fs::read_dir(&dest)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            name.starts_with("coverage-") && name.ends_with(".json")
+        })
+        .collect();
+    let covers_app = files.iter().any(|f| {
+        std::fs::read_to_string(f)
+            .unwrap()
+            .contains("\"file:///app/index.js\"")
+    });
+    std::fs::remove_dir_all(&dest).unwrap();
+    assert!(covers_app, "no coverage of /app/index.js in {files:?}");
+}

@@ -9,6 +9,7 @@ description = "Project automation: `cargo xtask <command>`"
 
 [dependencies]
 clap.workspace = true
+harness.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,494 @@
+//! Docker plumbing for running the JS SUT in isolation.
+//!
+//! Topology per scenario run (plan Task 2, network contract): an `--internal`
+//! network without egress; the SUT container joins only that network; a relay
+//! container joins the default bridge and the internal network (alias
+//! `relay`). The relay forwards fixed ports to services listening on the host
+//! (fakes, Redis) via `host-gateway`, and publishes ephemeral loopback ports
+//! that forward to the SUT. The SUT publishes nothing.
+//!
+//! Every resource carries the label [`LABEL`] and is removed when its guard is
+//! dropped. Containers must be dropped before the network and volume they use.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Output;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, bail};
+use tokio::process::Command;
+
+/// Upstream mergeable commit the reference submodule and the JS image are pinned to.
+pub const REFERENCE_COMMIT: &str = "6f552642173530981daf7bd8a0ba8483c6f0f882";
+/// Tag of the JS SUT image built by `cargo xtask js-image`.
+pub const JS_SUT_IMAGE: &str = "mergeable-js-sut:6f55264";
+/// Relay image: socat on Alpine, pinned by digest.
+pub const RELAY_IMAGE: &str =
+    "alpine/socat:1.8.1.3@sha256:5aa280c6fc5bee94dbd2bbdf2a58d30f50396eaa110be84b03636945b157ae68";
+/// Label set on every network and container the harness creates.
+pub const LABEL: &str = "mergeable-harness";
+
+/// Where a [`CoverageVolume`] is mounted in the SUT (`NODE_V8_COVERAGE`).
+pub const COVERAGE_DIR: &str = "/coverage";
+/// Port the SUT listens on inside the internal network.
+pub const SUT_PORT: u16 = 3000;
+/// Relay port forwarding to the fake GitHub.
+pub const RELAY_GITHUB_PORT: u16 = 8080;
+/// Relay port forwarding to the fake Jira.
+pub const RELAY_JIRA_PORT: u16 = 8081;
+/// Relay port forwarding to the fake web host (`diff_url`).
+pub const RELAY_WEB_PORT: u16 = 8082;
+/// Relay port forwarding to Redis.
+pub const RELAY_REDIS_PORT: u16 = 6379;
+
+const HOST_ALIAS: &str = "host.docker.internal";
+
+/// A name fragment unique to this call within the machine.
+#[must_use]
+pub fn run_id() -> String {
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:x}-{}-{n}", std::process::id())
+}
+
+/// Runs `docker <args>` and returns its stdout.
+///
+/// # Errors
+/// Fails when docker cannot be started or exits non-zero (the error carries stderr).
+pub async fn docker(args: &[&str]) -> anyhow::Result<String> {
+    let output = docker_output(args).await?;
+    if !output.status.success() {
+        bail!(
+            "docker {} failed ({}): {}",
+            describe(args),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The command line for error messages, with `--env` values elided (they
+/// include the private key).
+fn describe(args: &[&str]) -> String {
+    let mut shown = Vec::with_capacity(args.len());
+    let mut after_env = false;
+    for arg in args {
+        if after_env {
+            shown.push(
+                arg.split_once('=')
+                    .map_or(*arg, |(name, _)| name)
+                    .to_owned()
+                    + "=…",
+            );
+        } else {
+            shown.push((*arg).to_owned());
+        }
+        after_env = *arg == "--env";
+    }
+    shown.join(" ")
+}
+
+/// Runs `docker <args>` and returns its output whatever the exit status.
+///
+/// # Errors
+/// Fails only when docker cannot be started.
+pub async fn docker_output(args: &[&str]) -> anyhow::Result<Output> {
+    Command::new("docker")
+        .args(args)
+        .kill_on_drop(true)
+        .output()
+        .await
+        .context("running docker")
+}
+
+fn remove_now(args: &[&str]) {
+    // Drop cannot await; a failed cleanup must not mask the test outcome.
+    let _ = std::process::Command::new("docker")
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+/// An `--internal` Docker network, removed on drop.
+#[derive(Debug)]
+pub struct Network {
+    name: String,
+}
+
+impl Network {
+    /// Creates `mh-net-<run_id>`.
+    ///
+    /// # Errors
+    /// Fails when docker refuses to create the network.
+    pub async fn create(run_id: &str) -> anyhow::Result<Self> {
+        let name = format!("mh-net-{run_id}");
+        docker(&["network", "create", "--internal", "--label", LABEL, &name]).await?;
+        Ok(Self { name })
+    }
+
+    /// The Docker network name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        remove_now(&["network", "rm", &self.name]);
+    }
+}
+
+/// A running container, force-removed on drop.
+#[derive(Debug)]
+pub struct Container {
+    name: String,
+}
+
+impl Container {
+    /// The Docker container name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Runs `docker exec <container> <cmd>` and returns its output whatever the exit status.
+    ///
+    /// # Errors
+    /// Fails only when docker cannot be started.
+    pub async fn exec(&self, cmd: &[&str]) -> anyhow::Result<Output> {
+        let mut args = vec!["exec", self.name.as_str()];
+        args.extend_from_slice(cmd);
+        docker_output(&args).await
+    }
+
+    /// Stops the container gracefully (SIGTERM, then SIGKILL after 10 s), so the
+    /// SUT can flush coverage. The container still exists afterwards.
+    ///
+    /// Only a SUT started with a coverage volume handles SIGTERM (the preload
+    /// installs the handler when `NODE_V8_COVERAGE` is set). Otherwise node runs
+    /// as PID 1 with the default disposition, ignores SIGTERM, and this waits the
+    /// full 10 s for SIGKILL. Callers that need no flush just drop the
+    /// [`Container`], which removes it with `rm --force`.
+    ///
+    /// # Errors
+    /// Fails when docker fails to stop it.
+    pub async fn stop(&self) -> anyhow::Result<()> {
+        docker(&["stop", "--time", "10", &self.name])
+            .await
+            .map(drop)
+    }
+
+    /// The container's stdout and stderr so far, for diagnostics.
+    ///
+    /// # Errors
+    /// Fails when docker cannot read the logs.
+    pub async fn logs(&self) -> anyhow::Result<String> {
+        let output = docker_output(&["logs", &self.name]).await?;
+        Ok(format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        remove_now(&["rm", "--force", "--volumes", &self.name]);
+    }
+}
+
+/// A named Docker volume that receives the SUT's V8 coverage files, removed on
+/// drop. A named volume rather than a bind mount: no host path permissions or
+/// file-sharing setup involved, and [`CoverageVolume::copy_to`] hands the files
+/// over owned by the calling user.
+#[derive(Debug)]
+pub struct CoverageVolume {
+    name: String,
+}
+
+impl CoverageVolume {
+    /// Creates `mh-cov-<run_id>`.
+    ///
+    /// # Errors
+    /// Fails when docker refuses to create the volume.
+    pub async fn create(run_id: &str) -> anyhow::Result<Self> {
+        let name = format!("mh-cov-{run_id}");
+        docker(&["volume", "create", "--label", LABEL, &name]).await?;
+        Ok(Self { name })
+    }
+
+    /// The Docker volume name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Copies the volume's contents into `dest` (created if missing) through a
+    /// never-started helper container. Stop the SUT first so V8 has written
+    /// its files.
+    ///
+    /// # Errors
+    /// Fails when `dest` cannot be created or docker fails.
+    pub async fn copy_to(&self, dest: &Path) -> anyhow::Result<()> {
+        std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
+        let helper = Container {
+            name: format!("{}-copy", self.name),
+        };
+        let mount = format!("type=volume,source={},target={COVERAGE_DIR}", self.name);
+        docker(&[
+            "create",
+            "--name",
+            helper.name(),
+            "--label",
+            LABEL,
+            "--mount",
+            &mount,
+            RELAY_IMAGE,
+        ])
+        .await?;
+        let source = format!("{}:{COVERAGE_DIR}/.", helper.name());
+        let dest = dest.to_str().context("coverage destination is not UTF-8")?;
+        docker(&["cp", &source, dest]).await.map(drop)
+    }
+}
+
+impl Drop for CoverageVolume {
+    fn drop(&mut self) {
+        remove_now(&["volume", "rm", "--force", &self.name]);
+    }
+}
+
+/// An outbound relay forward: `relay:<relay_port>` → `<host>:<host_port>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Forward {
+    /// Port the relay listens on inside the internal network.
+    pub relay_port: u16,
+    /// Port of the service on the host (bound to `0.0.0.0`).
+    pub host_port: u16,
+}
+
+/// The relay container plus the host ports it publishes for the SUT.
+#[derive(Debug)]
+pub struct Relay {
+    container: Container,
+    published: BTreeMap<u16, u16>,
+}
+
+impl Relay {
+    /// Starts `mh-relay-<run_id>` with the given outbound forwards and with one
+    /// published loopback port per entry of `sut_ports`, forwarding to `sut:<port>`.
+    ///
+    /// # Errors
+    /// Fails on a port listed twice or when docker fails.
+    pub async fn start(
+        network: &Network,
+        run_id: &str,
+        outbound: &[Forward],
+        sut_ports: &[u16],
+    ) -> anyhow::Result<Self> {
+        let script = relay_script(outbound, sut_ports)?;
+        let name = format!("mh-relay-{run_id}");
+        let add_host = format!("{HOST_ALIAS}:host-gateway");
+        let publish: Vec<String> = sut_ports
+            .iter()
+            .map(|p| format!("127.0.0.1::{p}"))
+            .collect();
+        let mut args = vec![
+            "create",
+            "--name",
+            &name,
+            "--label",
+            LABEL,
+            "--add-host",
+            &add_host,
+        ];
+        for p in &publish {
+            args.extend(["--publish", p.as_str()]);
+        }
+        args.extend(["--entrypoint", "sh", RELAY_IMAGE, "-c", &script]);
+        docker(&args).await?;
+        let container = Container { name };
+        docker(&[
+            "network",
+            "connect",
+            "--alias",
+            "relay",
+            network.name(),
+            container.name(),
+        ])
+        .await?;
+        docker(&["start", container.name()]).await?;
+
+        let mut published = BTreeMap::new();
+        for &port in sut_ports {
+            let mapping = docker(&["port", container.name(), &format!("{port}/tcp")]).await?;
+            published.insert(port, parse_published_port(&mapping)?);
+        }
+        Ok(Self {
+            container,
+            published,
+        })
+    }
+
+    /// Host port (on `127.0.0.1`) that forwards to `sut:<sut_port>`.
+    #[must_use]
+    pub fn host_port(&self, sut_port: u16) -> Option<u16> {
+        self.published.get(&sut_port).copied()
+    }
+
+    /// The relay container.
+    #[must_use]
+    pub fn container(&self) -> &Container {
+        &self.container
+    }
+}
+
+fn relay_script(outbound: &[Forward], sut_ports: &[u16]) -> anyhow::Result<String> {
+    let mut listen: Vec<u16> = outbound.iter().map(|f| f.relay_port).collect();
+    listen.extend_from_slice(sut_ports);
+    let mut sorted = listen.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    if sorted.len() != listen.len() {
+        bail!("relay ports must be distinct: {listen:?}");
+    }
+    let mut script = String::new();
+    for f in outbound {
+        let _ = write!(
+            script,
+            "socat TCP-LISTEN:{},fork,reuseaddr TCP:{HOST_ALIAS}:{} & ",
+            f.relay_port, f.host_port
+        );
+    }
+    for p in sut_ports {
+        let _ = write!(script, "socat TCP-LISTEN:{p},fork,reuseaddr TCP:sut:{p} & ");
+    }
+    script.push_str("wait");
+    Ok(script)
+}
+
+fn parse_published_port(mapping: &str) -> anyhow::Result<u16> {
+    mapping
+        .lines()
+        .find_map(|line| line.trim().rsplit_once(':'))
+        .and_then(|(_, port)| port.parse().ok())
+        .with_context(|| format!("unexpected docker port output: {mapping:?}"))
+}
+
+/// Starts `mh-sut-<run_id>` from `image` on `network` only (alias `sut`), detached,
+/// with exactly the given environment. With `coverage`, the volume is mounted
+/// at [`COVERAGE_DIR`] and `NODE_V8_COVERAGE` points there; stop the container
+/// with [`Container::stop`] to have the files written.
+///
+/// # Errors
+/// Fails when docker fails to start the container.
+pub async fn start_sut(
+    network: &Network,
+    run_id: &str,
+    image: &str,
+    env: &BTreeMap<String, String>,
+    coverage: Option<&CoverageVolume>,
+) -> anyhow::Result<Container> {
+    let name = format!("mh-sut-{run_id}");
+    let mut env_args: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let mount = coverage.map(|volume| {
+        env_args.push(format!("NODE_V8_COVERAGE={COVERAGE_DIR}"));
+        format!("type=volume,source={},target={COVERAGE_DIR}", volume.name())
+    });
+    let mut args = vec![
+        "run",
+        "--detach",
+        "--pull",
+        "never",
+        "--name",
+        &name,
+        "--label",
+        LABEL,
+        "--network",
+        network.name(),
+        "--network-alias",
+        "sut",
+    ];
+    for e in &env_args {
+        args.extend(["--env", e.as_str()]);
+    }
+    if let Some(mount) = &mount {
+        args.extend(["--mount", mount.as_str()]);
+    }
+    args.push(image);
+    let result = docker(&args).await;
+    // A container can exist even when `docker run` reports an error.
+    let container = Container { name };
+    result.map(|_| container)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_tag_is_the_short_reference_commit() {
+        assert_eq!(
+            JS_SUT_IMAGE,
+            format!("mergeable-js-sut:{}", &REFERENCE_COMMIT[..7])
+        );
+    }
+
+    #[test]
+    fn run_ids_are_unique() {
+        assert_ne!(run_id(), run_id());
+    }
+
+    #[test]
+    fn relay_script_forwards_outbound_to_host_and_inbound_to_sut() {
+        let script = relay_script(
+            &[Forward {
+                relay_port: 8080,
+                host_port: 41000,
+            }],
+            &[3000],
+        )
+        .unwrap();
+        assert_eq!(
+            script,
+            "socat TCP-LISTEN:8080,fork,reuseaddr TCP:host.docker.internal:41000 & \
+             socat TCP-LISTEN:3000,fork,reuseaddr TCP:sut:3000 & wait"
+        );
+    }
+
+    #[test]
+    fn relay_script_rejects_duplicate_ports() {
+        let err = relay_script(
+            &[Forward {
+                relay_port: 3000,
+                host_port: 1,
+            }],
+            &[3000],
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("distinct"), "{err}");
+    }
+
+    #[test]
+    fn error_messages_elide_env_values() {
+        assert_eq!(
+            describe(&["run", "--env", "PRIVATE_KEY=secret", "image"]),
+            "run --env PRIVATE_KEY=… image"
+        );
+    }
+
+    #[test]
+    fn published_port_is_parsed_from_docker_port_output() {
+        assert_eq!(parse_published_port("127.0.0.1:49153\n").unwrap(), 49153);
+        assert!(parse_published_port("").is_err());
+    }
+}

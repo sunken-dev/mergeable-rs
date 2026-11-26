@@ -18,3 +18,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: approved after 1 fix round (with-js steps deferred until they exist, spawn errors printed, deny warnings silenced). LICENSE verified identical to the reference.
 - Pair reviewer: 4 MINOR (with-js silently green, missing_docs lint, --locked, process reminders); fixed.
 - REVIEW-LOOP: REQUIRED (CI gate) — the read-only task reviewer re-reviews the complete staged set including this entry; result in commit body.
+
+## Checkpoint 4 — Task 2: pinned reference and Node 20 SUT image
+- Task review: 1 CRITICAL (Octokit throttling stayed on: Probot's throttle options replaced `{enabled: false}`), 2 IMPORTANT (test-key init race, coverage volume missing); fixed with function-form Octokit defaults plus a timing test, serialized key publishing, and a named coverage volume. Re-review: all addressed.
+- Local evidence: image built with BuildKit secrets (npmrc env references expanded in memory); docker tests pass on macOS/colima.
+- Pair reviewer: 0 BLOCKING, 2 MAJOR (CI never ran on non-main branches; consequence of disabled retry/throttling for goldens undocumented), 4 MINOR. Fixed: CI runs on every push and on manual dispatch; js-sut README states the scenario rule (no retryable or rate-limited response followed by a different response for the same matcher), enforced by the scenario loader and fakes in Tasks 3/4; `Container::stop()` documents the SIGTERM wait. Remaining minors are tracked for Task 5 and the final review.
+- Open: the Linux `harness-js` CI job has not run yet (the repository has no remote).
+- REVIEW-LOOP: REQUIRED — parity-relevant SUT behaviour and build credential handling; the task reviewer re-reviews the complete staged set including this entry; result in commit body.

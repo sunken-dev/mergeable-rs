@@ -1,0 +1,10 @@
+# Build context is the repository root; only these paths reach the image.
+*
+!harness/js-sut/package.json
+!harness/js-sut/package-lock.json
+!harness/js-sut/preload.cjs
+!harness/js-sut/run.cjs
+!reference/mergeable/
+reference/mergeable/.git
+reference/mergeable/node_modules
+reference/mergeable/.env

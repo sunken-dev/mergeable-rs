@@ -12,7 +12,7 @@ There is no Rust implementation yet.
 
 ```sh
 cargo xtask ci            # fmt, clippy (-D warnings), tests, cargo-deny, rustdoc (-D warnings)
-cargo xtask ci --with-js  # runs the JS/Docker checks once they exist (fails until then)
+cargo xtask ci --with-js  # also builds the JS SUT image and runs the Docker tests (needs Docker and the submodule)
 ```
 
 `cargo-deny` is required: `cargo install --locked cargo-deny`.

@@ -1,5 +1,8 @@
 //! Project automation, invoked as `cargo xtask <command>`.
 
+mod js_image;
+
+use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use clap::{Parser, Subcommand};
@@ -15,10 +18,12 @@ struct Cli {
 enum Task {
     /// Run every check CI runs; stop at the first failing step.
     Ci {
-        /// Also run the JS/Docker checks once they exist.
+        /// Also run the checks that need Docker (JS image, docker tests).
         #[arg(long)]
         with_js: bool,
     },
+    /// Build the JS SUT image (`mergeable-js-sut:<short reference commit>`).
+    JsImage,
 }
 
 struct Step {
@@ -37,14 +42,25 @@ const fn step(name: &'static str, args: &'static [&'static str]) -> Step {
     }
 }
 
-const NO_JS_STEPS: &str = "xtask ci --with-js: no JS steps available yet";
-
-/// Steps that need Docker and Node; extended as the JS harness gains commands.
+/// Steps that need Docker; extended as the JS harness gains commands.
 fn js_steps() -> Vec<Step> {
-    Vec::new()
+    vec![
+        step("js-image", &["xtask", "js-image"]),
+        step(
+            "docker-tests",
+            &[
+                "test",
+                "--locked",
+                "--package",
+                "harness",
+                "--",
+                "--ignored",
+            ],
+        ),
+    ]
 }
 
-fn ci_steps(with_js: bool) -> Result<Vec<Step>, &'static str> {
+fn ci_steps(with_js: bool) -> Vec<Step> {
     let mut steps = vec![
         step("fmt", &["fmt", "--all", "--check"]),
         step(
@@ -68,13 +84,9 @@ fn ci_steps(with_js: bool) -> Result<Vec<Step>, &'static str> {
         },
     ];
     if with_js {
-        let js = js_steps();
-        if js.is_empty() {
-            return Err(NO_JS_STEPS);
-        }
-        steps.extend(js);
+        steps.extend(js_steps());
     }
-    Ok(steps)
+    steps
 }
 
 fn run_steps(steps: &[Step]) -> ExitCode {
@@ -106,13 +118,19 @@ fn run_steps(steps: &[Step]) -> ExitCode {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Task::Ci { with_js } => match ci_steps(with_js) {
-            Ok(steps) => run_steps(&steps),
-            Err(message) => {
-                eprintln!("{message}");
-                ExitCode::FAILURE
+        Task::Ci { with_js } => run_steps(&ci_steps(with_js)),
+        Task::JsImage => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .expect("xtask lives inside the workspace");
+            match js_image::run(root) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
     }
 }
 
@@ -121,7 +139,7 @@ mod tests {
     use super::*;
 
     fn names(with_js: bool) -> Vec<&'static str> {
-        ci_steps(with_js).unwrap().iter().map(|s| s.name).collect()
+        ci_steps(with_js).iter().map(|s| s.name).collect()
     }
 
     #[test]
@@ -130,13 +148,36 @@ mod tests {
     }
 
     #[test]
-    fn with_js_fails_while_no_js_steps_exist() {
-        assert_eq!(ci_steps(true).err(), Some(NO_JS_STEPS));
+    fn with_js_builds_the_image_then_runs_the_docker_tests() {
+        assert_eq!(
+            names(true),
+            [
+                "fmt",
+                "clippy",
+                "test",
+                "deny",
+                "doc",
+                "js-image",
+                "docker-tests"
+            ]
+        );
+        let steps = ci_steps(true);
+        assert_eq!(
+            steps[6].args,
+            [
+                "test",
+                "--locked",
+                "--package",
+                "harness",
+                "--",
+                "--ignored"
+            ]
+        );
     }
 
     #[test]
     fn doc_step_denies_rustdoc_warnings() {
-        let steps = ci_steps(false).unwrap();
+        let steps = ci_steps(false);
         let doc = steps.iter().find(|s| s.name == "doc").unwrap();
         assert_eq!(doc.env, [("RUSTDOCFLAGS", "-D warnings")]);
     }
