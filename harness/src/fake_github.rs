@@ -352,6 +352,30 @@ stubs:
     }
 
     #[tokio::test]
+    async fn pages_stubs_with_a_link_header_to_the_fake_itself() {
+        let scenario = scenario_from_yaml(
+            "
+stubs:
+  - request: {method: GET, path: /items, query: {page: '2'}}
+    responses: [{status: 200, body: [3]}]
+  - request: {method: GET, path: /items}
+    responses:
+      - status: 200
+        headers: {link: '<{{fake_server}}/api/v3/items?page=2>; rel=\"next\"'}
+        body: [1, 2]
+",
+        );
+        let fake = FakeGithub::start(&scenario).await;
+        let base = fake.base(HostView::Local);
+        let first = reqwest::get(format!("{base}/api/v3/items")).await.unwrap();
+        let link = first.headers()["link"].to_str().unwrap().to_owned();
+        assert_eq!(link, format!("<{base}/api/v3/items?page=2>; rel=\"next\""));
+        assert_eq!(first.text().await.unwrap(), "[1,2]");
+        let next = link.trim_start_matches('<').split('>').next().unwrap();
+        assert_eq!(get(next, None).await.1, "[3]");
+    }
+
+    #[tokio::test]
     #[should_panic(expected = "retryable or rate-limited")]
     async fn refuses_retryable_then_different_stub() {
         let scenario = scenario_from_yaml(

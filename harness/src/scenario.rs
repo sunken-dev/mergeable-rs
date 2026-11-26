@@ -245,6 +245,15 @@ pub struct StubResponse {
     /// URLs within the element (and within its `user`) follow a changed `id`,
     /// `name`, `filename` or `login`.
     ///
+    /// A list GitHub would paginate (default page size 30; the JS app sends no
+    /// `per_page`) is served like GitHub does, as one stub per page, the page
+    /// with `query: {page: '<n>'}` listed before the stub without a query:
+    /// the first page holds 30 items and has the header
+    /// `link: '<{{fake_server}}/api/v3/<path>?page=2>; rel="next"'`, the last page
+    /// has none. `{{fake_server}}` in a response header value becomes the base
+    /// URL the client reached the fake at. The golden then records every page
+    /// request.
+    ///
     /// The fixture's element is neutral, not a meaningful value: every key the
     /// SUT reads must be set by the entry, e.g. a label's `name`, a review's
     /// `state`, `user.login` and `submitted_at`, a file's `filename`,

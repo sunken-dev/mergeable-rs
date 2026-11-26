@@ -107,3 +107,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 19 — plan amendment: carried items for Tasks 12, 13 and 18
 - Pair reviewer: 0 BLOCKING, 0 MAJOR, 1 MINOR (the GitHub-client decision must be in the plan, not only here); fixed in Task 18 Step 7.
 - REVIEW-LOOP: NOT REQUIRED — plan text only.
+
+## Checkpoint 20a — fake response headers and the action-error comment site (harness part of Task 10.3)
+- `{{fake_server}}` in a stub response header becomes the URL the client used to reach the fake, so paginated stubs can send a `Link` header the JS app follows through the relay (JS paginates reviews via `octokit.paginate`, `lib/github/api.js:467`).
+- The action-error comment (`processWorkflow.js:138-145`, `err.toString()` after "Error Details") is now a §5.4 error site: a V8 error there becomes `<js-error>`, and a golden placeholder matches the port's own one-line message but never mergeable-authored text.
+- Task review (10.3 reviewer) approved the header change; pair reviewer: CONTINUE for this commit, and the error-site rule was its BLOCKING finding against the scenario commit (two BUG-007 goldens recorded raw V8 text there).
+- REVIEW-LOOP: REQUIRED — changes how fakes answer and what goldens compare; the Task 6 reviewer reviews this commit's exact set. Verified to pass `cargo xtask ci` on its own in a separate worktree.

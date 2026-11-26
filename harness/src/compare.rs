@@ -15,6 +15,9 @@
 //!   (after indentation): the message runs to the end of the line;
 //! - the first line of the stack fenced by the internal-error path, directly
 //!   followed by `<js-stack>`: the message runs to the end of the line;
+//! - the error ending mergeable's action-error comment (reference
+//!   `lib/flex/lib/processWorkflow.js:138-145`), `##### Error Details` …
+//!   `<js-error>` at the end of the text: the message runs to the end;
 //! - an item `\n- <js-error> \n` of an errored and/or description
 //!   (`:heavy_exclamation_mark: ***Error occurred: \n`): the message runs to the
 //!   item's closing ` \n`.
@@ -32,7 +35,7 @@ use crate::expected::{
     DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
 };
 use crate::normalize::{
-    AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
+    ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
     ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE, STACK_OPEN,
     is_mergeable_authored,
 };
@@ -530,6 +533,8 @@ enum SiteEnd {
     StackClose,
     /// At the next [`AND_OR_ITEM_CLOSE`]; a runtime error message.
     ItemClose,
+    /// At the end of the text; a runtime error message.
+    TextEnd,
 }
 
 /// The first golden placeholder at an error site at or after `from`: its offset, its length and
@@ -555,6 +560,9 @@ fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
     }
     if before.ends_with(ERROR_DESCRIPTION_OPEN) && after.starts_with(DESCRIPTION_CLOSE) {
         return Some(SiteEnd::DescriptionClose);
+    }
+    if before.ends_with(ACTION_ERROR_OPEN) && after.is_empty() {
+        return Some(SiteEnd::TextEnd);
     }
     if before.ends_with(STACK_OPEN) && after.starts_with(JS_STACK) {
         return Some(SiteEnd::LineEnd);
@@ -590,6 +598,9 @@ fn text_matches(expected: &str, actual: &str) -> bool {
             SiteEnd::LineEnd => Some(rest.find('\n').unwrap_or(rest.len()))
                 .filter(|&len| is_runtime_error_message(&rest[..len])),
             SiteEnd::StackClose => rest.find(STACK_CLOSE),
+            SiteEnd::TextEnd => {
+                Some(rest.len()).filter(|&len| is_runtime_error_message(&rest[..len]))
+            }
             SiteEnd::ItemClose => rest
                 .find(AND_OR_ITEM_CLOSE)
                 .filter(|&len| is_runtime_error_message(&rest[..len])),

@@ -714,6 +714,62 @@ fn and_or_v8_item_golden_matches_any_runtime_message() {
     ));
 }
 
+/// The normalized run whose comment is mergeable's action-error comment
+/// (reference lib/flex/lib/processWorkflow.js:138-145) ending with `error`.
+fn action_error(error: &str) -> Expected {
+    let mut run = observed();
+    run.requests[5].body = Some(json!({"body": format!(
+        "####  :x: Error Occurred while executing an Action \n\n \
+         If you believe this is an unexpected error, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new \n\
+         ##### Error Details \n\
+         -------------------- \n\
+         {error}"
+    )}));
+    normalize(run, &ctx())
+}
+
+#[test]
+fn action_error_golden_matches_any_port_message() {
+    let golden =
+        action_error("TypeError: Cannot read properties of undefined (reading 'toUpperCase')");
+    for port in ["author team lookup failed: no such field", "TypeError"] {
+        assert_eq!(
+            compare(
+                &golden,
+                &action_error(port),
+                Side::Port { undefined: false }
+            ),
+            Ok(()),
+            "{port}"
+        );
+    }
+    for wrong in [
+        "UnSupportedSettingError: Unknown mode, supported modes are add",
+        "TeamNotFoundError: org/team",
+        "Failed to run the test",
+    ] {
+        find_body_diff(&mismatches(&golden, &action_error(wrong)));
+    }
+}
+
+#[test]
+fn action_error_mergeable_text_near_miss_kept() {
+    let (actual, found) = near_miss(|run| {
+        run.requests[5].body = Some(
+            json!({"body": "##### Error Details \n-------------------- \nTypeError: Cannot read properties of undefined (reading 'x')"}),
+        );
+    });
+    find_body_diff(&found);
+    assert_eq!(
+        actual.requests[4].body.as_ref().unwrap()["body"],
+        "##### Error Details \n-------------------- \nTypeError: Cannot read properties of undefined (reading 'x')"
+    );
+    let golden = action_error("UnSupportedSettingError: Unknown mode, supported modes are add");
+    let changed =
+        action_error("UnSupportedSettingError: Unknown mode, supported modes are add, delete");
+    find_body_diff(&mismatches(&golden, &changed));
+}
+
 #[test]
 fn rule_yaml_error_near_miss_kept() {
     let changed =

@@ -27,6 +27,9 @@ pub const INSTALLATION_TOKEN_PREFIX: &str = "harness-installation-token-";
 /// Prefix of every GitHub Enterprise REST route.
 const API_PREFIX: &str = "/api/v3";
 
+/// Placeholder in stub response header values for the fake's own base URL.
+const SERVER_PLACEHOLDER: &str = "{{fake_server}}";
+
 /// Status of a request that no stub or built-in endpoint answers.
 const UNMATCHED_STATUS: u16 = 599;
 
@@ -323,7 +326,7 @@ impl Respond for Handler {
                 if !response.body.is_null() {
                     recorded.response_body = Some(response.body.clone());
                 }
-                template(response)
+                template(response, request_host(request))
             }
             Answer::Ready(response) => response,
         };
@@ -602,17 +605,29 @@ fn json_contains(actual: &serde_json::Value, expected: &serde_json::Value) -> bo
     }
 }
 
+/// The `Host` header of the request, the address the client reached the fake at.
+fn request_host(request: &Request) -> Option<&str> {
+    request
+        .headers
+        .get("host")
+        .and_then(|value| value.to_str().ok())
+}
+
 /// Builds the wiremock response of a stub.
 ///
+/// `{{fake_server}}` in a header value becomes `http://<Host of the request>`.
 /// A JSON string body served with a non-JSON content type is sent as the raw
 /// string; every other body is sent as JSON, with `application/json` unless the
 /// stub sets a content type. A null body is empty.
-fn template(response: &StubResponse) -> ResponseTemplate {
+fn template(response: &StubResponse, host: Option<&str>) -> ResponseTemplate {
     let mut template = ResponseTemplate::new(response.status);
     let mut content_type = None;
     for (name, value) in &response.headers {
         if name.eq_ignore_ascii_case("content-type") {
             content_type = Some(value.as_str());
+        } else if let Some(host) = host {
+            let value = value.replace(SERVER_PLACEHOLDER, &format!("http://{host}"));
+            template = template.insert_header(name.as_str(), value.as_str());
         } else {
             template = template.insert_header(name.as_str(), value.as_str());
         }

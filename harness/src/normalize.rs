@@ -53,6 +53,10 @@ pub(crate) const STACK_CLOSE: &str = "\n```";
 /// starts an errored description; each errored item follows as
 /// [`AND_OR_ITEM_OPEN`] `<description>` [`AND_OR_ITEM_CLOSE`].
 pub(crate) const AND_OR_ERROR_OPEN: &str = "Error occurred: \n";
+/// What mergeable's action-error comment (reference
+/// `lib/flex/lib/processWorkflow.js:138-145`) renders before `err.toString()`,
+/// which runs to the end of the comment body.
+pub(crate) const ACTION_ERROR_OPEN: &str = "####  :x: Error Occurred while executing an Action \n\n If you believe this is an unexpected error, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new \n##### Error Details \n-------------------- \n";
 /// What starts an errored and/or item.
 pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
 /// What ends an errored and/or item.
@@ -215,7 +219,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "js_error",
-        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates, where compare accepts any non-mergeable message",
+        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates (incl. the action-error comment, processWorkflow.js:138-145), where compare accepts any non-mergeable message",
         apply: js_error,
     },
     Rule {
@@ -450,6 +454,7 @@ fn replace_base(text: &str, base: &str, placeholder: &str) -> String {
 fn js_error(observed: &mut Observed, _: &NormalizeCtx) {
     rewrite_texts(observed, |text| {
         let text = mask_one_line_and_or_items(text, is_v8_message);
+        let text = mask_action_error(&text, is_v8_error);
         mask_error_lines(&mask_bold_descriptions(&text, is_v8_message), is_v8_error)
     });
 }
@@ -458,6 +463,7 @@ fn js_error_name(observed: &mut Observed, _: &NormalizeCtx) {
     let is_name = |text: &str| V8_ERROR_NAMES.contains(&text);
     rewrite_texts(observed, |text| {
         let text = mask_one_line_and_or_items(text, is_name);
+        let text = mask_action_error(&text, is_name);
         mask_error_lines(&mask_bold_descriptions(&text, is_name), is_name)
     });
 }
@@ -536,6 +542,23 @@ fn mask_and_or_items(description: &str, runtime_len: impl Fn(&str) -> Option<usi
     }
     out.push_str(items);
     out
+}
+
+/// Masks the error of an action-error comment, everything after
+/// [`ACTION_ERROR_OPEN`], when it is one line for which `is_runtime` holds.
+fn mask_action_error(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+    match text.find(ACTION_ERROR_OPEN) {
+        Some(open) => {
+            let start = open + ACTION_ERROR_OPEN.len();
+            let error = &text[start..];
+            if !error.contains('\n') && is_runtime(error) {
+                format!("{}{JS_ERROR}", &text[..start])
+            } else {
+                text.to_owned()
+            }
+        }
+        None => text.to_owned(),
+    }
 }
 
 /// Masks one-line and/or items for which `is_runtime` holds.
@@ -1178,6 +1201,45 @@ mod tests {
              - <js-error> \n\
              - <js-error> \n***"
         );
+    }
+
+    /// The comment mergeable posts when an action throws (reference
+    /// lib/flex/lib/processWorkflow.js:138-145), ending with `error`.
+    fn action_error_comment(error: &str) -> String {
+        format!(
+            "####  :x: Error Occurred while executing an Action \n\n \
+             If you believe this is an unexpected error, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new \n\
+             ##### Error Details \n\
+             -------------------- \n\
+             {error}"
+        )
+    }
+
+    #[test]
+    fn action_error_comment_runtime_error_placeholdered() {
+        for error in [
+            "TypeError: Cannot read properties of undefined (reading 'toUpperCase')",
+            "x.map is not a function",
+            "RangeError",
+        ] {
+            assert_eq!(
+                text_after_normalize(&action_error_comment(error)),
+                action_error_comment("<js-error>"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn action_error_comment_mergeable_error_and_text_outside_kept() {
+        for kept in [
+            action_error_comment("UnSupportedSettingError: Unknown mode, supported modes are add, delete, replace"),
+            action_error_comment("Error"),
+            action_error_comment("TypeError: Cannot read properties of undefined (reading 'x')\nmore"),
+            "##### Error Details \n-------------------- \nTypeError: Cannot read properties of undefined (reading 'x')".to_owned(),
+        ] {
+            assert_eq!(text_after_normalize(&kept), kept);
+        }
     }
 
     #[test]
