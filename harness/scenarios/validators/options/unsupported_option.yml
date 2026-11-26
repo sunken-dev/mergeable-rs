@@ -1,0 +1,139 @@
+source:
+  - "js:__tests__/unit/validators/options_processor/options.test.js::return error if unsupported options are provided"
+notes: "The validator rejects the unknown top-level key (UnSupportedSettingError) before options.process runs; the processor-level message is covered by and/sub_option_unsupported."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: label
+              must_be_include:
+                regex: 'A'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/check-runs
+    responses:
+      - status: 200
+        body: {"id":4}
+  - request:
+      method: PATCH
+      path: /repos/shine2lay/MergeableTest/check-runs/4
+    responses:
+      - status: 200
+        body: {"id":4}
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/files
+    responses:
+      - status: 200
+        body: []
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 200
+        body: []
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/labels
+    responses:
+      - status: 200
+        body: [{"name":"A"}]
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: action_required
+      name: Mergeable
+      output:
+        summary: |-
+          ### Status: ERROR
+                Some or All of the validators have returned 'error' status, please check below for details
+                
+                Here are some stats of the run: 
+                1 validations were run. 
+                0 ***PASSED***
+                0 ***FAILED***
+                1 ***ERRORED***
+        text: |-
+          #### :heavy_exclamation_mark: Validator: LABEL
+          Status ERROR
+           * :heavy_exclamation_mark: ***UnSupportedSettingError***
+                 Input : {"no_empty":{"enabled":"boolean","message":"string"},"jira":{"regex":"string","regex_flag":"string","message":"string"},"must_include":{"regex":["string","array"],"regex_flag":"string","message":"string"},"must_exclude":{"regex":["string","array"],"regex_flag":"string","message":"string"},"begins_with":{"match":["string","array"],"message":"string"},"ends_with":{"match":["string","array"],"message":"string"},"min":{"count":"number","message":"string"},"max":{"count":"number","message":"string"}}
+                 Settings : ```{"do":"label","must_be_include":{"regex":"A"}}```
+                 Error : UnSupportedSettingError: validator/label: must_be_include option is not supported
+          <!-- #mergeable-data {"id":4,"eventName":"pull_request","action":"edited"} #mergeable-data -->
+        title: Mergeable found some failed checks!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 4

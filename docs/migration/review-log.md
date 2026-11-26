@@ -79,3 +79,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 14 — coverage gate `--jobs`
 - Task 8 reviewer: approved. Pair reviewer: 0 BLOCKING, 0 MAJOR, 1 MINOR (Task 18 passes `--jobs` in CI).
 - REVIEW-LOOP: NOT REQUIRED — flag passthrough with tests; no change to what the gate decides.
+
+## Checkpoint 15 — Task 10.1: validator option processor scenarios
+- Task review: needs fixes — wrong `TRACEABILITY.md` names for the `max` tests with two scenarios unreferenced, a golden containing Node's module-resolution text and require stack, and the missing `team` option module not logged. Fixed; BUG-005 (`team` listed as supported without a module) and BUG-006 (`no_empty` accepts `[1]`) added; `missing_module` leaves this commit until the normalizer recognises Node module-resolution text (design §5.4 runtime text). Re-review: approved.
+- Pair reviewer: 0 BLOCKING, 1 MAJOR (stubbed GitHub responses are unrealistic — check-run create answers `200 {"id":4}` — and the boilerplate would spread to hundreds of scenarios), 3 MINOR. The MAJOR is resolved in a follow-up commit before Task 10.2 (shared realistic response fixtures, this slice retrofitted with goldens unchanged); 10.2 is blocked on it. `max` integer-input tests are "unreachable through the app" and go to the coverage justifications.
+- REVIEW-LOOP: REQUIRED — new goldens; the task reviewer confirms the staged set including this entry; result in commit body.

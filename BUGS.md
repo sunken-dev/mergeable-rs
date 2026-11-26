@@ -30,3 +30,30 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): `afterValidate` passes `Promise.all` an array of `undefined`, so the promises from `updateItemWithComment` are neither returned nor awaited. If a write fails (for example the comment POST answers HTTP 500), the rejection is unhandled and ends the Node 20 process. Because `Promise.all(promises)` in processWorkflow.js:136 never sees the rejection, its catch handler does not run, and the "Error Occurred while executing an Action" comment (processWorkflow.js:141) is never posted for this failure. Work of the delivery that is still pending when the process exits is not done. Because `errorOccurred` stays false, `removeErrorComments` (processWorkflow.js:162) still starts its GET …/comments, which races with the exit (divergence decision 3, racy reads). Divergence handling for the process exit: gatekeeper decision 2.
 - Expected per docs: `docs/changelog.rst:110` ("Create an error comment if errors have occurred during execution of actions #312"): an action failure is reported with an error comment.
 - Status: preserved (phase 2)
+
+## BUG-004: all-variant validation messages lack a space after "all"
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/options/must_include.js:19-20 and must_exclude.js (same template, DEFAULT_SUCCESS_MESSAGE and the default failure description)
+- Scenario(s): validators/options/must_include_all_fail, validators/options/must_exclude_all_fail
+- Behaviour (JS 2.17.3): with `all: true` the message template is `${validatorContext.name} ${filter.all ? 'all' : ''}does not include "..."`, so the word "all" is glued to the next word: `changeset alldoes not include "test"`, and the pass message reads `changeset allmust include 'test'`. Without `all` the output is correct (the empty string leaves one space).
+- Expected per docs: `docs/options/must_include.rst` gives the default message as "[INPUT NAME] does not include [REGEX]"; the `all` sub-option is not documented there and the unit tests (`must_include.test.js`, `must_exclude.test.js`, `check "all" sub option works`) only assert status.
+- Status: preserved (phase 2)
+
+## BUG-005: `team` is a default supported option but has no implementation
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/validator.js:22 (`'team'` in DEFAULT_SUPPORTED_OPTIONS); no `team.js` under reference/mergeable/lib/validators/options_processor/options/ (`one_of.js` and `none_of.js`, listed next to it, exist)
+- Scenario(s): validators/options/missing_module
+- Behaviour (JS 2.17.3): a `team` option nested in `and`/`or` passes the supported-options check in options.js:40, then `require('./options/${key}')` at options.js:43 throws; the failure surfaces as an error result whose description is Node's module-not-found message including the require stack.
+- Expected per docs: none found for a `team` option in docs/options; the name is listed as supported, so an unsupported-option message would be expected.
+- Status: preserved (phase 2)
+
+## BUG-006: no_empty accepts arrays with non-string elements
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/options/no_empty.js:30-31 (the array branch checks only `length`; the type error is thrown at line 33 only for non-string, non-array, non-null inputs)
+- Scenario(s): validators/options/no_empty_label_number_element
+- Behaviour (JS 2.17.3): an input array such as `[1]` yields pass. The unit test (no_empty.test.js:47-53) expects the 'Input type invalid, expected string or Array as input' error for `[1]`, but its assertions are inside a try/catch that also accepts a returned result, so it passes either way.
+- Expected per docs: the error message and the unit test's intent say non-string values are invalid input.
+- Status: preserved (phase 2)
