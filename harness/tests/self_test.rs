@@ -907,6 +907,131 @@ fn config_plugin_golden_matches_the_ports_own_message() {
     }
 }
 
+/// Normalized run whose delivery got a 500 with `body` (Probot's handler-error response).
+fn handler_error_response(body: &str) -> Expected {
+    let mut run = observed();
+    run.deliveries[0] = DeliveryResult {
+        status: 500,
+        body: body.to_owned(),
+    };
+    normalize(run, &ctx())
+}
+
+/// Normalized run whose completed check run is the "Invalid Filters" one of
+/// reference lib/flex/lib/processWorkflow.js:47-79 with `summary`.
+fn invalid_filters(summary: &str) -> Expected {
+    let mut run = observed();
+    run.requests[PATCH_INDEX].body = Some(
+        json!({"status": "completed", "conclusion": "cancelled", "output": {"title": "Invalid Filters", "summary": summary}}),
+    );
+    normalize(run, &ctx())
+}
+
+#[test]
+fn octokit_error_golden_matches_the_ports_own_message() {
+    let port = Side::Port { undefined: false };
+    let golden = handler_error_response(
+        r#"{"error":"HttpError: Server Error - https://docs.github.com/rest"}"#,
+    );
+    assert_eq!(
+        compare(
+            &golden,
+            &handler_error_response(r#"{"error":"GitHub answered 500 for POST /check-runs"}"#),
+            port
+        ),
+        Ok(())
+    );
+    for wrong in [
+        r#"{"error":"Error: Validators have thrown x"}"#,
+        r#"{"error":""}"#,
+        r#"{"error":"a\nb"}"#,
+        r#"{"error":"x","more":1}"#,
+    ] {
+        let found = compare(&golden, &handler_error_response(wrong), port).expect_err(wrong);
+        assert!(
+            matches!(found[..], [Mismatch::Delivery { .. }]),
+            "{found:?}"
+        );
+    }
+    let golden = invalid_filters("HttpError: Server Error - https://docs.github.com/rest");
+    assert_eq!(
+        compare(
+            &golden,
+            &invalid_filters("GitHub answered 500 for GET /topics"),
+            port
+        ),
+        Ok(())
+    );
+    for wrong in ["Failed to run the test", "", "a\nb"] {
+        find_body_diff(&mismatches(&golden, &invalid_filters(wrong)));
+    }
+    let golden = invalid_filters("TypeError: x is not a function");
+    assert_eq!(
+        compare(&golden, &invalid_filters("no topics field"), port),
+        Ok(())
+    );
+}
+
+#[test]
+fn rule_octokit_error_near_miss_kept() {
+    let changed = "note: HttpError: Server Error - https://docs.github.com/b";
+    assert_eq!(
+        text_near_miss(
+            "note: HttpError: Server Error - https://docs.github.com/a",
+            changed
+        ),
+        changed
+    );
+    let golden = handler_error_response(r#"{"error":"HttpError: a","extra":1}"#);
+    let found = compare(
+        &golden,
+        &handler_error_response(r#"{"error":"HttpError: b","extra":1}"#),
+        Side::Reference,
+    )
+    .expect_err("envelope with extra key masked");
+    assert!(
+        matches!(found[..], [Mismatch::Delivery { .. }]),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn octokit_error_golden_matches_the_ports_own_message_at_every_site() {
+    const HTTP_ERROR: &str = "HttpError: Server Error - https://docs.github.com/rest";
+    let port = Side::Port { undefined: false };
+    let error_line = |error: &str| {
+        let mut run = observed();
+        run.requests[PATCH_INDEX].body = Some(check_run_text(&format!(
+            " * :heavy_exclamation_mark: ***x***\n       Error : {error}\n"
+        )));
+        normalize(run, &ctx())
+    };
+    let stack = |header: &str| {
+        let mut run = observed();
+        run.requests[PATCH_INDEX].body = Some(check_run_text(&internal_error_text(&format!(
+            "{header}\n    at f (/app/lib/github/api.js:1:1)"
+        ))));
+        normalize(run, &ctx())
+    };
+    let sites: [&dyn Fn(&str) -> Expected; 6] = [
+        &errored_description,
+        &|item: &str| and_or_error(&[item]),
+        &error_line,
+        &stack,
+        &action_error,
+        &github_api_error,
+    ];
+    for (index, site) in sites.iter().enumerate() {
+        let golden = site(HTTP_ERROR);
+        assert_eq!(
+            compare(&golden, &site("GitHub answered 500"), port),
+            Ok(()),
+            "site {index}"
+        );
+        find_body_diff(&mismatches(&golden, &site("Failed to run the test")));
+    }
+}
+
 #[test]
 fn rule_yaml_error_near_miss_kept() {
     let changed =

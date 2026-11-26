@@ -220,3 +220,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 
 ## Checkpoint 30b — plan item for the deferred mergeable.test.js rows
 - Task 14 gains the two `mergeable.test.js` rows deferred from Task 13.2. REVIEW-LOOP: NOT REQUIRED — plan text only.
+
+## Checkpoint 31a — Octokit HttpError text at error sites (normalizer)
+- Octokit's "HttpError: …" message is library-authored (design §5.4); the webhook handler-error response (Probot's `{"error":"…"}` envelope, in scope per §6.1) and every known error site (errored descriptions, and/or items, "Error : " lines, the internal-error stack header, the action-error comment, the config "Error from api" item, the "Invalid Filters" summary) mask it as `<octokit-error>`, which matches the port's own one-line message there, never mergeable-authored text. Controller ruling under the pre-approved §5.4 class.
+- No committed golden changes; the 20 affected goldens are the new Task 13.3 scenarios.
+- REVIEW-LOOP: REQUIRED — normalization and comparison logic; the Task 6 reviewer reviews the exact set including this entry. Verified to pass `cargo xtask ci` on its own.

@@ -77,6 +77,17 @@ pub(crate) const SUMMARY_ITEM_ENDS: [&str; 2] = ["\n- ", "\n\nSee the [documenta
 pub(crate) const CONFIG_PLUGIN_ERROR: &str = "<config-plugin-error>";
 /// How every error message of `@probot/octokit-plugin-config` starts.
 const CONFIG_PLUGIN_TAG: &str = "[@probot/octokit-plugin-config] ";
+/// Placeholder of Octokit's error text (`HttpError: <message> - <documentation_url>`);
+/// see [`crate::compare`].
+pub(crate) const OCTOKIT_ERROR: &str = "<octokit-error>";
+/// How Probot's response to a webhook whose handler threw starts:
+/// `{"error":"<err.toString()>"}` as compact JSON.
+pub(crate) const HANDLER_ERROR_OPEN: &str = r#"{"error":""#;
+/// How that response ends.
+pub(crate) const HANDLER_ERROR_CLOSE: &str = r#""}"#;
+/// Title of the check run reference `lib/flex/lib/processWorkflow.js:47-79`
+/// posts with `summary: ${err}` when a filter throws.
+const INVALID_FILTERS_TITLE: &str = "Invalid Filters";
 /// What starts an errored and/or item.
 pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
 /// What ends an errored and/or item.
@@ -239,7 +250,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "js_error",
-        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates (incl. the action-error comment, processWorkflow.js:138-145, and GitHub API error items, configuration.js:202-205), where compare accepts any non-mergeable message",
+        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates (incl. the action-error comment, processWorkflow.js:138-145, GitHub API error items, configuration.js:202-205, the Invalid Filters summary, processWorkflow.js:47-79, and Probot's handler-error response), where compare accepts any non-mergeable message",
         apply: js_error,
     },
     Rule {
@@ -266,6 +277,11 @@ pub const RULES: &[Rule] = &[
         name: "config_plugin_error",
         reason: "@probot/octokit-plugin-config's error text is library-authored (design section 5.4); masked only as the error of a GitHub API error item (configuration.js:202-205, settings.js:145-147)",
         apply: config_plugin_error,
+    },
+    Rule {
+        name: "octokit_error",
+        reason: "Octokit's HttpError text is library-authored (design section 5.4); masked only at mergeable's error sites (descriptions, and/or items, Error : lines, the internal-error stack header, the action-error comment, GitHub API error items) and as the whole error of Probot's handler-error response and of the Invalid Filters summary (processWorkflow.js:47-79)",
+        apply: octokit_error,
     },
     Rule {
         name: "format_date_space",
@@ -488,19 +504,22 @@ fn replace_base(text: &str, base: &str, placeholder: &str) -> String {
 
 fn js_error(observed: &mut Observed, _: &NormalizeCtx) {
     rewrite_texts(observed, |text| {
-        let text = mask_one_line_and_or_items(text, is_v8_message);
-        let text = mask_action_error(&text, is_v8_error);
-        let text = mask_github_api_errors(&text, |error| is_v8_error(error).then_some(JS_ERROR));
-        mask_error_lines(&mask_bold_descriptions(&text, is_v8_message), is_v8_error)
+        let message = |text: &str| is_v8_message(text).then_some(JS_ERROR);
+        let error = |text: &str| is_v8_error(text).then_some(JS_ERROR);
+        let text = mask_one_line_and_or_items(text, message);
+        let text = mask_action_error(&text, error);
+        let text = mask_github_api_errors(&text, error);
+        mask_error_lines(&mask_bold_descriptions(&text, message), error)
     });
+    mask_whole_error_sites(observed, |error| is_v8_error(error).then_some(JS_ERROR));
 }
 
 fn js_error_name(observed: &mut Observed, _: &NormalizeCtx) {
-    let is_name = |text: &str| V8_ERROR_NAMES.contains(&text);
+    let name = |text: &str| V8_ERROR_NAMES.contains(&text).then_some(JS_ERROR);
     rewrite_texts(observed, |text| {
-        let text = mask_one_line_and_or_items(text, is_name);
-        let text = mask_action_error(&text, is_name);
-        mask_error_lines(&mask_bold_descriptions(&text, is_name), is_name)
+        let text = mask_one_line_and_or_items(text, name);
+        let text = mask_action_error(&text, name);
+        mask_error_lines(&mask_bold_descriptions(&text, name), name)
     });
 }
 
@@ -554,7 +573,9 @@ fn mask_node_module_errors(text: &str) -> String {
         {
             format!("{UNSUPPORTED_VALIDATOR_OPEN}{JS_ERROR}")
         } else {
-            mask_and_or_items(description, node_module_error_len)
+            mask_and_or_items(description, |item| {
+                node_module_error_len(item).map(|len| (len, JS_ERROR))
+            })
         }
     })
 }
@@ -579,17 +600,22 @@ fn mask_errored_descriptions(text: &str, mask: impl Fn(&str) -> String) -> Strin
 }
 
 /// In an and/or error description, replaces each item whose text is runtime
-/// text with `<js-error>`. `runtime_len` gives the length of the runtime text
-/// at the start of an item, if any; it must end where the item does.
-fn mask_and_or_items(description: &str, runtime_len: impl Fn(&str) -> Option<usize>) -> String {
+/// or library text with a placeholder. `runtime_len` gives the length of that
+/// text at the start of an item and its placeholder, if any; the text must end
+/// where the item does.
+fn mask_and_or_items(
+    description: &str,
+    runtime_len: impl Fn(&str) -> Option<(usize, &'static str)>,
+) -> String {
     let Some(mut items) = description.strip_prefix(AND_OR_ERROR_OPEN) else {
         return description.to_owned();
     };
     let mut out = AND_OR_ERROR_OPEN.to_owned();
     while let Some(item) = items.strip_prefix(AND_OR_ITEM_OPEN) {
-        let runtime = runtime_len(item).filter(|&len| item[len..].starts_with(AND_OR_ITEM_CLOSE));
+        let runtime =
+            runtime_len(item).filter(|&(len, _)| item[len..].starts_with(AND_OR_ITEM_CLOSE));
         let (len, text) = match runtime {
-            Some(len) => (len, JS_ERROR),
+            Some(found) => found,
             None => match item.find(AND_OR_ITEM_CLOSE) {
                 Some(len) => (len, &item[..len]),
                 None => break,
@@ -605,28 +631,33 @@ fn mask_and_or_items(description: &str, runtime_len: impl Fn(&str) -> Option<usi
 }
 
 /// Masks the error of an action-error comment, everything after
-/// [`ACTION_ERROR_OPEN`], when it is one line for which `is_runtime` holds.
-fn mask_action_error(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+/// [`ACTION_ERROR_OPEN`], when it is one line for which `mask` gives a placeholder.
+fn mask_action_error(text: &str, mask: impl Fn(&str) -> Option<&'static str>) -> String {
     match text.find(ACTION_ERROR_OPEN) {
         Some(open) => {
             let start = open + ACTION_ERROR_OPEN.len();
             let error = &text[start..];
-            if !error.contains('\n') && is_runtime(error) {
-                format!("{}{JS_ERROR}", &text[..start])
-            } else {
-                text.to_owned()
+            match mask(error).filter(|_| !error.contains('\n')) {
+                Some(placeholder) => format!("{}{placeholder}", &text[..start]),
+                None => text.to_owned(),
             }
         }
         None => text.to_owned(),
     }
 }
 
-/// Masks one-line and/or items for which `is_runtime` holds.
-fn mask_one_line_and_or_items(text: &str, is_runtime: impl Fn(&str) -> bool + Copy) -> String {
+/// Masks one-line and/or items for which `mask` gives a placeholder.
+fn mask_one_line_and_or_items(
+    text: &str,
+    mask: impl Fn(&str) -> Option<&'static str> + Copy,
+) -> String {
     mask_errored_descriptions(text, |description| {
         mask_and_or_items(description, |item| {
             let len = item.find(AND_OR_ITEM_CLOSE)?;
-            (!item[..len].contains('\n') && is_runtime(&item[..len])).then_some(len)
+            if item[..len].contains('\n') {
+                return None;
+            }
+            mask(&item[..len]).map(|placeholder| (len, placeholder))
         })
     })
 }
@@ -648,7 +679,7 @@ fn is_v8_message(message: &str) -> bool {
 
 /// Masks V8 messages rendered as the description of an errored validation,
 /// [`ERROR_DESCRIPTION_OPEN`] `<description>` [`DESCRIPTION_CLOSE`] on one line.
-fn mask_bold_descriptions(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+fn mask_bold_descriptions(text: &str, mask: impl Fn(&str) -> Option<&'static str>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find(ERROR_DESCRIPTION_OPEN) {
@@ -657,9 +688,9 @@ fn mask_bold_descriptions(text: &str, is_runtime: impl Fn(&str) -> bool) -> Stri
         rest = &rest[inner_start..];
         if let Some(len) = rest.find(DESCRIPTION_CLOSE)
             && !rest[..len].contains('\n')
-            && is_runtime(&rest[..len])
+            && let Some(placeholder) = mask(&rest[..len])
         {
-            out.push_str(JS_ERROR);
+            out.push_str(placeholder);
             rest = &rest[len..];
         }
     }
@@ -669,7 +700,7 @@ fn mask_bold_descriptions(text: &str, is_runtime: impl Fn(&str) -> bool) -> Stri
 
 /// Masks the runtime error rendered on an [`ERROR_LINE_LABEL`] line of
 /// mergeable's error templates: the whole `{{{details.error}}}`.
-fn mask_error_lines(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+fn mask_error_lines(text: &str, mask: impl Fn(&str) -> Option<&'static str>) -> String {
     text.split_inclusive('\n')
         .map(|line| {
             let (content, newline) = line
@@ -679,11 +710,12 @@ fn mask_error_lines(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
             let Some(error) = content[indent..].strip_prefix(ERROR_LINE_LABEL) else {
                 return line.to_owned();
             };
-            if is_runtime(error) {
-                let label = &content[..indent + ERROR_LINE_LABEL.len()];
-                format!("{label}{JS_ERROR}{newline}")
-            } else {
-                line.to_owned()
+            match mask(error) {
+                Some(placeholder) => {
+                    let label = &content[..indent + ERROR_LINE_LABEL.len()];
+                    format!("{label}{placeholder}{newline}")
+                }
+                None => line.to_owned(),
             }
         })
         .collect()
@@ -804,6 +836,88 @@ fn config_plugin_error(observed: &mut Observed, _: &NormalizeCtx) {
                 .then_some(CONFIG_PLUGIN_ERROR)
         })
     });
+}
+
+fn octokit_error(observed: &mut Observed, _: &NormalizeCtx) {
+    let octokit = |text: &str| is_octokit_error(text).then_some(OCTOKIT_ERROR);
+    rewrite_texts(observed, |text| {
+        let text = mask_one_line_and_or_items(text, octokit);
+        let text = mask_action_error(&text, octokit);
+        let text = mask_github_api_errors(&text, octokit);
+        let text = mask_stack_headers(&text, octokit);
+        mask_error_lines(&mask_bold_descriptions(&text, octokit), octokit)
+    });
+    mask_whole_error_sites(observed, octokit);
+}
+
+/// Whether `text` is Octokit's one-line `HttpError` text
+/// (`HttpError: <message> - <documentation_url>`).
+fn is_octokit_error(text: &str) -> bool {
+    text.starts_with("HttpError: ") && !text.contains('\n') && !is_mergeable_authored(text)
+}
+
+/// Masks the first line of a fenced stack whose frames are already
+/// `<js-stack>` (see [`mask_stacks`]) when `mask` gives a placeholder for it.
+fn mask_stack_headers(text: &str, mask: impl Fn(&str) -> Option<&'static str>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(STACK_OPEN) {
+        let start = at + STACK_OPEN.len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        if let Some(len) = rest.find(JS_STACK)
+            && rest[len..].starts_with(&format!("{JS_STACK}{STACK_CLOSE}"))
+            && !rest[..len].contains('\n')
+            && let Some(placeholder) = mask(&rest[..len])
+        {
+            out.push_str(placeholder);
+            rest = &rest[len..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Replaces errors that make up a whole site with the placeholder `mask`
+/// returns for them; one-line errors only. The sites:
+/// - a delivery response that is exactly Probot's handler-error response
+///   ([`HANDLER_ERROR_OPEN`] `<error>` [`HANDLER_ERROR_CLOSE`], compact JSON
+///   with the single key `error`);
+/// - the summary of a GitHub request body whose `output.title` is
+///   [`INVALID_FILTERS_TITLE`].
+fn mask_whole_error_sites(observed: &mut Observed, mask: impl Fn(&str) -> Option<&'static str>) {
+    let mask = |error: &str| mask(error).filter(|_| !error.contains('\n'));
+    for delivery in &mut observed.deliveries {
+        if let Some(placeholder) = handler_error(&delivery.body).and_then(|error| mask(&error)) {
+            delivery.body = serde_json::json!({ "error": placeholder }).to_string();
+        }
+    }
+    for request in &mut observed.requests {
+        let Some(output) = request
+            .body
+            .as_mut()
+            .and_then(|body| body.get_mut("output"))
+        else {
+            continue;
+        };
+        if output["title"] != INVALID_FILTERS_TITLE {
+            continue;
+        }
+        if let Some(summary) = output.get_mut("summary")
+            && let Some(placeholder) = summary.as_str().and_then(mask)
+        {
+            *summary = placeholder.into();
+        }
+    }
+}
+
+/// The error of a body that is exactly Probot's handler-error response.
+fn handler_error(body: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let object = value.as_object()?;
+    let error = object.get("error")?.as_str()?;
+    let compact = value.to_string();
+    (object.len() == 1 && compact == body).then(|| error.to_owned())
 }
 
 fn format_date_space(observed: &mut Observed, _: &NormalizeCtx) {
@@ -1544,7 +1658,7 @@ mod tests {
     fn github_api_error_other_text_kept() {
         let plugin = "Error: [@probot/octokit-plugin-config] Configuration could not be parsed from u (invalid YAML)";
         for kept in [
-            github_api_error_summary(".github/mergeable.yml", "config", "HttpError: Not Found"),
+            github_api_error_summary(".github/mergeable.yml", "config", "RequestError: Not Found"),
             format!("Error from api: {plugin}\n\nSee the [documentation]"),
             "Error from api: TypeError: Cannot read properties of null (reading 'version')\n- next"
                 .to_owned(),
@@ -1555,6 +1669,145 @@ mod tests {
         ] {
             assert_eq!(text_after_normalize(&kept), kept);
         }
+    }
+
+    const HTTP_ERROR: &str = "HttpError: Server Error - https://docs.github.com/rest";
+
+    #[test]
+    fn octokit_error_placeholdered_at_every_error_site() {
+        let cases = [
+            (
+                format!(" * :heavy_exclamation_mark: ***{HTTP_ERROR}***\n"),
+                " * :heavy_exclamation_mark: ***<octokit-error>***\n".to_owned(),
+            ),
+            (
+                format!(" * :heavy_exclamation_mark: ***Error occurred: \n- {HTTP_ERROR} \n***"),
+                " * :heavy_exclamation_mark: ***Error occurred: \n- <octokit-error> \n***"
+                    .to_owned(),
+            ),
+            (
+                format!("       Error : {HTTP_ERROR}\n"),
+                "       Error : <octokit-error>\n".to_owned(),
+            ),
+            (
+                internal_error(&format!(
+                    "{HTTP_ERROR}\n    at f (/app/lib/github/api.js:1:1)"
+                )),
+                internal_error("<octokit-error><js-stack>"),
+            ),
+            (
+                action_error_comment(HTTP_ERROR),
+                action_error_comment("<octokit-error>"),
+            ),
+            (
+                github_api_error_summary(".github/mergeable.yml", "config", HTTP_ERROR),
+                github_api_error_summary(".github/mergeable.yml", "config", "<octokit-error>"),
+            ),
+        ];
+        for (raw, masked) in cases {
+            assert_eq!(text_after_normalize(&raw), masked, "{raw}");
+        }
+    }
+
+    #[test]
+    fn octokit_error_text_kept_outside_error_sites() {
+        for kept in [
+            format!(" * :x: ***{HTTP_ERROR}***\n"),
+            format!(
+                " * :heavy_exclamation_mark: ***Error occurred: \n- {HTTP_ERROR}\nsecond line \n***"
+            ),
+            format!("       Errors : {HTTP_ERROR}\n"),
+            format!("note: {HTTP_ERROR}"),
+            internal_error(&format!("{HTTP_ERROR}\nnot a frame")),
+            action_error_comment("HttpError Server Error"),
+            "       Error : Error: HttpError: a\n".to_owned(),
+        ] {
+            assert_eq!(text_after_normalize(&kept), kept);
+        }
+    }
+
+    fn delivery_body_after_normalize(body: &str) -> String {
+        let observed = Observed {
+            deliveries: vec![DeliveryResult {
+                status: 500,
+                body: body.to_owned(),
+            }],
+            ..Observed::default()
+        };
+        normalize(observed, &ctx()).deliveries[0].body.clone()
+    }
+
+    fn check_run_output_after_normalize(output: &serde_json::Value) -> serde_json::Value {
+        let observed = github(vec![with_body(
+            request("POST", "/repos/o/r/check-runs"),
+            json!({"status": "completed", "conclusion": "cancelled", "output": output}),
+        )]);
+        normalize(observed, &ctx()).requests[0]
+            .body
+            .as_ref()
+            .unwrap()["output"]
+            .clone()
+    }
+
+    #[test]
+    fn handler_error_response_library_and_runtime_text_placeholdered() {
+        assert_eq!(
+            delivery_body_after_normalize(
+                r#"{"error":"HttpError: Server Error - https://docs.github.com/rest"}"#
+            ),
+            r#"{"error":"<octokit-error>"}"#
+        );
+        assert_eq!(
+            delivery_body_after_normalize(
+                r#"{"error":"TypeError: Cannot read properties of undefined (reading 'x')"}"#
+            ),
+            r#"{"error":"<js-error>"}"#
+        );
+    }
+
+    #[test]
+    fn handler_error_response_other_text_kept() {
+        for kept in [
+            r#"{"error":"Error: Validators have thrown x"}"#,
+            r#"{"error":"HttpError: x","extra":1}"#,
+            r#"{ "error": "HttpError: x" }"#,
+            r#"{"error":"HttpError: a\nb"}"#,
+            "HttpError: Server Error - https://docs.github.com/rest",
+        ] {
+            assert_eq!(delivery_body_after_normalize(kept), kept);
+        }
+    }
+
+    #[test]
+    fn invalid_filters_summary_library_and_runtime_text_placeholdered() {
+        assert_eq!(
+            check_run_output_after_normalize(
+                &json!({"title": "Invalid Filters", "summary": "HttpError: Server Error - https://docs.github.com/rest"})
+            ),
+            json!({"title": "Invalid Filters", "summary": "<octokit-error>"})
+        );
+        assert_eq!(
+            check_run_output_after_normalize(
+                &json!({"title": "Invalid Filters", "summary": "TypeError: x is not a function"})
+            ),
+            json!({"title": "Invalid Filters", "summary": "<js-error>"})
+        );
+    }
+
+    #[test]
+    fn invalid_filters_summary_other_text_kept() {
+        for output in [
+            json!({"title": "Invalid Filters", "summary": "Error: Failed to run the test"}),
+            json!({"title": "Invalid Filters or Validators or Actions", "summary": "HttpError: x"}),
+            json!({"title": "Other", "summary": "HttpError: x"}),
+            json!({"title": "Invalid Filters", "summary": "HttpError: a\nb"}),
+        ] {
+            assert_eq!(check_run_output_after_normalize(&output), output);
+        }
+        assert_eq!(
+            text_after_normalize("HttpError: Server Error - https://docs.github.com/rest"),
+            "HttpError: Server Error - https://docs.github.com/rest"
+        );
     }
 
     #[test]

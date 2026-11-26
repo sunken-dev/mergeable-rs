@@ -40,6 +40,12 @@
 //! GitHub API error item stands for the same kind of message as `<js-error>`
 //! there: the port's own one-line, non-mergeable message up to the item's end.
 //!
+//! A golden `<js-error>` or `<octokit-error>` (Octokit's `HttpError` text) that
+//! makes up a whole text (the Invalid Filters summary of reference
+//! `lib/flex/lib/processWorkflow.js:47-79`), or the whole error of Probot's
+//! handler-error response `{"error":"<js-error>"}`, stands for the port's own
+//! one-line, non-mergeable message (JSON-decoded in the response).
+//!
 //! A placeholder anywhere else only matches itself.
 
 use std::collections::BTreeSet;
@@ -50,9 +56,10 @@ use crate::expected::{
 };
 use crate::normalize::{
     ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, CONFIG_PLUGIN_ERROR,
-    DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK,
-    REGISTER_ERROR_OPENS, STACK_CLOSE, STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN,
-    ends_with_github_api_error_open, is_mergeable_authored, summary_item_len,
+    DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, HANDLER_ERROR_CLOSE,
+    HANDLER_ERROR_OPEN, JS_ERROR, JS_STACK, OCTOKIT_ERROR, REGISTER_ERROR_OPENS, STACK_CLOSE,
+    STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN, ends_with_github_api_error_open, is_mergeable_authored,
+    summary_item_len,
 };
 
 /// The fake a request was sent to.
@@ -564,6 +571,9 @@ enum SiteEnd {
     ItemClose,
     /// At the end of the text; a runtime error message.
     TextEnd,
+    /// At the closing quote of the handler-error response; a runtime error
+    /// message, JSON-escaped.
+    JsonStringEnd,
     /// At the end of the invalid-configuration summary item; a runtime error message.
     SummaryItemEnd,
 }
@@ -575,6 +585,7 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
         .match_indices(JS_ERROR)
         .chain(expected.match_indices(JS_STACK))
         .chain(expected.match_indices(CONFIG_PLUGIN_ERROR))
+        .chain(expected.match_indices(OCTOKIT_ERROR))
         .filter(|&(at, _)| at >= from)
         .collect();
     placeholders.sort_unstable();
@@ -585,6 +596,14 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
 }
 
 fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
+    if placeholder == OCTOKIT_ERROR || placeholder == JS_ERROR {
+        if before.is_empty() && after.is_empty() {
+            return Some(SiteEnd::TextEnd);
+        }
+        if before == HANDLER_ERROR_OPEN && after == HANDLER_ERROR_CLOSE {
+            return Some(SiteEnd::JsonStringEnd);
+        }
+    }
     if placeholder == CONFIG_PLUGIN_ERROR {
         return (ends_with_github_api_error_open(before) && summary_item_len(after) == Some(0))
             .then_some(SiteEnd::SummaryItemEnd);
@@ -651,6 +670,14 @@ fn text_matches(expected: &str, actual: &str) -> bool {
             }
             SiteEnd::SummaryItemEnd => {
                 summary_item_len(rest).filter(|&len| is_runtime_error_message(&rest[..len]))
+            }
+            SiteEnd::JsonStringEnd => {
+                rest.strip_suffix(HANDLER_ERROR_CLOSE)
+                    .map(str::len)
+                    .filter(|&len| {
+                        serde_json::from_str::<String>(&format!("\"{}\"", &rest[..len]))
+                            .is_ok_and(|message| is_runtime_error_message(&message))
+                    })
             }
             SiteEnd::ItemClose => rest
                 .find(AND_OR_ITEM_CLOSE)
