@@ -103,3 +103,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: needs fixes — 12 baseRef `check_suite`/`status` tests were marked "not observable" although the merge action shows their result; the gatekeeper's path-encoding condition (decision 1) is not met by label listings. Rulings: the 12 tests are deferred to Task 12 (merge action with `check_suite`/`status` payloads); the path-encoding condition is owned by Task 12 (labels action request paths such as `DELETE …/labels/{name}`) and Task 13 (`CONFIG_PATH` with special characters). Misleading names fixed. Re-review: approved.
 - Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR — the open items become plan checklist items for Tasks 12, 13 and 18 (`deferred:` rows count as incomplete at the phase-1 exit); user-object boilerplate and recorder brace filters are follow-ups.
 - REVIEW-LOOP: REQUIRED — 72 new goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 19 — plan amendment: carried items for Tasks 12, 13 and 18
+- Pair reviewer: 0 BLOCKING, 0 MAJOR, 1 MINOR (the GitHub-client decision must be in the plan, not only here); fixed in Task 18 Step 7.
+- REVIEW-LOOP: NOT REQUIRED — plan text only.

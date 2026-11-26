@@ -305,6 +305,10 @@ Common steps for each task (do not repeat per area):
 | 13 | configuration, settings, flex, interceptors, github api, context/eventAware | `configuration/**`, `settings/**`, `flex/**`, `interceptors/**`, `github/**`, top-level files in `unit/` | env vars `CONFIG_PATH`, `SETTINGS_PATH`, `USE_*`; org-level files |
 | 14 | runtime surface | `reference/mergeable/scheduler/test.js`; no JS tests for the rest | scheduler via `MERGEABLE_TEST_FAKE_TIMERS=scheduler` + `/__harness/tick`; `NODE_ENV=development` 2 s interval; cache memory + Redis (testcontainers `redis:7` pinned digest, incl. the `CACHE_REDIS_HOST`-as-password bug); `/metrics` and `/github-ratelimit/:id` with `ENABLE_*`=`true` vs other values; webhook endpoint error responses; `/ping`; `WEBHOOK_PROXY_URL` against a local fake SSE endpoint |
 
+Carried into Tasks 12 and 13 (review-log checkpoints 15–18):
+- Task 12: scenarios whose request paths contain special characters (space, `#`, `/`, non-ASCII), e.g. the labels action's `DELETE …/labels/{name}` — divergence decision 1 condition; `check_suite` and `status` payload fixtures (built from GitHub's webhook schema) and the 12 baseRef tests deferred from Task 10.2, observed through the merge action; the action-error comment becomes a §5.4 error site when a scenario reaches it.
+- Task 13: a `CONFIG_PATH` with special characters (decision 1 condition); app JWT validity after scheduler ticks.
+
 For Task 14:
 - The metrics golden keeps mergeable's gauges and the HTTP request metrics' names, labels, bucket boundaries and `_count`; one rule removes `nodejs_*`/`process_*` lines (pre-approved, design §2) and one replaces only timing-derived values (`http_request_duration_seconds_bucket` counts, `_sum`) with `<timing>`; each rule gets a self-test proving a changed label or `_count` is still detected.
 - Scheduler scenarios set `DISABLE_DELAY`, except one scenario per value class proving JS semantics of `delay: !process.env.DISABLE_DELAY` (`"false"` also disables the delay → `BUGS.md` entry); the random-delay branch gets a coverage justification (non-deterministic `Math.random`).
@@ -346,7 +350,7 @@ For Task 14:
 - [ ] **Step 1:** `cargo xtask record --check` twice → exit 0 both times.
 - [ ] **Step 2:** `MERGEABLE_SUT=js cargo test -p harness --test scenarios` → all pass (runner vs live JS, design §5.7).
 - [ ] **Step 3:** `cargo test -p harness --test self_test` → all pass.
-- [ ] **Step 4:** `cargo xtask coverage` → exit 0 (every uncovered line justified).
-- [ ] **Step 5:** `TRACEABILITY.md` has a row for every JS test case, counting each row of the 8 `test.each` tables separately (verify with a script that parses the reference tests including `test.each` tables; rows == cases) and `doc-coverage.md` covers all 52 rst files.
+- [ ] **Step 4:** `cargo xtask coverage --jobs <cpus>` → exit 0 (every uncovered line justified); wire it and the double `record --check` (Step 1, also the guard for crashes that first appear after two surviving runs) into the `harness-js` CI job.
+- [ ] **Step 5:** `TRACEABILITY.md` has a row for every JS test case and no row is `deferred:` (deferred rows count as incomplete), counting each row of the 8 `test.each` tables separately (verify with a script that parses the reference tests including `test.each` tables; rows == cases) and `doc-coverage.md` covers all 52 rst files.
 - [ ] **Step 6:** `cargo xtask corpora --check` → exit 0. `cargo xtask ci` → exit 0.
-- [ ] **Step 7:** Pair-reviewer checkpoint with the whole phase as scope; report results to the user; tag nothing (the only tag is `parity-2.17.3` at the end of phase 2). Then write the phase-2 plan.
+- [ ] **Step 7:** Pair-reviewer checkpoint with the whole phase as scope; report results to the user; tag nothing (the only tag is `parity-2.17.3` at the end of phase 2). Resolve the design §6.2 GitHub-client decision with the user first (octocrab depends on chrono, RUSTSEC-2026-0543 unmaintained, review-log checkpoint 16), then write the phase-2 plan.
