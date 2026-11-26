@@ -91,3 +91,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: needs fixes — list items built from one fixture element shared ids, urls and values GitHub never sends. Fixed: distinct ids/node_ids/shas per element, neutral templates, a check over every scenario, schema validation of every resolved fixture body with named exceptions.
 - Pair reviewer: 0 BLOCKING; 1 MAJOR on the design, not this commit — design §6.2's octocrab carries the chrono advisory into the port; open design decision for the user before the phase-2 plan.
 - REVIEW-LOOP: REQUIRED — stub resolution decides every golden; the task reviewer re-reviews the complete staged set including this entry; result in commit body.
+
+## Checkpoint 17 — Node module-resolution text and and/or error items
+- Change: `node_module_error` masks Node's "Cannot find module … Require stack" at mergeable's error sites (design §5.4 runtime text, controller ruling); V8 masking extended to and/or error items; `missing_module` scenario added (BUG-005); all other goldens unchanged.
+- Task 6 reviewer: approved; minor: "Error occurred: " added to the mergeable-authored list.
+- Pair reviewer: 0 BLOCKING, 1 MAJOR (`missing_module` still had the pre-fixture stubs); fixed with the preset, and the loader now rejects a successful check-run create/update stub without `body_fixture`.
+- REVIEW-LOOP: REQUIRED — normalization and comparison logic plus a new golden; the Task 6 reviewer confirms the staged set including this entry.

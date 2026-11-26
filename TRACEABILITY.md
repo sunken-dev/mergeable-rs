@@ -5,7 +5,7 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 | JS test | Scenario ids / not observable |
 |---|---|
 | validators/options_processor/options.test.js::return correct output if all inputs are valid | validators/options/mixed_rules_pass |
-| validators/options_processor/options.test.js::return error if unsupported options are provided | validators/options/unsupported_option; pending: missing_module (normalizer extension) |
+| validators/options_processor/options.test.js::return error if unsupported options are provided | validators/options/unsupported_option, validators/options/missing_module |
 | validators/options_processor/options.test.js::return raw output if returnRawOutput is set to true | not observable: returnRawOutput only changes the return type of options.process, which validators (and/or processor, approvals) consume internally; the effect is covered by the and_*, or_* and required_* scenarios |
 | validators/options_processor/options/and.test.js::return pass if input begins with the rule | validators/options/and_pass |
 | validators/options_processor/options/and.test.js::return fail if input does not begins with the rule | validators/options/and_fail |

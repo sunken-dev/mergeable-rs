@@ -416,12 +416,44 @@ fn validate_racy_reads(scenario: &Scenario, path: &Path) -> Result<(), ScenarioE
     Ok(())
 }
 
+/// Whether `request` matches check-run creates (`POST /repos/{o}/{r}/check-runs`)
+/// or updates (`PATCH /repos/{o}/{r}/check-runs/{id}`). Their successful
+/// responses must come from the recorded GitHub fixtures, so the ids and
+/// shape the SUT reads back stay realistic.
+fn is_check_run_write(request: &RequestMatcher) -> bool {
+    let Some(repo_path) = request.path.strip_prefix("/repos/") else {
+        return false;
+    };
+    let segments: Vec<&str> = repo_path.split('/').collect();
+    match (
+        request.method.to_ascii_uppercase().as_str(),
+        segments.as_slice(),
+    ) {
+        ("POST", [_, _, "check-runs"]) => true,
+        ("PATCH", [_, _, "check-runs", id]) => !id.is_empty(),
+        _ => false,
+    }
+}
+
 /// Replaces every fixture-based body of `stubs` by the body it describes.
+/// A successful check-run create or update response must use `body_fixture`.
 ///
 /// Fails with the location (`<list>[i].responses[j]`) and the problem.
 fn resolve_bodies(stubs: &mut [Stub], list: &str) -> Result<(), (String, String)> {
     for (index, stub) in stubs.iter_mut().enumerate() {
+        let check_run_write = is_check_run_write(&stub.request);
         for (position, response) in stub.responses.iter_mut().enumerate() {
+            let at = || format!("{list}[{index}].responses[{position}]");
+            if check_run_write
+                && (200..300).contains(&response.status)
+                && response.body_fixture.is_none()
+            {
+                return Err((
+                    at(),
+                    "a successful check-run create or update needs `body_fixture` (checks.create, checks.update)"
+                        .into(),
+                ));
+            }
             resolve_body(response)
                 .map_err(|problem| (format!("{list}[{index}].responses[{position}]"), problem))?;
         }
@@ -1290,6 +1322,63 @@ mod tests {
         format!(
             "stubs:\n  - request: {{method: GET, path: /a}}\n    responses:\n      - {response}\n"
         )
+    }
+
+    fn check_run_stub(method: &str, path: &str, response: &str) -> String {
+        format!(
+            "stubs:\n  - request: {{method: {method}, path: {path}}}\n    responses:\n      - {response}\n"
+        )
+    }
+
+    #[test]
+    fn inline_successful_check_run_stub_is_rejected() {
+        for (name, method, path) in [
+            ("inline_create.yml", "POST", "/repos/o/r/check-runs"),
+            ("inline_update.yml", "PATCH", "/repos/o/r/check-runs/4"),
+        ] {
+            let path = scratch(
+                name,
+                &check_run_stub(method, path, "{status: 200, body: {id: 4}}"),
+            );
+            let message = load(&path).unwrap_err().to_string();
+            assert!(
+                message.contains("stubs[0].responses[0]") && message.contains("body_fixture"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn check_run_stub_with_fixture_or_error_status_is_accepted() {
+        for (name, method, path, response) in [
+            (
+                "fixture_create.yml",
+                "POST",
+                "/repos/o/r/check-runs",
+                "{status: 201, body_fixture: checks.create}",
+            ),
+            (
+                "fixture_update.yml",
+                "PATCH",
+                "/repos/o/r/check-runs/4",
+                "{status: 200, body_fixture: checks.update}",
+            ),
+            (
+                "error_create.yml",
+                "POST",
+                "/repos/o/r/check-runs",
+                "{status: 500, body: {message: boom}}",
+            ),
+            (
+                "other_path.yml",
+                "POST",
+                "/repos/o/r/check-runs/4/rerequest",
+                "{status: 201, body: {}}",
+            ),
+        ] {
+            let path = scratch(name, &check_run_stub(method, path, response));
+            load(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
     }
 
     #[test]

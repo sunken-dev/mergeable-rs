@@ -14,7 +14,10 @@
 //! - a `{{{details.error}}}` line, `Error : <js-error>` at the start of a line
 //!   (after indentation): the message runs to the end of the line;
 //! - the first line of the stack fenced by the internal-error path, directly
-//!   followed by `<js-stack>`: the message runs to the end of the line.
+//!   followed by `<js-stack>`: the message runs to the end of the line;
+//! - an item `\n- <js-error> \n` of an errored and/or description
+//!   (`:heavy_exclamation_mark: ***Error occurred: \n`): the message runs to the
+//!   item's closing ` \n`.
 //!
 //! A golden `<js-stack>` directly before that fence's close (with only the
 //! stack's first line since its open) stands for any text, possibly empty, up
@@ -29,8 +32,9 @@ use crate::expected::{
     DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
 };
 use crate::normalize::{
-    DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE,
-    STACK_OPEN, is_mergeable_authored,
+    AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
+    ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE, STACK_OPEN,
+    is_mergeable_authored,
 };
 
 /// The fake a request was sent to.
@@ -524,6 +528,8 @@ enum SiteEnd {
     LineEnd,
     /// At the next [`STACK_CLOSE`]; any stack text, possibly empty.
     StackClose,
+    /// At the next [`AND_OR_ITEM_CLOSE`]; a runtime error message.
+    ItemClose,
 }
 
 /// The first golden placeholder at an error site at or after `from`: its offset, its length and
@@ -553,6 +559,15 @@ fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
     if before.ends_with(STACK_OPEN) && after.starts_with(JS_STACK) {
         return Some(SiteEnd::LineEnd);
     }
+    if before.ends_with(&format!("\n{AND_OR_ITEM_OPEN}"))
+        && after.starts_with(AND_OR_ITEM_CLOSE)
+        && let Some(open) = before.rfind(ERROR_DESCRIPTION_OPEN)
+    {
+        let description = &before[open + ERROR_DESCRIPTION_OPEN.len()..];
+        if description.starts_with(AND_OR_ERROR_OPEN) && !description.contains(DESCRIPTION_CLOSE) {
+            return Some(SiteEnd::ItemClose);
+        }
+    }
     let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
     let at_line_start = before[line_start..]
         .strip_suffix(ERROR_LINE_LABEL)
@@ -575,6 +590,9 @@ fn text_matches(expected: &str, actual: &str) -> bool {
             SiteEnd::LineEnd => Some(rest.find('\n').unwrap_or(rest.len()))
                 .filter(|&len| is_runtime_error_message(&rest[..len])),
             SiteEnd::StackClose => rest.find(STACK_CLOSE),
+            SiteEnd::ItemClose => rest
+                .find(AND_OR_ITEM_CLOSE)
+                .filter(|&len| is_runtime_error_message(&rest[..len])),
         };
         let Some(len) = len else {
             return false;

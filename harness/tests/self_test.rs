@@ -570,7 +570,7 @@ fn rule_js_error_name_near_miss_kept() {
 }
 
 /// The check-run text of mergeable's internal-error path (reference
-/// lib/flex/lib/processWorkflow.js) with the fenced §stack§.
+/// lib/flex/lib/processWorkflow.js) with the fenced `stack`.
 fn internal_error_text(stack: &str) -> String {
     format!(
         " * :heavy_exclamation_mark: ***Internal error!***\n\
@@ -622,6 +622,96 @@ fn js_stack_golden_rejects_mergeable_authored_header() {
     find_body_diff(
         &compare_internal_error("Validators have thrown x").expect_err("mergeable text matched"),
     );
+}
+
+#[test]
+fn rule_node_module_error_near_miss_kept() {
+    let site = |module: &str, path: &str| {
+        format!(
+            "note: Cannot find module '{module}'\n\
+             \x20* :x: ***Cannot find module '{module}'***\n\
+             \x20* :heavy_exclamation_mark: ***Error occurred: \n\
+             - Cannot find module 'x'\nRequire stack:\n- {path} \n\
+             - Input type invalid, expected string as input \n***\n"
+        )
+    };
+    let changed = site("b", "lib/b.js");
+    assert_eq!(text_near_miss(&site("a", "lib/a.js"), &changed), changed);
+}
+
+/// Normalized check-run text with an `Error occurred` description listing `items`.
+fn and_or_error(items: &[&str]) -> Expected {
+    let body: String = items.iter().flat_map(|item| ["- ", item, " \n"]).collect();
+    let mut run = observed();
+    run.requests[PATCH_INDEX].body = Some(check_run_text(&format!(
+        " * :heavy_exclamation_mark: ***Error occurred: \n{body}***\n       Input : some title\n"
+    )));
+    normalize(run, &ctx())
+}
+
+#[test]
+fn and_or_js_error_golden_matches_any_runtime_message_per_item() {
+    let golden = and_or_error(&[
+        "Input type invalid, expected string as input",
+        "Cannot find module './options/team'\nRequire stack:\n- /app/lib/validators/options_processor/options.js\n- /app/index.js",
+    ]);
+    let rust = and_or_error(&[
+        "Input type invalid, expected string as input",
+        "unknown option 'team'",
+    ]);
+    assert_eq!(
+        compare(&golden, &rust, Side::Port { undefined: false }),
+        Ok(())
+    );
+    for wrong in [
+        and_or_error(&[
+            "Input type invalid, expected string as input",
+            "Failed to run the test",
+        ]),
+        and_or_error(&[
+            "Input type invalid, expected array as input",
+            "unknown option 'team'",
+        ]),
+        and_or_error(&["Input type invalid, expected string as input"]),
+    ] {
+        find_body_diff(&mismatches(&golden, &wrong));
+    }
+}
+
+#[test]
+fn and_or_mergeable_authored_item_next_to_v8_item_kept() {
+    let items = |authored: &str| {
+        format!(
+            " * :heavy_exclamation_mark: ***Error occurred: \n\
+             - x is not a function \n\
+             - {authored} \n***\n"
+        )
+    };
+    let changed = items("Input type invalid, expected array as input");
+    assert_eq!(
+        text_near_miss(
+            &items("Input type invalid, expected string as input"),
+            &changed
+        ),
+        changed.replace("x is not a function", "<js-error>")
+    );
+}
+
+#[test]
+fn and_or_v8_item_golden_matches_any_runtime_message() {
+    let golden = and_or_error(&[
+        "Cannot read properties of undefined (reading 'x')",
+        "TypeError",
+    ]);
+    let rust = and_or_error(&["no field x", "validator failed"]);
+    assert_eq!(
+        compare(&golden, &rust, Side::Port { undefined: false }),
+        Ok(())
+    );
+    find_body_diff(&mismatches(
+        &golden,
+        &and_or_error(&["no field x", "Failed to run the test"]),
+    ));
 }
 
 #[test]

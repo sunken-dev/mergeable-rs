@@ -48,12 +48,22 @@ pub(crate) const JS_STACK: &str = "<js-stack>";
 pub(crate) const STACK_OPEN: &str = "This is a mergeable bug, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new\n\n```\n";
 /// What closes the fenced stack.
 pub(crate) const STACK_CLOSE: &str = "\n```";
+/// How the and/or option processor (reference
+/// `lib/validators/options_processor/options/lib/andOrProcessor.js:32-39`)
+/// starts an errored description; each errored item follows as
+/// [`AND_OR_ITEM_OPEN`] `<description>` [`AND_OR_ITEM_CLOSE`].
+pub(crate) const AND_OR_ERROR_OPEN: &str = "Error occurred: \n";
+/// What starts an errored and/or item.
+pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
+/// What ends an errored and/or item.
+pub(crate) const AND_OR_ITEM_CLOSE: &str = " \n";
 /// Names of mergeable's own error classes (reference `lib/errors/`).
 const MERGEABLE_ERROR_NAMES: [&str; 2] = ["UnSupportedSettingError", "TeamNotFoundError"];
 /// Starts of the error descriptions and thrown `Error` messages mergeable
 /// authors (reference `lib/`: `constructError`/`constructErrorOutput`
 /// descriptions, `*_ERROR` constants and `throw ...Error(...)` texts).
-const MERGEABLE_ERROR_PREFIXES: [&str; 18] = [
+const MERGEABLE_ERROR_PREFIXES: [&str; 19] = [
+    "Error occurred: ",
     "Failed to ",
     "Input type invalid",
     "Input type is an object and requires providing a",
@@ -217,6 +227,11 @@ pub const RULES: &[Rule] = &[
         name: "js_stack",
         reason: "the stack fenced by the internal-error path (reference lib/flex/lib/processWorkflow.js:122-123) is Node.js runtime text (design section 2 non-goal)",
         apply: js_stack,
+    },
+    Rule {
+        name: "node_module_error",
+        reason: "Node's module-resolution error (Cannot find module plus its Require stack of container paths) is runtime text (design section 5.4); masked at error sites, and/or items (andOrProcessor.js:32-39) included",
+        apply: node_module_error,
     },
     Rule {
         name: "yaml_error",
@@ -434,19 +449,103 @@ fn replace_base(text: &str, base: &str, placeholder: &str) -> String {
 
 fn js_error(observed: &mut Observed, _: &NormalizeCtx) {
     rewrite_texts(observed, |text| {
-        mask_error_lines(&mask_bold_descriptions(text, is_v8_message), is_v8_error)
+        let text = mask_one_line_and_or_items(text, is_v8_message);
+        mask_error_lines(&mask_bold_descriptions(&text, is_v8_message), is_v8_error)
     });
 }
 
 fn js_error_name(observed: &mut Observed, _: &NormalizeCtx) {
     let is_name = |text: &str| V8_ERROR_NAMES.contains(&text);
     rewrite_texts(observed, |text| {
-        mask_error_lines(&mask_bold_descriptions(text, is_name), is_name)
+        let text = mask_one_line_and_or_items(text, is_name);
+        mask_error_lines(&mask_bold_descriptions(&text, is_name), is_name)
     });
 }
 
 fn js_stack(observed: &mut Observed, _: &NormalizeCtx) {
     rewrite_texts(observed, mask_stacks);
+}
+
+fn node_module_error(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_texts(observed, mask_node_module_errors);
+}
+
+/// Length of the Node module-resolution error at the start of `text`:
+/// `Cannot find module '<x>'`, optionally followed by its `Require stack:`
+/// of absolute paths, one `- <path>` line each.
+fn node_module_error_len(text: &str) -> Option<usize> {
+    static NODE_MODULE_ERROR: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^Cannot find module '[^'\n]*'(?:\nRequire stack:(?:\n- /\S*)+)?")
+            .expect("valid regex")
+    });
+    NODE_MODULE_ERROR.find(text).map(|found| found.end())
+}
+
+/// Masks Node module-resolution errors in errored descriptions: a whole
+/// description, or an and/or item.
+fn mask_node_module_errors(text: &str) -> String {
+    mask_errored_descriptions(text, |description| {
+        if node_module_error_len(description) == Some(description.len()) {
+            JS_ERROR.to_owned()
+        } else {
+            mask_and_or_items(description, node_module_error_len)
+        }
+    })
+}
+
+/// Rewrites each errored description ([`ERROR_DESCRIPTION_OPEN`] …
+/// [`DESCRIPTION_CLOSE`]) with `mask`.
+fn mask_errored_descriptions(text: &str, mask: impl Fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(ERROR_DESCRIPTION_OPEN) {
+        let start = open + ERROR_DESCRIPTION_OPEN.len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(close) = rest.find(DESCRIPTION_CLOSE) else {
+            break;
+        };
+        out.push_str(&mask(&rest[..close]));
+        rest = &rest[close..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// In an and/or error description, replaces each item whose text is runtime
+/// text with `<js-error>`. `runtime_len` gives the length of the runtime text
+/// at the start of an item, if any; it must end where the item does.
+fn mask_and_or_items(description: &str, runtime_len: impl Fn(&str) -> Option<usize>) -> String {
+    let Some(mut items) = description.strip_prefix(AND_OR_ERROR_OPEN) else {
+        return description.to_owned();
+    };
+    let mut out = AND_OR_ERROR_OPEN.to_owned();
+    while let Some(item) = items.strip_prefix(AND_OR_ITEM_OPEN) {
+        let runtime = runtime_len(item).filter(|&len| item[len..].starts_with(AND_OR_ITEM_CLOSE));
+        let (len, text) = match runtime {
+            Some(len) => (len, JS_ERROR),
+            None => match item.find(AND_OR_ITEM_CLOSE) {
+                Some(len) => (len, &item[..len]),
+                None => break,
+            },
+        };
+        out.push_str(AND_OR_ITEM_OPEN);
+        out.push_str(text);
+        out.push_str(AND_OR_ITEM_CLOSE);
+        items = &item[len + AND_OR_ITEM_CLOSE.len()..];
+    }
+    out.push_str(items);
+    out
+}
+
+/// Masks one-line and/or items for which `is_runtime` holds.
+fn mask_one_line_and_or_items(text: &str, is_runtime: impl Fn(&str) -> bool + Copy) -> String {
+    mask_errored_descriptions(text, |description| {
+        mask_and_or_items(description, |item| {
+            let len = item.find(AND_OR_ITEM_CLOSE)?;
+            (!item[..len].contains('\n') && is_runtime(&item[..len])).then_some(len)
+        })
+    })
 }
 
 /// Whether `error` renders a V8 error: `<name>: <message>` or a bare message.
@@ -1036,6 +1135,104 @@ mod tests {
         assert_eq!(text_after_normalize(&text), text);
         let outside = "    at validate (/app/lib/validators/title.js:12:3)\n";
         assert_eq!(text_after_normalize(outside), outside);
+    }
+
+    /// The check-run text of the recorded golden of
+    /// `validators/options/missing_module` (reference andOrProcessor.js:32-39).
+    const MISSING_MODULE_TEXT: &str = "#### :heavy_exclamation_mark: Validator: TITLE\n\
+        Status ERROR\n \
+        * :heavy_exclamation_mark: ***Error occurred: \n\
+        - Cannot find module './options/team'\n\
+        Require stack:\n\
+        - /app/lib/validators/options_processor/options.js\n\
+        - /app/lib/validators/validator.js\n\
+        - /app/lib/validators/title.js\n\
+        - /app/lib/register.js\n\
+        - /app/lib/flex/lib/processWorkflow.js\n\
+        - /app/lib/interceptors/push.js\n\
+        - /app/lib/interceptors/index.js\n\
+        - /app/lib/flex/flex.js\n\
+        - /app/lib/mergeable.js\n\
+        - /app/index.js \n\
+        ***\n       Input : some title\n";
+
+    #[test]
+    fn node_module_error_placeholdered_in_and_or_description() {
+        assert_eq!(
+            text_after_normalize(MISSING_MODULE_TEXT),
+            "#### :heavy_exclamation_mark: Validator: TITLE\n\
+             Status ERROR\n \
+             * :heavy_exclamation_mark: ***Error occurred: \n\
+             - <js-error> \n\
+             ***\n       Input : some title\n"
+        );
+        assert_eq!(
+            text_after_normalize(
+                " * :heavy_exclamation_mark: ***Error occurred: \n\
+                 - Input type invalid, expected string as input \n\
+                 - Cannot find module 'x'\nRequire stack:\n- /app/a.js \n\
+                 - Cannot find module 'y' \n***"
+            ),
+            " * :heavy_exclamation_mark: ***Error occurred: \n\
+             - Input type invalid, expected string as input \n\
+             - <js-error> \n\
+             - <js-error> \n***"
+        );
+    }
+
+    #[test]
+    fn and_or_error_description_is_mergeable_authored() {
+        assert!(is_mergeable_authored("Error occurred: \n- foo \n"));
+        assert!(is_mergeable_authored("Error occurred: "));
+        assert!(!is_mergeable_authored("Error occurred while parsing"));
+    }
+
+    #[test]
+    fn v8_error_placeholdered_in_and_or_items() {
+        assert_eq!(
+            text_after_normalize(
+                " * :heavy_exclamation_mark: ***Error occurred: \n\
+                 - Input type invalid, expected string as input \n\
+                 - Cannot read properties of undefined (reading 'x') \n\
+                 - TypeError \n\
+                 - Error \n\
+                 - Validators have thrown TypeError: x is not a function \n***\n\
+                 - Cannot read properties of undefined (reading 'y') \n"
+            ),
+            " * :heavy_exclamation_mark: ***Error occurred: \n\
+             - Input type invalid, expected string as input \n\
+             - <js-error> \n\
+             - <js-error> \n\
+             - Error \n\
+             - Validators have thrown TypeError: x is not a function \n***\n\
+             - Cannot read properties of undefined (reading 'y') \n"
+        );
+    }
+
+    #[test]
+    fn node_module_error_placeholdered_as_whole_description() {
+        for message in [
+            "Cannot find module './options/team'",
+            "Cannot find module './options/team'\nRequire stack:\n- /app/lib/validators/options_processor/options.js\n- /app/index.js",
+        ] {
+            assert_eq!(
+                text_after_normalize(&format!(" * :heavy_exclamation_mark: ***{message}***\n")),
+                " * :heavy_exclamation_mark: ***<js-error>***\n",
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn node_module_error_text_outside_an_error_site_kept() {
+        for kept in [
+            "Cannot find module 'x'\nRequire stack:\n- /app/a.js\n",
+            " * :x: ***Cannot find module 'x'***\n",
+            " * :heavy_exclamation_mark: ***Error occurred: \n- Cannot find module 'x'\nRequire stack:\n- app/relative.js \n***",
+            " * :heavy_exclamation_mark: ***Failed to x: Cannot find module 'x'***\n",
+        ] {
+            assert_eq!(text_after_normalize(kept), kept);
+        }
     }
 
     #[test]
