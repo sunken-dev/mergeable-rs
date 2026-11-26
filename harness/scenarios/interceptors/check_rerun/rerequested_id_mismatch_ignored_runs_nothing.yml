@@ -1,0 +1,56 @@
+source:
+  - "js:__tests__/unit/interceptors/checkReRun.test.js::#possibleInjection"
+notes: "The delivery is the rerequested check run of Mergeable's own check (fixture check_run.payload): its output text ends with the serialized meta data (id 4, pull_request, edited). The check run id (5) differs from the id in the meta data (4): treated as a possible injection, no pull request is fetched."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.*
+          validate:
+            - do: title
+              begins_with:
+                match: ['feat', 'test', 'chore']
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49
+    responses:
+      - status: 200
+        body_fixture: pulls.get
+events:
+  - event: check_run
+    fixture: check_run.payload
+    patch: {"check_run":{"id":5}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

@@ -153,7 +153,7 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 
 - Kind: behaviour
 - Found in: reference/mergeable/lib/interceptors/push.js:25 (`Configuration.instanceWithContext(context)`), reference/mergeable/lib/configuration/configuration.js:119-123 (`context.globalSettings.use_config_from_pull_request`), reference/mergeable/lib/flex/flex.js:16-19 (interceptors run before `context.globalSettings` is set)
-- Scenario(s): configuration/cache/config_cache_push_adding_config_refetches_fail (the `GET /pulls` stub of the Push interceptor stays unused: no request lists the pull requests of the branch)
+- Scenario(s): interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing, configuration/cache/config_cache_push_adding_config_refetches_fail (the `GET /pulls` stub of the Push interceptor stays unused: no request lists the pull requests of the branch)
 - Behaviour (JS 2.17.3): the interceptor loads the config before the settings are fetched, so `fetchConfigFile` reads a property of `undefined` and throws. `instanceWithContext` catches it and returns a config with a GitHub API error; `logAndProcessConfigErrors` ignores events that are not supported by the checks action (`push`), so the failure is silent. A push that adds or modifies the config file therefore never lists the pull requests of the branch and never re-runs their checks. The main flow still processes the push delivery (it drops and reloads the cached config), which is why the config cache is refreshed. INFERENCE from the recorded requests (the TypeError itself is not visible on the wire).
 - Expected per docs: `docs/configuration.rst:241-243` ("If config file is changed in base branch, all the PR against the base branch will be re ran using the changed config file"; the app listens for `push`).
 - Status: preserved (phase 2)
@@ -210,4 +210,13 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Scenario(s): validators/project/issues_event_internal_error; the issues half of configuration/v1/advanced_config_pull_requests_and_issues_fail leaves the validator out because of it
 - Behaviour (JS 2.17.3): for an `issues` delivery `getPayload` returns the issue, which has no `head`, so `extractIssueIdsFromCards` throws a TypeError. The rule's error action posts the default issues error comment with the validator "INTERNAL ERROR" and a fenced stack trace (V8 text, masked by the js_stack rule). The validator never produces a pass or fail for issues.
 - Expected per docs: `docs/validators/project.rst:17` lists `issues.*` among the supported events.
+- Status: preserved (phase 2)
+
+## BUG-024: the Invalid Filters check run name carries the "Mergeable: " prefix twice
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/flex/lib/processWorkflow.js:55 (`name: createCheckName(rule.name)`), reference/mergeable/lib/actions/checks.js:10 (`params.name = createCheckName(params.name)` in `createChecks`, called by `Checks.run`), reference/mergeable/lib/actions/lib/createCheckName.js
+- Scenario(s): filters/filter/rejecting_filter_cancels_check_run_error
+- Behaviour (JS 2.17.3): when a filter promise rejects, processWorkflow posts the cancelled "Invalid Filters" check run through `Checks.run`, which applies `createCheckName` to a name that already went through it. A rule named "Author gate" gets the check name "Mergeable: Mergeable: Author gate"; a rule without a name gets "Mergeable: Mergeable". Every other check run uses one prefix ("Mergeable: <rule name>" or "Mergeable"). INFERENCE (not verified on GitHub): the doubled name makes this run a separate check, not the rule's check.
+- Expected per docs: `docs/configuration.rst:44` (`name: check name A`): the rule's `name` is the name of its check run; a doubled prefix is not described. Every other check run of a named rule has the single prefix (for example actions/checks scenarios).
 - Status: preserved (phase 2)

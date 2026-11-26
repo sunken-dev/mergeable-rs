@@ -1,0 +1,77 @@
+source:
+  - "doc:lib/flex/lib/processWorkflow.js#Invalid Filters"
+bugs: [BUG-024]
+notes: "The author filter given a team id without an organisation (\"noslash\") makes its promise reject (teams.js: each team id needs to be given in org/team_slug), which processWorkflow reports as a cancelled check run titled \"Invalid Filters\" named after the rule; the rule's validators do not run. The check run name carries the prefix twice (BUG-024)."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.opened
+          name: Author gate
+          filter:
+            - do: author
+              team: noslash
+          validate:
+            - do: title
+              must_include:
+                regex: never-in-title
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"action":"opened"}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: cancelled
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: "Mergeable: Mergeable: Author gate"
+      output:
+        summary: "Error: each team id needs to be given in 'org/team_slug'"
+        title: Invalid Filters
+      status: completed
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

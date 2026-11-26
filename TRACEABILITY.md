@@ -359,9 +359,9 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | filters/baseRef.test.js::should pass with expected baseRef | filters/baseRef/must_include_pass |
 | filters/baseRef.test.js::should fail with excluded baseRef | filters/baseRef/must_exclude_fail |
 | filters/baseRef.test.js::should pass with excluded baseRef | filters/baseRef/must_exclude_other_pass |
-| filters/filter.test.js::Returns correctly with one supported event | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
-| filters/filter.test.js::Returns correctly with more than one supported event | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
-| filters/filter.test.js::Returns correctly with a wildcard in the event name | deferred: observable only for an event the filter does not support (e.g. an issues event with the author filter, which is then skipped and the rule runs); needs an issues payload fixture and the eventAware tests — Task 13 |
+| filters/filter.test.js::Returns correctly with one supported event | filters/filter/supported_event_issues_opened_filter_runs_nothing_posted, filters/filter/unsupported_event_issues_opened_filter_skipped_fail; the JS test uses a Filter instance listing only issues.opened, which no real filter does (the author filter supports pull_request.* and pull_request_review.*, the payload filter also issues.* and issue_comment.*) |
+| filters/filter.test.js::Returns correctly with more than one supported event | filters/filter/supported_event_issues_opened_filter_runs_nothing_posted, filters/filter/supported_event_pull_request_labeled_filter_runs_nothing_posted |
+| filters/filter.test.js::Returns correctly with a wildcard in the event name | filters/filter/wildcard_event_pull_request_labeled_author_filter_runs_nothing_posted, filters/filter/wildcard_event_issues_milestoned_author_filter_skipped_fail |
 | filters/filter.test.js::throw error if the type mismatch | filters/filter/type_mismatch_error, filters/filter/valid_types_fail |
 | filters/filter.test.js::throw error if unknown type | filters/filter/unsupported_option_error, filters/filter/valid_types_fail |
 | filters/filter.test.js::nested settings work | filters/filter/nested_unsupported_option_error, filters/filter/nested_valid_options_fail |
@@ -548,3 +548,29 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | settings/settings.test.js::check settings cache | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
 | settings/settings.test.js::check settings cache fetch | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
 | settings/settings.test.js::check settings cache invalidated on push events | settings/push_adding_settings_does_not_drop_cached_settings_fail (BUG-018) |
+| flex/flex.test.js::when event is in configuration | flex/event_in_configuration_fail |
+| flex/flex.test.js::when event is not in configuration | flex/event_not_in_configuration_runs_nothing |
+| flex/flex.test.js::when event is in configuration with multiple whens | flex/multiple_whens_review_event_runs_second_when_fail |
+| flex/flex.test.js::two whens with same events | flex/two_whens_same_events_run_both_fail |
+| flex/flex.test.js::Expect pass action to be triggered on empty validator | flex/empty_validate_pass_action_comment_pass |
+| flex/flex.test.js::Expect fail action to not be triggered on empty validator  | flex/empty_validate_fail_action_not_triggered_pass |
+| flex/flex.test.js::processPreAction works correctly, two whens with same events but different actions | flex/two_whens_same_events_different_actions_fail |
+| flex/flex.test.js::Bad YML | configuration/errors/bad_yml_in_pull_request_config_invalid_configuration |
+| flex/flex.test.js::One When | flex/one_when_custom_checks_on_both_outcomes_pass; the registry being filled lazily is internal (not observable) |
+| flex/flex.test.js::Comma seperated events | flex/comma_separated_events_pull_request_fail, flex/comma_separated_events_issues_pass (headRef, which only supports pull requests, stands in for the mocked issueOnly validator) |
+| flex/flex.test.js::Multiple Whens | flex/multiple_whens_pull_request_then_issues_pass |
+| flex/flex.test.js::isEventInContext is working only for correct event | flex/event_in_context_only_matching_when_runs_pass |
+| flex/flex.test.js::Error handling | flex/validator_error_runs_error_actions_only_error; a validator promise that rejects (the JS test's mock) is reachable through validators/project/issues_event_internal_error (BUG-023) |
+| interceptors/checkReRun.test.js::context is not modified if pre conditions are not met | interceptors/check_rerun/action_created_ignored_runs_nothing, interceptors/check_rerun/rerequested_without_pull_requests_ignored_runs_nothing, interceptors/check_rerun/rerequested_without_output_ignored_runs_nothing, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
+| interceptors/checkReRun.test.js::#possibleInjection | interceptors/check_rerun/rerequested_id_mismatch_ignored_runs_nothing |
+| interceptors/checkReRun.test.js::#process | interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail |
+| interceptors/milestoned.test.js::#valid | interceptors/milestoned/milestoned_on_plain_issue_not_intercepted_runs_nothing, interceptors/milestoned/edited_on_pull_request_not_intercepted_runs_nothing, interceptors/milestoned/milestoned_on_pull_request_runs_pull_request_rules_pass, interceptors/milestoned/demilestoned_on_pull_request_runs_pull_request_rules_fail |
+| interceptors/milestoned.test.js::#process | interceptors/milestoned/milestoned_on_pull_request_runs_pull_request_rules_pass |
+| interceptors/push.test.js::context is not modified if pre conditions are not met | interceptors/push/config_not_touched_runs_nothing, interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing (BUG-017) |
+| interceptors/push.test.js::call processWorkflow with modified context | interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing (BUG-017: JS never lists the pull requests, so processWorkflow is not called per pull request); the config cache effect of the push: configuration/cache/config_cache_push_adding_config_refetches_fail |
+| interceptors/push.test.js::do nothing if `head_commit` property is null | interceptors/push/head_commit_null_runs_nothing |
+| mergeable.test.js::starting in dev mode and flexed correctly | deferred: the scheduler interval of 2000 ms in development mode is visible only through the scheduler's repeated runs; that flex() is called once is internal — Task 14 |
+| mergeable.test.js::starting in production mode and flexed correctly | deferred: the scheduler interval of one hour in production mode is visible only through the scheduler's repeated runs; that flex() receives the robot is internal — Task 14 |
+| metaData.test.js::#deserialize | mergeable/meta_data_with_spaces_is_deserialized_fail, interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail |
+| metaData.test.js::#serialize | the serialized meta data is the last line of every check run text: interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
+| metaData.test.js::#exists | not observable: MetaData.exists has no caller in lib/ |
