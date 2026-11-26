@@ -20,31 +20,7 @@ files:
         use_config_from_pull_request: true
         use_config_cache: false
         use_org_as_default_config: false
-stubs:
-  - request:
-      method: POST
-      path: /repos/shine2lay/MergeableTest/check-runs
-    responses:
-      - status: 200
-        body: {"id":4}
-  - request:
-      method: PATCH
-      path: /repos/shine2lay/MergeableTest/check-runs/4
-    responses:
-      - status: 200
-        body: {"id":4}
-  - request:
-      method: GET
-      path: /repos/shine2lay/MergeableTest/pulls/49/files
-    responses:
-      - status: 200
-        body: []
-  - request:
-      method: GET
-      path: /repos/shine2lay/MergeableTest/issues/49/comments
-    responses:
-      - status: 200
-        body: []
+presets: [pr_payload_flow]
 events:
   - event: pull_request
     fixture: pr.payload

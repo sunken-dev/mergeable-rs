@@ -11,7 +11,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine;
-use percent_encoding::percent_decode_str;
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
@@ -205,6 +205,14 @@ impl FakeServer {
                 stub.request.method,
                 stub.request.path
             );
+            assert!(
+                stub.responses
+                    .iter()
+                    .all(|response| response.body_fixture.is_none()),
+                "stub for {} {} has an unresolved body_fixture; load scenarios with `scenario::load`",
+                stub.request.method,
+                stub.request.path
+            );
         }
         let listener = TcpListener::bind("0.0.0.0:0").expect("bind fake server on 0.0.0.0");
         let server = MockServer::builder()
@@ -253,7 +261,7 @@ impl FakeServer {
                     continue;
                 }
                 let first = *first_served.entry(entry.trigger).or_insert(response);
-                if stub.responses[first] != stub.responses[response]
+                if !stub.responses[first].serves_same_as(&stub.responses[response])
                     && reported.insert(entry.trigger)
                 {
                     conflicts.push(format!(
@@ -387,7 +395,11 @@ impl Handler {
         if matches!(self.kind, Kind::Github)
             && let Some(file) = self.find_file(recorded)
         {
-            return (Answer::Ready(file_response(file, request)), true);
+            let requested_ref = last_value(&recorded.query, "ref");
+            return (
+                Answer::Ready(file_response(file, requested_ref, request)),
+                true,
+            );
         }
         let message = format!("no stub for {} {}", recorded.method, recorded.path);
         let response = ResponseTemplate::new(UNMATCHED_STATUS).set_body_string(message);
@@ -457,13 +469,17 @@ fn token_request_installation(recorded: &RecordedRequest) -> Option<&str> {
         .filter(|id| !id.is_empty() && !id.contains('/'))
 }
 
+/// Parses a GitHub response fixture embedded at compile time.
+fn embedded_fixture(text: &str) -> serde_json::Value {
+    serde_json::from_str(text).expect("embedded GitHub fixture is JSON")
+}
+
 fn token_response(installation: &str) -> ResponseTemplate {
-    ResponseTemplate::new(201).set_body_json(serde_json::json!({
-        "token": format!("{INSTALLATION_TOKEN_PREFIX}{installation}"),
-        "expires_at": "2099-01-01T00:00:00Z",
-        "permissions": {},
-        "repository_selection": "all",
-    }))
+    let mut body = embedded_fixture(include_str!(
+        "../fixtures/github/apps.create-installation-access-token.json"
+    ));
+    body["token"] = format!("{INSTALLATION_TOKEN_PREFIX}{installation}").into();
+    ResponseTemplate::new(201).set_body_json(body)
 }
 
 /// Splits `/repos/{owner}/{repo}/contents/{path}` into `owner/repo` and the decoded path.
@@ -482,7 +498,30 @@ fn split_contents_path(path: &str) -> Option<(String, String)> {
     })
 }
 
-fn file_response(file: &RepoFile, request: &Request) -> ResponseTemplate {
+/// Characters percent-encoded in a path segment of the URLs of a contents response.
+const URL_SEGMENT: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
+
+/// Ref named in the URLs of a contents response when the request names none.
+const DEFAULT_REF: &str = "master";
+
+/// Serves a repository file: raw when the `accept` header asks for it, else the
+/// `repos.get-content.file` fixture describing the file. The fixture's `sha`
+/// is kept (it is not the file's blob sha).
+fn file_response(
+    file: &RepoFile,
+    requested_ref: Option<&str>,
+    request: &Request,
+) -> ResponseTemplate {
     let wants_raw = request
         .headers
         .get_all("accept")
@@ -495,14 +534,39 @@ fn file_response(file: &RepoFile, request: &Request) -> ResponseTemplate {
         );
     }
     let name = file.path.rsplit('/').next().unwrap_or(&file.path);
-    ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "type": "file",
-        "encoding": "base64",
-        "name": name,
-        "path": file.path,
-        "size": file.content.len(),
-        "content": base64::engine::general_purpose::STANDARD.encode(&file.content),
-    }))
+    let git_ref = requested_ref.unwrap_or(DEFAULT_REF);
+    let encoded_path = file
+        .path
+        .split('/')
+        .map(|segment| utf8_percent_encode(segment, URL_SEGMENT).to_string())
+        .collect::<Vec<_>>()
+        .join("/");
+    let repo = &file.repo;
+    let url = format!("https://api.github.com/repos/{repo}/contents/{encoded_path}?ref={git_ref}");
+    let html_url = format!("https://github.com/{repo}/blob/{git_ref}/{encoded_path}");
+    let mut body = embedded_fixture(include_str!(
+        "../fixtures/github/repos.get-content.file.json"
+    ));
+    let git_url = format!(
+        "https://api.github.com/repos/{repo}/git/blobs/{}",
+        body["sha"].as_str().unwrap_or_default()
+    );
+    json_patch::merge(
+        &mut body,
+        &serde_json::json!({
+            "encoding": "base64",
+            "name": name,
+            "path": file.path,
+            "size": file.content.len(),
+            "content": base64::engine::general_purpose::STANDARD.encode(&file.content),
+            "url": url,
+            "html_url": html_url,
+            "git_url": git_url,
+            "download_url": format!("https://raw.githubusercontent.com/{repo}/{git_ref}/{encoded_path}"),
+            "_links": {"self": url, "git": git_url, "html": html_url},
+        }),
+    );
+    ResponseTemplate::new(200).set_body_json(body)
 }
 
 fn stub_matches(stub: &Stub, recorded: &RecordedRequest) -> bool {

@@ -1,0 +1,399 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "oneOf": [
+    {
+      "description": "A list of directory items",
+      "items": {
+        "properties": {
+          "_links": {
+            "properties": {
+              "git": {
+                "format": "uri",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "html": {
+                "format": "uri",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "self": {
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "git",
+              "html",
+              "self"
+            ],
+            "type": "object"
+          },
+          "content": {
+            "type": "string"
+          },
+          "download_url": {
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "git_url": {
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "html_url": {
+            "format": "uri",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "dir",
+              "file",
+              "submodule",
+              "symlink"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "_links",
+          "git_url",
+          "html_url",
+          "download_url",
+          "name",
+          "path",
+          "sha",
+          "size",
+          "type",
+          "url"
+        ],
+        "type": "object"
+      },
+      "title": "Content Directory",
+      "type": "array"
+    },
+    {
+      "description": "Content File",
+      "properties": {
+        "_links": {
+          "properties": {
+            "git": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "html": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "self": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "git",
+            "html",
+            "self"
+          ],
+          "type": "object"
+        },
+        "content": {
+          "type": "string"
+        },
+        "download_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "encoding": {
+          "type": "string"
+        },
+        "git_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "submodule_git_url": {
+          "example": "\"git://example.com/defunkt/dotjs.git\"",
+          "type": "string"
+        },
+        "target": {
+          "example": "\"actual/actual.md\"",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "file"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "_links",
+        "git_url",
+        "html_url",
+        "download_url",
+        "name",
+        "path",
+        "sha",
+        "size",
+        "type",
+        "url",
+        "content",
+        "encoding"
+      ],
+      "title": "Content File",
+      "type": "object"
+    },
+    {
+      "description": "An object describing a symlink",
+      "properties": {
+        "_links": {
+          "properties": {
+            "git": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "html": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "self": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "git",
+            "html",
+            "self"
+          ],
+          "type": "object"
+        },
+        "download_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "symlink"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "_links",
+        "git_url",
+        "html_url",
+        "download_url",
+        "name",
+        "path",
+        "sha",
+        "size",
+        "type",
+        "url",
+        "target"
+      ],
+      "title": "Symlink Content",
+      "type": "object"
+    },
+    {
+      "description": "An object describing a submodule",
+      "properties": {
+        "_links": {
+          "properties": {
+            "git": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "html": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "self": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          "required": [
+            "git",
+            "html",
+            "self"
+          ],
+          "type": "object"
+        },
+        "download_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "submodule_git_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "submodule"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "_links",
+        "git_url",
+        "html_url",
+        "download_url",
+        "name",
+        "path",
+        "sha",
+        "size",
+        "type",
+        "url",
+        "submodule_git_url"
+      ],
+      "title": "Submodule Content",
+      "type": "object"
+    }
+  ]
+}

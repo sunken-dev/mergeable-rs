@@ -1,0 +1,212 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "items": {
+    "description": "Color-coded labels help you categorize and filter your issues (just like labels in Gmail).",
+    "properties": {
+      "archived_at": {
+        "description": "Timestamp indicating when the label was archived, or `null` if it has not been archived.",
+        "example": "2023-01-01T12:00:00Z",
+        "format": "date-time",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "archived_by": {
+        "anyOf": [
+          {
+            "allOf": [
+              {
+                "description": "A GitHub user.",
+                "properties": {
+                  "avatar_url": {
+                    "example": "https://github.com/images/error/octocat_happy.gif",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "events_url": {
+                    "example": "https://api.github.com/users/octocat/events{/privacy}",
+                    "type": "string"
+                  },
+                  "followers_url": {
+                    "example": "https://api.github.com/users/octocat/followers",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "following_url": {
+                    "example": "https://api.github.com/users/octocat/following{/other_user}",
+                    "type": "string"
+                  },
+                  "gists_url": {
+                    "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                    "type": "string"
+                  },
+                  "gravatar_id": {
+                    "example": "41d064eb2195891e12d0413f63227ea7",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "html_url": {
+                    "example": "https://github.com/octocat",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "id": {
+                    "example": 1,
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "login": {
+                    "example": "octocat",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "node_id": {
+                    "example": "MDQ6VXNlcjE=",
+                    "type": "string"
+                  },
+                  "organizations_url": {
+                    "example": "https://api.github.com/users/octocat/orgs",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "received_events_url": {
+                    "example": "https://api.github.com/users/octocat/received_events",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "repos_url": {
+                    "example": "https://api.github.com/users/octocat/repos",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "site_admin": {
+                    "type": "boolean"
+                  },
+                  "starred_at": {
+                    "example": "\"2020-07-09T00:17:55Z\"",
+                    "type": "string"
+                  },
+                  "starred_url": {
+                    "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                    "type": "string"
+                  },
+                  "subscriptions_url": {
+                    "example": "https://api.github.com/users/octocat/subscriptions",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "type": {
+                    "example": "User",
+                    "type": "string"
+                  },
+                  "url": {
+                    "example": "https://api.github.com/users/octocat",
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "user_view_type": {
+                    "example": "public",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "avatar_url",
+                  "events_url",
+                  "followers_url",
+                  "following_url",
+                  "gists_url",
+                  "gravatar_id",
+                  "html_url",
+                  "id",
+                  "node_id",
+                  "login",
+                  "organizations_url",
+                  "received_events_url",
+                  "repos_url",
+                  "site_admin",
+                  "starred_url",
+                  "subscriptions_url",
+                  "type",
+                  "url"
+                ],
+                "title": "Simple User",
+                "type": "object"
+              }
+            ],
+            "description": "The user who archived the label, or `null` if it has not been archived."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "color": {
+        "description": "6-character hex code, without the leading #, identifying the color",
+        "example": "FFFFFF",
+        "type": "string"
+      },
+      "default": {
+        "description": "Whether this label comes by default in a new repository.",
+        "example": true,
+        "type": "boolean"
+      },
+      "description": {
+        "description": "Optional description of the label, such as its purpose.",
+        "example": "Something isn't working",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "id": {
+        "description": "Unique identifier for the label.",
+        "example": 208045946,
+        "format": "int64",
+        "type": "integer"
+      },
+      "name": {
+        "description": "The name of the label.",
+        "example": "bug",
+        "type": "string"
+      },
+      "node_id": {
+        "example": "MDU6TGFiZWwyMDgwNDU5NDY=",
+        "type": "string"
+      },
+      "url": {
+        "description": "URL for the label",
+        "example": "https://api.github.com/repositories/42/labels/bug",
+        "format": "uri",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "node_id",
+      "url",
+      "name",
+      "description",
+      "color",
+      "default",
+      "archived_at",
+      "archived_by"
+    ],
+    "title": "Label",
+    "type": "object"
+  },
+  "type": "array"
+}

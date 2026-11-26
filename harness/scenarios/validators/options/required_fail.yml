@@ -19,37 +19,15 @@ files:
         use_config_from_pull_request: true
         use_config_cache: false
         use_org_as_default_config: false
+presets: [pr_payload_flow]
 stubs:
-  - request:
-      method: POST
-      path: /repos/shine2lay/MergeableTest/check-runs
-    responses:
-      - status: 200
-        body: {"id":4}
-  - request:
-      method: PATCH
-      path: /repos/shine2lay/MergeableTest/check-runs/4
-    responses:
-      - status: 200
-        body: {"id":4}
-  - request:
-      method: GET
-      path: /repos/shine2lay/MergeableTest/pulls/49/files
-    responses:
-      - status: 200
-        body: []
-  - request:
-      method: GET
-      path: /repos/shine2lay/MergeableTest/issues/49/comments
-    responses:
-      - status: 200
-        body: []
   - request:
       method: GET
       path: /repos/shine2lay/MergeableTest/pulls/49/reviews
     responses:
       - status: 200
-        body: [{"user":{"login":"bob"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:00Z"}]
+        body_fixture: pulls.list-reviews
+        body_items: [{"user":{"login":"bob"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:00Z"}]
 events:
   - event: pull_request
     fixture: pr.payload

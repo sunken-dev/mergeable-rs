@@ -14,6 +14,18 @@ use crate::normalize::FAKE_GITHUB;
 use crate::observe::HostView;
 use crate::scenario::Delivery;
 
+/// Directory holding the GitHub response fixtures (`<name>.json`).
+#[must_use]
+pub fn github_fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/github")
+}
+
+/// Directory holding the stub presets (`<name>.yml`).
+#[must_use]
+pub fn stubset_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/stubsets")
+}
+
 /// Directory holding the payload fixtures.
 #[must_use]
 pub fn fixture_dir() -> PathBuf {
@@ -55,6 +67,29 @@ fn replace_in_strings(value: &mut serde_json::Value, from: &str, to: &str) {
         }
         _ => {}
     }
+}
+
+/// Every message of `instance` failing the vendored response schema
+/// `schemas/<description>/<schema>.schema.json` of any description; empty
+/// when it validates.
+#[cfg(test)]
+pub(crate) fn schema_errors(schema: &str, instance: &serde_json::Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    for description in ["ghes-3.23", "api.github.com"] {
+        let path = github_fixture_dir().join(format!("schemas/{description}/{schema}.schema.json"));
+        let schema: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let validator = jsonschema::draft4::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .unwrap();
+        errors.extend(
+            validator
+                .iter_errors(instance)
+                .map(|error| format!("{description}: {}: {error}", error.instance_path())),
+        );
+    }
+    errors
 }
 
 #[cfg(test)]

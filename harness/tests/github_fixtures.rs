@@ -1,0 +1,261 @@
+//! Realism check of the GitHub response fixtures and of the stub bodies built
+//! from them: each validates against the response schema of its operation in
+//! GitHub's REST API descriptions (GHES and api.github.com), vendored under
+//! `harness/fixtures/github/schemas` (see the README there).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use harness::fixtures::{fixture_dir, github_fixture_dir};
+use harness::run::is_example;
+use harness::scenario::{Scenario, load_all};
+
+/// Subdirectories of `schemas`, one per vendored description.
+const DESCRIPTIONS: [&str; 2] = ["ghes-3.23", "api.github.com"];
+
+/// Fixture name and the schema (`schemas/<description>/<schema>.schema.json`)
+/// of the response it stands for. Every fixture has one.
+const SCHEMAS: [(&str, &str); 8] = [
+    (
+        "apps.create-installation-access-token",
+        "apps.create-installation-access-token",
+    ),
+    ("checks.create", "checks.create"),
+    ("checks.update", "checks.update"),
+    ("issues.list-comments", "issues.list-comments"),
+    ("issues.list-labels-on-issue", "issues.list-labels-on-issue"),
+    ("pulls.list-files", "pulls.list-files"),
+    ("pulls.list-reviews", "pulls.list-reviews"),
+    ("repos.get-content.file", "repos.get-content"),
+];
+
+/// Scenarios whose fixture-based bodies deliberately break the schema, with the reason.
+const UNREALISTIC: [(&str, &str); 1] = [(
+    "validators/options/no_empty_label_number_element",
+    "a label name that is a number, from the JS unit test of the no_empty option",
+)];
+
+fn read_json(path: &Path) -> serde_json::Value {
+    let text =
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn fixture_names() -> BTreeSet<String> {
+    fs::read_dir(github_fixture_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn schema_of(fixture: &str) -> &'static str {
+    SCHEMAS
+        .iter()
+        .find(|(name, _)| *name == fixture)
+        .map_or_else(
+            || panic!("fixture {fixture} has no schema"),
+            |(_, schema)| *schema,
+        )
+}
+
+/// Every message of `instance` failing `schema_name` in any description, empty when it validates.
+fn schema_errors(schema_name: &str, instance: &serde_json::Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    for description in DESCRIPTIONS {
+        let schema = read_json(
+            &github_fixture_dir().join(format!("schemas/{description}/{schema_name}.schema.json")),
+        );
+        let validator = jsonschema::draft4::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .unwrap_or_else(|error| panic!("schema {description}/{schema_name}: {error}"));
+        errors.extend(
+            validator
+                .iter_errors(instance)
+                .map(|error| format!("{description}: {}: {error}", error.instance_path())),
+        );
+    }
+    errors
+}
+
+fn scenarios() -> Vec<Scenario> {
+    load_all(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios")).unwrap()
+}
+
+#[test]
+fn every_fixture_has_a_schema() {
+    let listed: BTreeSet<String> = SCHEMAS.iter().map(|(name, _)| (*name).to_owned()).collect();
+    assert_eq!(fixture_names(), listed);
+}
+
+#[test]
+fn every_fixture_validates_against_its_schemas() {
+    let mut failures = Vec::new();
+    for (name, schema) in SCHEMAS {
+        let fixture = read_json(&github_fixture_dir().join(format!("{name}.json")));
+        for error in schema_errors(schema, &fixture) {
+            failures.push(format!("{name}: {error}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn schemas_reject_the_unrealistic_bodies_they_replace() {
+    assert_ne!(
+        schema_errors("checks.create", &serde_json::json!({"id": 4})),
+        Vec::<String>::new()
+    );
+    let label_without_color = serde_json::json!([{"name": "A"}]);
+    assert_ne!(
+        schema_errors("issues.list-labels-on-issue", &label_without_color),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn list_fixtures_hold_exactly_one_element() {
+    for name in fixture_names()
+        .iter()
+        .filter(|name| name.contains(".list-"))
+    {
+        let value = read_json(&github_fixture_dir().join(format!("{name}.json")));
+        assert_eq!(value.as_array().map(Vec::len), Some(1), "{name}");
+    }
+}
+
+/// Every fixture-based stub body of every scenario with its location.
+fn fixture_bodies(scenario: &Scenario) -> Vec<(String, &str, &serde_json::Value)> {
+    let mut bodies = Vec::new();
+    for (index, stub) in scenario.stubs.iter().enumerate() {
+        for (position, response) in stub.responses.iter().enumerate() {
+            if let Some(fixture) = &response.resolved_from {
+                bodies.push((
+                    format!("{} stubs[{index}].responses[{position}]", scenario.id),
+                    fixture.as_str(),
+                    &response.body,
+                ));
+            }
+        }
+    }
+    bodies
+}
+
+#[test]
+fn fixture_based_stub_bodies_validate_except_named_scenarios() {
+    let mut failures = Vec::new();
+    let mut unrealistic = BTreeSet::new();
+    for scenario in scenarios() {
+        for (location, fixture, body) in fixture_bodies(&scenario) {
+            let errors = schema_errors(schema_of(fixture), body);
+            if errors.is_empty() {
+                continue;
+            }
+            if UNREALISTIC.iter().any(|(id, _)| *id == scenario.id) {
+                unrealistic.insert(scenario.id.clone());
+            } else {
+                failures.push(format!("{location}: {}", errors.join("; ")));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let listed: BTreeSet<String> = UNREALISTIC.iter().map(|(id, _)| (*id).to_owned()).collect();
+    assert_eq!(
+        unrealistic, listed,
+        "every listed scenario must still be unrealistic"
+    );
+}
+
+#[test]
+fn list_bodies_have_distinct_ids_and_one_user_id_per_login() {
+    let mut failures = Vec::new();
+    for scenario in scenarios() {
+        for (location, _, body) in fixture_bodies(&scenario) {
+            let Some(elements) = body.as_array() else {
+                continue;
+            };
+            for key in ["id", "node_id", "sha"] {
+                let values: Vec<_> = elements
+                    .iter()
+                    .filter_map(|element| element.get(key))
+                    .collect();
+                let distinct: BTreeSet<String> = values.iter().map(ToString::to_string).collect();
+                if distinct.len() != values.len() {
+                    failures.push(format!("{location}: repeated {key}"));
+                }
+            }
+            let mut user_ids: BTreeMap<String, String> = BTreeMap::new();
+            for user in elements.iter().filter_map(|element| element.get("user")) {
+                let (login, id) = (user["login"].to_string(), user["id"].to_string());
+                if user_ids.values().any(|seen| *seen == id) && user_ids.get(&login) != Some(&id) {
+                    failures.push(format!("{location}: user id {id} shared by two logins"));
+                }
+                if user_ids
+                    .insert(login.clone(), id.clone())
+                    .is_some_and(|seen| seen != id)
+                {
+                    failures.push(format!("{location}: login {login} with two ids"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every `(login, id)` of an object carrying both, anywhere in `value`.
+fn logins_with_ids(value: &serde_json::Value, found: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let (Some(login), Some(id)) =
+                (map.get("login").and_then(|l| l.as_str()), map.get("id"))
+            {
+                found.push((login.to_owned(), id.to_string()));
+            }
+            for value in map.values() {
+                logins_with_ids(value, found);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                logins_with_ids(value, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn every_scenario_has_one_id_per_login_and_one_login_per_id() {
+    let mut failures = Vec::new();
+    for scenario in scenarios()
+        .iter()
+        .filter(|scenario| !is_example(&scenario.id))
+    {
+        let mut found = Vec::new();
+        for delivery in &scenario.events {
+            let mut payload = read_json(&fixture_dir().join(format!("{}.json", delivery.fixture)));
+            json_patch::merge(&mut payload, &delivery.patch);
+            logins_with_ids(&payload, &mut found);
+        }
+        for stub in &scenario.stubs {
+            for response in &stub.responses {
+                logins_with_ids(&response.body, &mut found);
+            }
+        }
+        let mut ids: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut logins: BTreeMap<&str, &str> = BTreeMap::new();
+        for (login, id) in &found {
+            if ids.insert(login, id).is_some_and(|seen| seen != id) {
+                failures.push(format!("{}: login {login} has two ids", scenario.id));
+            }
+            if logins.insert(id, login).is_some_and(|seen| seen != login) {
+                failures.push(format!("{}: id {id} has two logins", scenario.id));
+            }
+        }
+    }
+    failures.dedup();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

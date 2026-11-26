@@ -1,0 +1,97 @@
+{
+  "id": 4,
+  "head_sha": "9c66d957e026260fb6725c54b631991a54028672",
+  "node_id": "CR_kwDOCQDqM88AAAAAAAAABA",
+  "external_id": "",
+  "url": "https://api.github.com/repos/shine2lay/MergeableTest/check-runs/4",
+  "html_url": "https://github.com/shine2lay/MergeableTest/runs/4",
+  "details_url": "https://mergeable.example.com",
+  "status": "completed",
+  "conclusion": "success",
+  "started_at": "2024-01-01T00:00:00Z",
+  "completed_at": "2024-01-01T00:00:00Z",
+  "output": {
+    "title": "Mergeable Run has been Completed!",
+    "summary": "All the validators have returned 'pass'!",
+    "text": null,
+    "annotations_count": 0,
+    "annotations_url": "https://api.github.com/repos/shine2lay/MergeableTest/check-runs/4/annotations"
+  },
+  "name": "Mergeable",
+  "check_suite": {
+    "id": 5
+  },
+  "app": {
+    "id": 24806,
+    "client_id": "Iv1.6a8c2f1e9d4b7035",
+    "slug": "mergeable",
+    "node_id": "MDM6QXBwMjQ4MDY=",
+    "owner": {
+      "login": "mergeability",
+      "id": 43176491,
+      "node_id": "MDQ6T3JnYW5pemF0aW9uNDMxNzY0OTE=",
+      "avatar_url": "https://avatars.githubusercontent.com/u/43176491?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/mergeability",
+      "html_url": "https://github.com/mergeability",
+      "followers_url": "https://api.github.com/users/mergeability/followers",
+      "following_url": "https://api.github.com/users/mergeability/following{/other_user}",
+      "gists_url": "https://api.github.com/users/mergeability/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/mergeability/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/mergeability/subscriptions",
+      "organizations_url": "https://api.github.com/users/mergeability/orgs",
+      "repos_url": "https://api.github.com/users/mergeability/repos",
+      "events_url": "https://api.github.com/users/mergeability/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/mergeability/received_events",
+      "type": "Organization",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "name": "Mergeable",
+    "description": "Automate your pull requests and issues.",
+    "external_url": "https://mergeable.example.com",
+    "html_url": "https://github.com/apps/mergeable",
+    "created_at": "2019-01-15T10:00:00Z",
+    "updated_at": "2023-06-01T08:30:00Z",
+    "permissions": {
+      "checks": "write",
+      "contents": "read",
+      "issues": "write",
+      "metadata": "read",
+      "pull_requests": "write"
+    },
+    "events": [
+      "check_suite",
+      "issue_comment",
+      "issues",
+      "pull_request",
+      "pull_request_review",
+      "push"
+    ]
+  },
+  "pull_requests": [
+    {
+      "url": "https://api.github.com/repos/shine2lay/MergeableTest/pulls/49",
+      "id": 275944098,
+      "number": 49,
+      "head": {
+        "ref": "test3",
+        "sha": "9c66d957e026260fb6725c54b631991a54028672",
+        "repo": {
+          "id": 151044915,
+          "url": "https://api.github.com/repos/shine2lay/MergeableTest",
+          "name": "MergeableTest"
+        }
+      },
+      "base": {
+        "ref": "master",
+        "sha": "d546d36c49ca51e77b78cac047f5f44b1af56748",
+        "repo": {
+          "id": 151044915,
+          "url": "https://api.github.com/repos/shine2lay/MergeableTest",
+          "name": "MergeableTest"
+        }
+      }
+    }
+  ]
+}

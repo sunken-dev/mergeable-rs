@@ -28,6 +28,7 @@ wiremock.workspace = true
 
 [dev-dependencies]
 libtest-mimic.workspace = true
+jsonschema.workspace = true
 
 [[test]]
 name = "scenarios"

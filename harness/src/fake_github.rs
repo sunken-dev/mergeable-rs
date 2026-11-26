@@ -15,7 +15,8 @@ impl FakeGithub {
     /// Starts the server; recording begins immediately.
     ///
     /// # Panics
-    /// Panics when a stub has no responses or serves a retryable or
+    /// Panics when a stub has no responses or an unresolved `body_fixture`
+    /// (scenarios from [`crate::scenario::load`] have none), serves a retryable or
     /// rate-limited response followed by a different one (the JS SUT's Octokit
     /// retries are disabled; see `harness/js-sut/README.md`), or when no
     /// listener can be bound.
@@ -147,6 +148,15 @@ files:
         assert_eq!(json["path"], ".github/my dir/a.yml");
         assert_eq!(json["name"], "a.yml");
         assert_eq!(json["size"], 10);
+        assert_eq!(
+            json["url"],
+            "https://api.github.com/repos/octo/repo/contents/.github/my%20dir/a.yml?ref=other"
+        );
+        assert_eq!(json["_links"]["self"], json["url"]);
+        assert_eq!(
+            crate::fixtures::schema_errors("repos.get-content", &json),
+            Vec::<String>::new()
+        );
     }
 
     #[tokio::test]
@@ -178,6 +188,10 @@ files:
         let body: serde_json::Value =
             serde_json::from_str(&response.text().await.unwrap()).unwrap();
         assert_eq!(body["token"], "harness-installation-token-7");
+        assert_eq!(
+            crate::fixtures::schema_errors("apps.create-installation-access-token", &body),
+            Vec::<String>::new()
+        );
         let recorded = fake.recorded().await;
         assert_eq!(recorded.len(), 1);
         assert_eq!(recorded[0].class, TrafficClass::Auth);
@@ -342,6 +356,15 @@ stubs:
     async fn refuses_retryable_then_different_stub() {
         let scenario = scenario_from_yaml(
             "stubs: [{request: {method: GET, path: /x}, responses: [{status: 503}, {status: 200}]}]",
+        );
+        FakeGithub::start(&scenario).await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "unresolved body_fixture")]
+    async fn refuses_unresolved_body_fixture() {
+        let scenario = scenario_from_yaml(
+            "stubs: [{request: {method: GET, path: /x}, responses: [{status: 200, body_fixture: checks.create}]}]",
         );
         FakeGithub::start(&scenario).await;
     }

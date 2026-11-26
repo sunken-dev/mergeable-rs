@@ -2,6 +2,25 @@
 //!
 //! A scenario is one YAML file describing the stubbed world, the deliveries to
 //! send and (once recorded) the expected outbound behaviour.
+//!
+//! # Response fixtures
+//!
+//! A stub response gives its body either inline (`body`) or as a GitHub
+//! response fixture (`body_fixture: <name>`, the file
+//! `harness/fixtures/github/<name>.json`). A fixture body may be adjusted with
+//! `body_patch` (an RFC 7396 JSON merge patch) or, for a list fixture, built
+//! with `body_items` (see [`StubResponse`]). The loader resolves fixtures into
+//! `body`, so a loaded scenario carries plain bodies only.
+//!
+//! # Presets
+//!
+//! `presets: [<name>, ...]` adds the GitHub stubs of each stub preset
+//! `harness/fixtures/stubsets/<name>.yml` (a YAML list of stubs, same schema).
+//! The loader appends them to the scenario's `stubs` in listed order. As the
+//! first matching stub answers a request, the scenario's own stubs take
+//! precedence over every preset, and an earlier preset over a later one. Like
+//! every stub, a preset stub also takes precedence over the fake GitHub's
+//! built-in endpoints (repository contents and installation tokens).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,6 +30,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::expected::{Expected, RacyRead};
+use crate::fixtures::{github_fixture_dir, stubset_dir};
 
 /// Error loading, validating or rewriting a scenario file.
 #[derive(Debug, thiserror::Error)]
@@ -65,6 +85,26 @@ pub enum ScenarioError {
         /// What is wrong with it.
         problem: &'static str,
     },
+    /// A stub response's body fields conflict or name a fixture that cannot be used.
+    #[error("{}: {stub}: {problem}", path.display())]
+    StubBody {
+        /// Offending file.
+        path: PathBuf,
+        /// Location of the response, e.g. `stubs[2].responses[0]`.
+        stub: String,
+        /// What is wrong with it.
+        problem: String,
+    },
+    /// A listed preset is missing or invalid.
+    #[error("{}: preset `{preset}`: {problem}", path.display())]
+    Preset {
+        /// Scenario file listing the preset.
+        path: PathBuf,
+        /// Name of the preset.
+        preset: String,
+        /// What is wrong with it.
+        problem: String,
+    },
     /// A GitHub stub answers with a retryable or rate-limited response and then with a different one.
     #[error(
         "{}: stubs[{index}] has a retryable or rate-limited response followed by a different response",
@@ -106,9 +146,12 @@ pub struct Scenario {
     /// Files served from the fake GitHub's contents API.
     #[serde(default)]
     pub files: Vec<RepoFile>,
-    /// Stubs for the fake GitHub.
+    /// Stubs for the fake GitHub; after loading, followed by the stubs of `presets`.
     #[serde(default)]
     pub stubs: Vec<Stub>,
+    /// Stub presets whose stubs answer what `stubs` leaves unanswered; see the module docs.
+    #[serde(default)]
+    pub presets: Vec<String>,
     /// Stubs for the fake Jira.
     #[serde(default)]
     pub jira: Vec<Stub>,
@@ -173,16 +216,93 @@ pub struct RequestMatcher {
 
 /// A canned HTTP response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "RawStubResponse")]
 pub struct StubResponse {
     /// HTTP status.
     pub status: u16,
     /// Response headers.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
-    /// JSON response body.
+    /// JSON response body; excludes `body_fixture`.
     #[serde(default)]
     pub body: serde_json::Value,
+    /// GitHub response fixture serving as the body; see the module docs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_fixture: Option<String>,
+    /// JSON merge patch (RFC 7396) applied to `body_fixture`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_patch: Option<serde_json::Value>,
+    /// Builds the body from a list fixture (an array holding one element): one
+    /// element per entry, each the fixture's element with the entry applied as a
+    /// JSON merge patch. Excludes `body_patch`.
+    ///
+    /// The elements differ the way GitHub's do. Unless the entry sets them,
+    /// element `i` gets the fixture's `id` plus `i`; from the second element
+    /// on, `node_id` and a 40-digit `sha` get `i` as suffix. Users get the
+    /// `id` and `node_id` of their `login` in the scenario (see
+    /// `assign_user_ids`): one per login across the delivery payloads and all
+    /// fixture-based stub bodies.
+    /// URLs within the element (and within its `user`) follow a changed `id`,
+    /// `name`, `filename` or `login`.
+    ///
+    /// The fixture's element is neutral, not a meaningful value: every key the
+    /// SUT reads must be set by the entry, e.g. a label's `name`, a review's
+    /// `state`, `user.login` and `submitted_at`, a file's `filename`,
+    /// `status`, `additions`, `deletions` and `changes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_items: Option<Vec<serde_json::Value>>,
+    /// The fixture the loader resolved `body` from.
+    #[serde(skip)]
+    pub resolved_from: Option<String>,
+    /// Whether the file gave `body`, even as `null`.
+    #[serde(skip)]
+    body_given: bool,
+}
+
+impl StubResponse {
+    /// Whether both serve the same status, headers and body.
+    #[must_use]
+    pub fn serves_same_as(&self, other: &Self) -> bool {
+        (self.status, &self.headers, &self.body) == (other.status, &other.headers, &other.body)
+    }
+}
+
+/// [`StubResponse`] as written in a file; tells an explicit `body: null` from an absent body.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStubResponse {
+    status: u16,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "present")]
+    body: Option<serde_json::Value>,
+    #[serde(default)]
+    body_fixture: Option<String>,
+    #[serde(default)]
+    body_patch: Option<serde_json::Value>,
+    #[serde(default)]
+    body_items: Option<Vec<serde_json::Value>>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
+}
+
+impl From<RawStubResponse> for StubResponse {
+    fn from(raw: RawStubResponse) -> Self {
+        Self {
+            status: raw.status,
+            headers: raw.headers,
+            body_given: raw.body.is_some(),
+            body: raw.body.unwrap_or_default(),
+            body_fixture: raw.body_fixture,
+            body_patch: raw.body_patch,
+            body_items: raw.body_items,
+            resolved_from: None,
+        }
+    }
 }
 
 /// A webhook delivery built from a fixture.
@@ -242,7 +362,7 @@ pub fn is_retryable_or_rate_limited(response: &StubResponse) -> bool {
 pub fn has_retryable_then_different(stub: &Stub) -> bool {
     stub.responses
         .windows(2)
-        .any(|pair| is_retryable_or_rate_limited(&pair[0]) && pair[0] != pair[1])
+        .any(|pair| is_retryable_or_rate_limited(&pair[0]) && !pair[0].serves_same_as(&pair[1]))
 }
 
 fn validate_stubs_have_responses(scenario: &Scenario, path: &Path) -> Result<(), ScenarioError> {
@@ -296,6 +416,327 @@ fn validate_racy_reads(scenario: &Scenario, path: &Path) -> Result<(), ScenarioE
     Ok(())
 }
 
+/// Replaces every fixture-based body of `stubs` by the body it describes.
+///
+/// Fails with the location (`<list>[i].responses[j]`) and the problem.
+fn resolve_bodies(stubs: &mut [Stub], list: &str) -> Result<(), (String, String)> {
+    for (index, stub) in stubs.iter_mut().enumerate() {
+        for (position, response) in stub.responses.iter_mut().enumerate() {
+            resolve_body(response)
+                .map_err(|problem| (format!("{list}[{index}].responses[{position}]"), problem))?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_body(response: &mut StubResponse) -> Result<(), String> {
+    let Some(name) = response.body_fixture.take() else {
+        if response.body_patch.is_some() {
+            return Err("`body_patch` needs `body_fixture`".into());
+        }
+        if response.body_items.is_some() {
+            return Err("`body_items` needs `body_fixture`".into());
+        }
+        return Ok(());
+    };
+    if response.body_given || !response.body.is_null() {
+        return Err("`body` and `body_fixture` are mutually exclusive".into());
+    }
+    let file = github_fixture_dir().join(format!("{name}.json"));
+    let text = fs::read_to_string(&file).map_err(|error| {
+        format!(
+            "unknown body_fixture `{name}` ({}: {error})",
+            file.display()
+        )
+    })?;
+    let mut body: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| format!("body_fixture `{name}` is not JSON: {error}"))?;
+    match (response.body_patch.take(), response.body_items.take()) {
+        (Some(_), Some(_)) => {
+            return Err("`body_patch` and `body_items` are mutually exclusive".into());
+        }
+        (Some(patch), None) => json_patch::merge(&mut body, &patch),
+        (None, Some(items)) => {
+            let Some([element]) = body.as_array().map(Vec::as_slice) else {
+                return Err(format!(
+                    "`body_items` needs a list fixture (a one-element array); `{name}` is not one"
+                ));
+            };
+            body = build_items(element, &items).into();
+        }
+        (None, None) => {}
+    }
+    response.body = body;
+    response.resolved_from = Some(name);
+    Ok(())
+}
+
+/// The elements of a `body_items` list; see [`StubResponse::body_items`].
+fn build_items(element: &serde_json::Value, items: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(ordinal, entry)| {
+            let mut built = element.clone();
+            json_patch::merge(&mut built, entry);
+            distinguish(&mut built, element, entry, ordinal);
+            if let Some(user_template) = element.get("user").filter(|user| user.is_object()) {
+                let user_entry = entry.get("user").cloned().unwrap_or_default();
+                distinguish(&mut built["user"], user_template, &user_entry, 0);
+                if built["user"]["login"] != user_template["login"]
+                    && user_entry.get("id").is_none()
+                {
+                    built["user"]["id"] = serde_json::Value::Null;
+                    built["user"]["node_id"] = serde_json::Value::Null;
+                }
+            }
+            built
+        })
+        .collect()
+}
+
+/// First id handed to a login that has none yet in the scenario.
+const FIRST_NEW_USER_ID: u64 = 1_000_001;
+
+/// The scenario's users: one id and node id per login, one login per id.
+#[derive(Default)]
+struct UserIds {
+    by_login: BTreeMap<String, (u64, String)>,
+}
+
+impl UserIds {
+    fn id_taken(&self, id: u64) -> bool {
+        self.by_login.values().any(|(taken, _)| *taken == id)
+    }
+
+    /// Registers a user as found; ignored when the login or the id is already known.
+    fn register(&mut self, login: &str, id: u64, node_id: String) {
+        if !self.by_login.contains_key(login) && !self.id_taken(id) {
+            self.by_login.insert(login.to_owned(), (id, node_id));
+        }
+    }
+
+    /// The id and node id of `login`, keeping `id` (and `node_id`) for a new
+    /// login unless taken, else handing out the next free id.
+    fn assign(
+        &mut self,
+        login: &str,
+        id: Option<u64>,
+        node_id: Option<&str>,
+        kind: &str,
+    ) -> (u64, String) {
+        if let Some(known) = self.by_login.get(login) {
+            return known.clone();
+        }
+        let assigned = match id {
+            Some(id) if !self.id_taken(id) => (
+                id,
+                node_id.map_or_else(|| user_node_id(kind, id), str::to_owned),
+            ),
+            _ => {
+                let mut id = FIRST_NEW_USER_ID;
+                while self.id_taken(id) {
+                    id += 1;
+                }
+                (id, user_node_id(kind, id))
+            }
+        };
+        self.by_login.insert(login.to_owned(), assigned.clone());
+        assigned
+    }
+}
+
+/// A user's global node id as GitHub encodes it, e.g. `04:User5243508` in base64.
+fn user_node_id(kind: &str, id: u64) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(format!("04:{kind}{id}"))
+}
+
+/// Gives every user (an object with `login` and `id`) in the fixture-based
+/// GitHub stub bodies the id of its login in the scenario: the id the delivery
+/// payloads give it, else the id it carries unless another login has it, else
+/// a new one. A login thus has one id (and node id) everywhere, and two logins
+/// never share one.
+fn assign_user_ids(scenario: &mut Scenario) {
+    let mut users = UserIds::default();
+    for delivery in &scenario.events {
+        let path = crate::fixtures::fixture_dir().join(format!("{}.json", delivery.fixture));
+        let Some(mut payload) = fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        else {
+            continue;
+        };
+        json_patch::merge(&mut payload, &delivery.patch);
+        visit_users(&mut payload, &mut |user| {
+            if let (Some(login), Some(id)) = (user["login"].as_str(), user["id"].as_u64()) {
+                let node_id = user["node_id"].as_str().map_or_else(
+                    || user_node_id(user["type"].as_str().unwrap_or("User"), id),
+                    str::to_owned,
+                );
+                users.register(login, id, node_id);
+            }
+        });
+    }
+    for stub in &mut scenario.stubs {
+        for response in stub
+            .responses
+            .iter_mut()
+            .filter(|response| response.resolved_from.is_some())
+        {
+            visit_users(&mut response.body, &mut |user| {
+                let Some(login) = user["login"].as_str().map(str::to_owned) else {
+                    return;
+                };
+                let kind = user["type"].as_str().unwrap_or("User").to_owned();
+                let (id, node_id) =
+                    users.assign(&login, user["id"].as_u64(), user["node_id"].as_str(), &kind);
+                user["id"] = id.into();
+                if user.get("node_id").is_some() {
+                    user["node_id"] = node_id.into();
+                }
+            });
+        }
+    }
+}
+
+/// Calls `visit` on every object in `value` that has a `login` and an `id` key.
+fn visit_users(value: &mut serde_json::Value, visit: &mut impl FnMut(&mut serde_json::Value)) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if map.contains_key("login") && map.contains_key("id") {
+                visit(value);
+            }
+            if let serde_json::Value::Object(map) = value {
+                for child in map.values_mut() {
+                    visit_users(child, visit);
+                }
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for child in values {
+                visit_users(child, visit);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Characters kept as they are when a name goes into a URL path segment (RFC 3986 unreserved).
+const URL_SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+fn url_segments(text: &str) -> String {
+    text.split('/')
+        .map(|segment| percent_encoding::utf8_percent_encode(segment, URL_SEGMENT).to_string())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Makes `target` (built from `template` and `entry`) the `ordinal`-th distinct
+/// object of its kind; the nested `user` is left to its own call.
+fn distinguish(
+    target: &mut serde_json::Value,
+    template: &serde_json::Value,
+    entry: &serde_json::Value,
+    ordinal: usize,
+) {
+    let set = |key: &str| entry.get(key).is_some();
+    if !set("id")
+        && let Some(id) = template.get("id").and_then(serde_json::Value::as_u64)
+    {
+        target["id"] = (id + ordinal as u64).into();
+    }
+    if ordinal > 0 {
+        if !set("node_id")
+            && let Some(node_id) = template.get("node_id").and_then(serde_json::Value::as_str)
+        {
+            target["node_id"] = format!("{node_id}{ordinal}").into();
+        }
+        if !set("sha")
+            && let Some(sha) = template.get("sha").and_then(serde_json::Value::as_str)
+            && sha.len() == 40
+        {
+            target["sha"] = format!("{}{ordinal:08x}", &sha[..32]).into();
+        }
+    }
+    let mut renames = Vec::new();
+    if let (Some(old), Some(new)) = (
+        template.get("id").and_then(serde_json::Value::as_u64),
+        target.get("id").and_then(serde_json::Value::as_u64),
+    ) && old != new
+    {
+        renames.push((old.to_string(), new.to_string()));
+    }
+    for key in ["name", "filename", "login"] {
+        if let (Some(old), Some(new)) = (
+            template.get(key).and_then(serde_json::Value::as_str),
+            target.get(key).and_then(serde_json::Value::as_str),
+        ) && old != new
+        {
+            renames.push((
+                format!("/{}", url_segments(old)),
+                format!("/{}", url_segments(new)),
+            ));
+        }
+    }
+    if renames.is_empty() {
+        return;
+    }
+    let Some(object) = target.as_object_mut() else {
+        return;
+    };
+    for (key, value) in object.iter_mut() {
+        if key != "user" && !set(key) {
+            rename_in_urls(value, &renames);
+        }
+    }
+}
+
+fn rename_in_urls(value: &mut serde_json::Value, renames: &[(String, String)]) {
+    match value {
+        serde_json::Value::String(text) if text.starts_with("http") => {
+            for (old, new) in renames {
+                *text = text.replace(old.as_str(), new);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                rename_in_urls(value, renames);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for value in map.values_mut() {
+                rename_in_urls(value, renames);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The stubs of preset `name` in `dir`, validated and with fixture bodies resolved.
+fn load_preset(dir: &Path, name: &str) -> Result<Vec<Stub>, String> {
+    let file = dir.join(format!("{name}.yml"));
+    let text = fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let mut stubs: Vec<Stub> =
+        serde_saphyr::from_str(&text).map_err(|error| format!("{}: {error}", file.display()))?;
+    if let Some(index) = stubs.iter().position(|stub| stub.responses.is_empty()) {
+        return Err(format!("{}: [{index}] has no responses", file.display()));
+    }
+    if let Some(index) = stubs.iter().position(has_retryable_then_different) {
+        return Err(format!(
+            "{}: [{index}] has a retryable or rate-limited response followed by a different response",
+            file.display()
+        ));
+    }
+    resolve_bodies(&mut stubs, "")
+        .map_err(|(stub, problem)| format!("{}: {stub}: {problem}", file.display()))?;
+    Ok(stubs)
+}
+
 /// Byte offset of the top-level `expected:` line, if any.
 ///
 /// Fails when another top-level key follows it.
@@ -324,7 +765,7 @@ fn read(path: &Path) -> Result<String, ScenarioError> {
     })
 }
 
-fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
+fn load_with_id(path: &Path, id: String, stubsets: &Path) -> Result<Scenario, ScenarioError> {
     let text = read(path)?;
     let mut scenario: Scenario =
         serde_saphyr::from_str(&text).map_err(|source| ScenarioError::Parse {
@@ -333,8 +774,28 @@ fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
         })?;
     expected_offset(&text, path)?;
     validate_stubs_have_responses(&scenario, path)?;
-    validate_no_retryable_then_different(&scenario, path)?;
     validate_racy_reads(&scenario, path)?;
+    for (list, stubs) in [
+        ("stubs", &mut scenario.stubs),
+        ("jira", &mut scenario.jira),
+        ("web", &mut scenario.web),
+    ] {
+        resolve_bodies(stubs, list).map_err(|(stub, problem)| ScenarioError::StubBody {
+            path: path.to_path_buf(),
+            stub,
+            problem,
+        })?;
+    }
+    validate_no_retryable_then_different(&scenario, path)?;
+    for preset in &scenario.presets {
+        let stubs = load_preset(stubsets, preset).map_err(|problem| ScenarioError::Preset {
+            path: path.to_path_buf(),
+            preset: preset.clone(),
+            problem,
+        })?;
+        scenario.stubs.extend(stubs);
+    }
+    assign_user_ids(&mut scenario);
     scenario.id = id;
     Ok(scenario)
 }
@@ -347,7 +808,7 @@ fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
 /// response followed by a different one.
 pub fn load(path: &Path) -> Result<Scenario, ScenarioError> {
     let id = path.with_extension("").to_string_lossy().into_owned();
-    load_with_id(path, id)
+    load_with_id(path, id, &stubset_dir())
 }
 
 fn collect_yml_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), ScenarioError> {
@@ -382,7 +843,7 @@ pub fn load_all(root: &Path) -> Result<Vec<Scenario>, ScenarioError> {
                 .map(|part| part.as_os_str().to_string_lossy())
                 .collect::<Vec<_>>()
                 .join("/");
-            load_with_id(path, id)
+            load_with_id(path, id, &stubset_dir())
         })
         .collect::<Result<Vec<_>, _>>()?;
     scenarios.sort_by(|a, b| a.id.cmp(&b.id));
@@ -448,6 +909,11 @@ mod tests {
             status,
             headers: BTreeMap::new(),
             body: serde_json::Value::Null,
+            body_fixture: None,
+            body_patch: None,
+            body_items: None,
+            resolved_from: None,
+            body_given: false,
         }
     }
 
@@ -813,5 +1279,316 @@ mod tests {
         let path = scratch("jira_web_retry.yml", &format!("jira:\n{stub}web:\n{stub}"));
         let scenario = load(&path).unwrap();
         assert_eq!((scenario.jira.len(), scenario.web.len()), (1, 1));
+    }
+
+    fn fixture(name: &str) -> serde_json::Value {
+        let path = crate::fixtures::github_fixture_dir().join(format!("{name}.json"));
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn one_stub(response: &str) -> String {
+        format!(
+            "stubs:\n  - request: {{method: GET, path: /a}}\n    responses:\n      - {response}\n"
+        )
+    }
+
+    #[test]
+    fn body_fixture_becomes_the_body() {
+        let path = scratch(
+            "body_fixture.yml",
+            &one_stub("{status: 201, body_fixture: checks.create}"),
+        );
+        let response = &load(&path).unwrap().stubs[0].responses[0];
+        assert_eq!(response.body, fixture("checks.create"));
+        assert_eq!(response.status, 201);
+        assert_eq!(response.body_fixture, None);
+    }
+
+    #[test]
+    fn body_patch_is_merged_into_the_fixture() {
+        let path = scratch(
+            "body_patch.yml",
+            &one_stub(
+                "{status: 200, body_fixture: checks.update, body_patch: {id: 9, output: {title: T, text: null}}}",
+            ),
+        );
+        let body = &load(&path).unwrap().stubs[0].responses[0].body;
+        let mut expected = fixture("checks.update");
+        expected["id"] = serde_json::json!(9);
+        expected["output"]["title"] = serde_json::json!("T");
+        expected["output"].as_object_mut().unwrap().remove("text");
+        assert_eq!(body, &expected);
+    }
+
+    #[test]
+    fn body_items_build_a_list_from_the_fixture_element() {
+        let path = scratch(
+            "body_items.yml",
+            &one_stub(
+                "{status: 200, body_fixture: issues.list-labels-on-issue, body_items: [{name: A}, {name: the test, default: false}]}",
+            ),
+        );
+        let body = &load(&path).unwrap().stubs[0].responses[0].body;
+        let element = &fixture("issues.list-labels-on-issue")[0];
+        assert_eq!(body.as_array().unwrap().len(), 2);
+        assert_eq!(body[0]["name"], "A");
+        assert_eq!(body[1]["name"], "the test");
+        assert_eq!(body[1]["default"], false);
+        assert_eq!(body[0]["color"], element["color"]);
+        let path = scratch(
+            "body_items_empty.yml",
+            &one_stub("{status: 200, body_fixture: pulls.list-files, body_items: []}"),
+        );
+        assert_eq!(
+            load(&path).unwrap().stubs[0].responses[0].body,
+            serde_json::json!([])
+        );
+    }
+
+    fn items_body(fixture_name: &str, items: &str) -> serde_json::Value {
+        let path = scratch(
+            &format!("body_items_{fixture_name}.yml"),
+            &one_stub(&format!(
+                "{{status: 200, body_fixture: {fixture_name}, body_items: {items}}}"
+            )),
+        );
+        let response = load(&path).unwrap().stubs.remove(0).responses.remove(0);
+        assert_eq!(response.resolved_from.as_deref(), Some(fixture_name));
+        response.body
+    }
+
+    #[test]
+    fn body_items_get_distinct_ids_and_matching_urls() {
+        let template = &fixture("issues.list-labels-on-issue")[0];
+        let body = items_body(
+            "issues.list-labels-on-issue",
+            "[{name: A}, {name: the test}, {name: C, id: 77}]",
+        );
+        let id = template["id"].as_u64().unwrap();
+        assert_eq!(body[0]["id"], id);
+        assert_eq!(body[1]["id"], id + 1);
+        assert_eq!(body[2]["id"], 77);
+        assert_ne!(body[0]["node_id"], body[1]["node_id"]);
+        assert_ne!(body[1]["node_id"], body[2]["node_id"]);
+        let url = body[1]["url"].as_str().unwrap();
+        assert!(url.ends_with("/labels/the%20test"), "{url}");
+    }
+
+    #[test]
+    fn body_items_users_get_one_id_per_login() {
+        let body = items_body(
+            "pulls.list-reviews",
+            "[{user: {login: alice}}, {user: {login: bob}}, {user: {login: alice}}]",
+        );
+        let review_ids: std::collections::BTreeSet<_> = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|review| review["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(review_ids.len(), 3);
+        assert_eq!(body[0]["user"]["id"], body[2]["user"]["id"]);
+        assert_ne!(body[0]["user"]["id"], body[1]["user"]["id"]);
+        assert_ne!(body[0]["user"]["node_id"], body[1]["user"]["node_id"]);
+        assert_eq!(body[1]["user"]["html_url"], "https://github.com/bob");
+        let html = body[1]["html_url"].as_str().unwrap();
+        assert!(html.ends_with(&format!("-{}", body[1]["id"])), "{html}");
+        assert_eq!(body[1]["_links"]["html"]["href"], body[1]["html_url"]);
+    }
+
+    #[test]
+    fn body_items_files_get_distinct_shas_and_urls() {
+        let body = items_body(
+            "pulls.list-files",
+            "[{filename: A test, status: added}, {filename: B, status: added}]",
+        );
+        assert_ne!(body[0]["sha"], body[1]["sha"]);
+        let blob = body[0]["blob_url"].as_str().unwrap();
+        assert!(blob.ends_with("/A%20test"), "{blob}");
+        let contents = body[1]["contents_url"].as_str().unwrap();
+        assert!(contents.contains("/contents/B?ref="), "{contents}");
+    }
+
+    #[test]
+    fn body_items_user_with_another_login_gets_a_new_id() {
+        let template = &fixture("issues.list-comments")[0]["user"];
+        let body = items_body(
+            "issues.list-comments",
+            "[{user: {login: 'Mergeable[bot]', type: Bot}}, {body: by the template user}]",
+        );
+        assert_ne!(body[0]["user"]["id"], template["id"]);
+        assert_ne!(body[0]["user"]["node_id"], template["node_id"]);
+        assert!(body[0]["user"]["id"].is_u64());
+        assert_eq!(body[1]["user"]["id"], template["id"]);
+    }
+
+    #[test]
+    fn user_ids_are_one_per_login_across_payload_and_stubs() {
+        let yaml = "events: [{event: pull_request, fixture: pr.payload}]\nstubs:\n  - request: {method: GET, path: /a}\n    responses: [{status: 200, body_fixture: pulls.list-reviews, body_items: [{user: {login: shine2lay}}, {user: {login: alice}}]}]\n  - request: {method: GET, path: /b}\n    responses: [{status: 200, body_fixture: issues.list-comments, body_items: [{user: {login: alice}}]}]\n";
+        let scenario = load(&scratch("user_ids.yml", yaml)).unwrap();
+        let payload_text =
+            fs::read_to_string(crate::fixtures::fixture_dir().join("pr.payload.json")).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&payload_text).unwrap();
+        let author = &payload["pull_request"]["user"];
+        let reviews = &scenario.stubs[0].responses[0].body;
+        let comments = &scenario.stubs[1].responses[0].body;
+        assert_eq!(reviews[0]["user"]["id"], author["id"]);
+        assert_eq!(reviews[0]["user"]["node_id"], author["node_id"]);
+        assert_ne!(reviews[1]["user"]["id"], author["id"]);
+        assert_eq!(comments[0]["user"]["id"], reviews[1]["user"]["id"]);
+        assert_eq!(
+            comments[0]["user"]["node_id"],
+            reviews[1]["user"]["node_id"]
+        );
+    }
+
+    #[test]
+    fn served_responses_compare_without_provenance() {
+        let served = StubResponse {
+            body: serde_json::json!({"id": 1}),
+            ..response(500)
+        };
+        let from_fixture = StubResponse {
+            resolved_from: Some("checks.create".into()),
+            body_given: false,
+            ..served.clone()
+        };
+        let inline = StubResponse {
+            body_given: true,
+            ..served
+        };
+        assert!(from_fixture.serves_same_as(&inline));
+        assert!(!has_retryable_then_different(&stub(vec![
+            from_fixture,
+            inline
+        ])));
+    }
+
+    #[test]
+    fn explicit_null_body_conflicts_with_body_fixture() {
+        let path = scratch(
+            "null_body.yml",
+            &one_stub("{status: 200, body: null, body_fixture: checks.create}"),
+        );
+        let message = load(&path).unwrap_err().to_string();
+        assert!(message.contains("mutually exclusive"), "{message}");
+    }
+
+    #[test]
+    fn rejects_inconsistent_body_fields() {
+        for (response, problem) in [
+            (
+                "{status: 200, body: {id: 1}, body_fixture: checks.create}",
+                "mutually exclusive",
+            ),
+            ("{status: 200, body_patch: {id: 1}}", "needs `body_fixture`"),
+            (
+                "{status: 200, body_items: [{id: 1}]}",
+                "needs `body_fixture`",
+            ),
+            (
+                "{status: 200, body_fixture: pulls.list-files, body_patch: {}, body_items: []}",
+                "mutually exclusive",
+            ),
+            (
+                "{status: 200, body_fixture: checks.create, body_items: []}",
+                "one-element array",
+            ),
+        ] {
+            let path = scratch(
+                "body_conflict.yml",
+                &format!("{}{}", one_stub("{status: 200}"), &one_stub(response)[7..]),
+            );
+            let error = load(&path).unwrap_err();
+            let message = error.to_string();
+            assert!(matches!(error, ScenarioError::StubBody { .. }), "{message}");
+            assert!(message.contains("body_conflict.yml"), "{message}");
+            assert!(message.contains("stubs[1].responses[0]"), "{message}");
+            assert!(message.contains(problem), "{response}: {message}");
+        }
+    }
+
+    #[test]
+    fn unknown_fixture_names_file_stub_and_fixture() {
+        let path = scratch(
+            "unknown_fixture.yml",
+            &one_stub("{status: 200, body_fixture: no.such-fixture}"),
+        );
+        let message = load(&path).unwrap_err().to_string();
+        for part in [
+            "unknown_fixture.yml",
+            "stubs[0].responses[0]",
+            "no.such-fixture",
+        ] {
+            assert!(message.contains(part), "{message}");
+        }
+    }
+
+    fn test_stubsets() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/harness/scenario-tests/stubsets")
+    }
+
+    fn preset(name: &str, content: &str) {
+        let dir = test_stubsets();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{name}.yml")), content).unwrap();
+    }
+
+    fn load_with_test_presets(path: &Path) -> Result<Scenario, ScenarioError> {
+        load_with_id(path, String::new(), &test_stubsets())
+    }
+
+    #[test]
+    fn preset_stubs_follow_scenario_stubs_in_listed_order() {
+        preset(
+            "_test_first",
+            "- request: {method: GET, path: /a}\n  responses: [{status: 200, body: first}]\n- request: {method: GET, path: /b}\n  responses: [{status: 200, body_fixture: pulls.list-files}]\n",
+        );
+        preset(
+            "_test_second",
+            "- request: {method: GET, path: /a}\n  responses: [{status: 200, body: second}]\n",
+        );
+        let yaml = format!(
+            "presets: [_test_second, _test_first]\n{}",
+            one_stub("{status: 200, body: own}")
+        );
+        let scenario = load_with_test_presets(&scratch("presets.yml", &yaml)).unwrap();
+        let bodies: Vec<_> = scenario
+            .stubs
+            .iter()
+            .map(|stub| stub.responses[0].body.clone())
+            .collect();
+        assert_eq!(
+            bodies,
+            [
+                serde_json::json!("own"),
+                serde_json::json!("second"),
+                serde_json::json!("first"),
+                fixture("pulls.list-files"),
+            ]
+        );
+        assert_eq!(scenario.presets, ["_test_second", "_test_first"]);
+    }
+
+    #[test]
+    fn unknown_or_invalid_preset_is_a_loader_error() {
+        let message =
+            load_with_test_presets(&scratch("no_preset.yml", "presets: [_test_missing]\n"))
+                .unwrap_err()
+                .to_string();
+        assert!(
+            message.contains("no_preset.yml") && message.contains("_test_missing"),
+            "{message}"
+        );
+        preset(
+            "_test_bad",
+            "- request: {method: GET, path: /a}\n  responses: [{status: 200, body_fixture: nope}]\n",
+        );
+        let message = load_with_test_presets(&scratch("bad_preset.yml", "presets: [_test_bad]\n"))
+            .unwrap_err()
+            .to_string();
+        for part in ["bad_preset.yml", "_test_bad", "[0].responses[0]", "nope"] {
+            assert!(message.contains(part), "{message}");
+        }
     }
 }

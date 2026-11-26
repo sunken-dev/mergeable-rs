@@ -1,0 +1,42 @@
+[
+  {
+    "id": 822374410,
+    "node_id": "PRR_kwDOCQDqM84xBMcK",
+    "user": {
+      "login": "octo-reviewer",
+      "id": 9919,
+      "node_id": "MDQ6VXNlcjk5MTk=",
+      "avatar_url": "https://avatars.githubusercontent.com/u/9919?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/octo-reviewer",
+      "html_url": "https://github.com/octo-reviewer",
+      "followers_url": "https://api.github.com/users/octo-reviewer/followers",
+      "following_url": "https://api.github.com/users/octo-reviewer/following{/other_user}",
+      "gists_url": "https://api.github.com/users/octo-reviewer/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/octo-reviewer/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/octo-reviewer/subscriptions",
+      "organizations_url": "https://api.github.com/users/octo-reviewer/orgs",
+      "repos_url": "https://api.github.com/users/octo-reviewer/repos",
+      "events_url": "https://api.github.com/users/octo-reviewer/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/octo-reviewer/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "body": "",
+    "state": "COMMENTED",
+    "html_url": "https://github.com/shine2lay/MergeableTest/pull/49#pullrequestreview-822374410",
+    "pull_request_url": "https://api.github.com/repos/shine2lay/MergeableTest/pulls/49",
+    "_links": {
+      "html": {
+        "href": "https://github.com/shine2lay/MergeableTest/pull/49#pullrequestreview-822374410"
+      },
+      "pull_request": {
+        "href": "https://api.github.com/repos/shine2lay/MergeableTest/pulls/49"
+      }
+    },
+    "submitted_at": "2023-12-31T12:00:00Z",
+    "commit_id": "9c66d957e026260fb6725c54b631991a54028672",
+    "author_association": "COLLABORATOR"
+  }
+]

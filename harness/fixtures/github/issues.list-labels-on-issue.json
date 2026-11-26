@@ -1,0 +1,13 @@
+[
+  {
+    "id": 1093264881,
+    "node_id": "LA_kwDOCQDqM89BBLHx",
+    "url": "https://api.github.com/repos/shine2lay/MergeableTest/labels/bug",
+    "name": "bug",
+    "description": "Something isn't working",
+    "color": "d73a4a",
+    "default": true,
+    "archived_at": null,
+    "archived_by": null
+  }
+]

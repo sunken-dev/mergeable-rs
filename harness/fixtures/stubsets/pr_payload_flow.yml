@@ -1,0 +1,28 @@
+# GitHub stubs of the pull_request flow for the payload fixture pr.payload
+# (shine2lay/MergeableTest, pull request 49): the check run is created with
+# id 4 and completed, and the pull request has no files and no comments.
+# Configuration and settings files differ per scenario and are not included.
+- request:
+    method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+  responses:
+    - status: 201
+      body_fixture: checks.create
+- request:
+    method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+  responses:
+    - status: 200
+      body_fixture: checks.update
+- request:
+    method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+  responses:
+    - status: 200
+      body: []
+- request:
+    method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+  responses:
+    - status: 200
+      body: []
