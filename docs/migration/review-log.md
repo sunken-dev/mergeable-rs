@@ -64,3 +64,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: approved, no Critical/Important findings. Minors tracked: entries are only lines starting with `- `, duplicate docker helper, the gate itself needs Docker to test.
 - Pair reviewer: 0 BLOCKING, 1 MAJOR (the gate passed if c8's report listed no files), 1 MINOR (the justifications file claimed crash scenarios produce no coverage; disproved in the image). Fixed: the gate compares the report's file set with the reference's `index.js`, `scheduler/index.js` and `lib/**/*.js` in both directions; the doc states that only failing runs contribute nothing; a docker test shows a crashing scenario leaves coverage. The gate runs in the `harness-js` CI job from Task 18.
 - REVIEW-LOOP: REQUIRED — phase-1 exit gate; the task reviewer re-reviews the complete staged set including this entry; result in commit body.
+
+## Checkpoint 12 — Task 9: bug ledger and gatekeeper brief
+- Task review: approved, no Critical/Important findings; minors fixed (BUG-002 kind field, BUG-003 documentation citation).
+- Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR; verified the brief's copy of design §2 and §5.4 is exact and the bug entries match the reference. Fixed: the brief makes earlier decisions binding precedent; BUG-003 cites `docs/changelog.rst:110`, limits lost work to work still pending at exit, and links the racing `removeErrorComments` read to decision 3.
+- REVIEW-LOOP: NOT REQUIRED — documentation only, checked against the reference by the pair reviewer.
