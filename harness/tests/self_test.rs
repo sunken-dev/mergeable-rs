@@ -836,6 +836,77 @@ fn register_error_golden_matches_the_ports_own_message() {
     }
 }
 
+/// Normalized run whose completed check run reports the GitHub API error
+/// `error` in the invalid-configuration summary (reference
+/// lib/configuration/configuration.js:202-205).
+fn github_api_error(error: &str) -> Expected {
+    check_run_summary(&format!(
+        "Errors were found in the configuration (.github/mergeable.yml):\n\
+         - Github API Error occurred while fetching the config file at .github/mergeable.yml \n Error from api: {error}\n\n\
+         See the [documentation](https://github.com/mergeability/mergeable) for details on configuration."
+    ))
+}
+
+#[test]
+fn github_api_error_golden_matches_the_ports_own_message() {
+    let golden = github_api_error("TypeError: Cannot read properties of null (reading 'version')");
+    assert_eq!(
+        compare(
+            &golden,
+            &github_api_error("config file missing at the head commit"),
+            Side::Port { undefined: false }
+        ),
+        Ok(())
+    );
+    for wrong in ["Failed to run the test", "", "a\n- b"] {
+        find_body_diff(&mismatches(&golden, &github_api_error(wrong)));
+    }
+}
+
+#[test]
+fn rule_config_plugin_error_near_miss_kept() {
+    let plugin = |url: &str| {
+        format!(
+            "Error: [@probot/octokit-plugin-config] Configuration could not be parsed from {url} (invalid YAML)"
+        )
+    };
+    let changed = format!("note: {}", plugin("b"));
+    assert_eq!(
+        text_near_miss(&format!("note: {}", plugin("a")), &changed),
+        changed
+    );
+    let golden = github_api_error(&plugin("a"));
+    assert_eq!(
+        compare(&golden, &github_api_error(&plugin("b")), Side::Reference),
+        Ok(())
+    );
+}
+
+#[test]
+fn config_plugin_golden_matches_the_ports_own_message() {
+    let golden = github_api_error(
+        "Error: [@probot/octokit-plugin-config] Configuration could not be parsed from u (invalid YAML)",
+    );
+    assert_eq!(
+        compare(
+            &golden,
+            &github_api_error(
+                "default-branch config is not valid YAML: mapping values are not allowed"
+            ),
+            Side::Port { undefined: false }
+        ),
+        Ok(())
+    );
+    for wrong in [
+        "Failed to run the test",
+        "",
+        "a\n- b",
+        "Validators have thrown x",
+    ] {
+        find_body_diff(&mismatches(&golden, &github_api_error(wrong)));
+    }
+}
+
 #[test]
 fn rule_yaml_error_near_miss_kept() {
     let changed =

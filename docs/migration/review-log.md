@@ -193,3 +193,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Decision 2 C6, pair reviewer's code reading: `actions/merge/not_mergeable_crash` — the only write is the failing `PUT …/pulls/49/merge` (405), no comment action on `status`, so no racy read; `actions/merge/check_if_merged_error_crash` — no write at all, the crash follows the failing `GET …/merge` (500), so the port must stop the delivery there without exiting.
 - Task review: approved; minors fixed (not-observable row, `pr.payload.json` schema error set, table order). Carried to Task 13: the `api.test.js` rows for "mergePR/checkIfMerged that error are re-thrown" map to these scenarios.
 - REVIEW-LOOP: REQUIRED — 28 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 28a — config-error summary site (normalizer part of Task 13.1)
+- The invalid-configuration summary item "Github API Error occurred while fetching the config/settings file at <path> \n Error from api: <error>" (`configuration.js:202-205`, `settings.js:144-147`) is a design §5.4 site: V8 text becomes `<js-error>`, Probot's octokit-plugin-config text becomes `<config-plugin-error>`; at this site both placeholders match the port's own one-line message, never mergeable-authored text.
+- Task 6 reviewer: approved; pair reviewer MAJOR (the plugin placeholder matched only itself) fixed. An assertion that a foreign library message mismatches the plugin golden was removed from the near-miss test, because matching it is now the intended behaviour.
+- REVIEW-LOOP: REQUIRED; no goldens in this commit (pair reviewer's hold on golden commits until the isolation fix does not apply).

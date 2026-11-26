@@ -70,6 +70,13 @@ pub(crate) const REGISTER_ERROR_OPENS: [&str; 3] = [
     "Error: Validators have thrown ",
     "Error: Actions have thrown ",
 ];
+/// What ends an item of mergeable's invalid-configuration summary (reference
+/// `lib/flex/lib/logAndProcessConfigErrors.js:57-66`): the next item or the footer.
+pub(crate) const SUMMARY_ITEM_ENDS: [&str; 2] = ["\n- ", "\n\nSee the [documentation]"];
+/// Placeholder of an error text authored by Probot's config plugin; see [`crate::compare`].
+pub(crate) const CONFIG_PLUGIN_ERROR: &str = "<config-plugin-error>";
+/// How every error message of `@probot/octokit-plugin-config` starts.
+const CONFIG_PLUGIN_TAG: &str = "[@probot/octokit-plugin-config] ";
 /// What starts an errored and/or item.
 pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
 /// What ends an errored and/or item.
@@ -232,7 +239,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "js_error",
-        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates (incl. the action-error comment, processWorkflow.js:138-145), where compare accepts any non-mergeable message",
+        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates (incl. the action-error comment, processWorkflow.js:138-145, and GitHub API error items, configuration.js:202-205), where compare accepts any non-mergeable message",
         apply: js_error,
     },
     Rule {
@@ -254,6 +261,11 @@ pub const RULES: &[Rule] = &[
         name: "yaml_error",
         reason: "js-yaml's parse error text is library-authored (design section 5.4); mergeable's prefix stays compared",
         apply: yaml_error,
+    },
+    Rule {
+        name: "config_plugin_error",
+        reason: "@probot/octokit-plugin-config's error text is library-authored (design section 5.4); masked only as the error of a GitHub API error item (configuration.js:202-205, settings.js:145-147)",
+        apply: config_plugin_error,
     },
     Rule {
         name: "format_date_space",
@@ -478,6 +490,7 @@ fn js_error(observed: &mut Observed, _: &NormalizeCtx) {
     rewrite_texts(observed, |text| {
         let text = mask_one_line_and_or_items(text, is_v8_message);
         let text = mask_action_error(&text, is_v8_error);
+        let text = mask_github_api_errors(&text, |error| is_v8_error(error).then_some(JS_ERROR));
         mask_error_lines(&mask_bold_descriptions(&text, is_v8_message), is_v8_error)
     });
 }
@@ -718,7 +731,6 @@ fn yaml_error(observed: &mut Observed, _: &NormalizeCtx) {
 /// `\n\nSee the [documentation]` footer. Without either marker the text is kept.
 fn mask_yaml_errors(text: &str) -> String {
     const PREFIX: &str = "Invalid YML format > ";
-    const ENDS: [&str; 2] = ["\n- ", "\n\nSee the [documentation]"];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find(PREFIX) {
@@ -726,13 +738,72 @@ fn mask_yaml_errors(text: &str) -> String {
         let tail = &rest[tail_start..];
         out.push_str(&rest[..tail_start]);
         rest = tail;
-        if let Some(len) = ENDS.iter().filter_map(|end| tail.find(end)).min() {
+        if let Some(len) = summary_item_len(tail) {
             out.push_str(YAML_ERROR);
             rest = &tail[len..];
         }
     }
     out.push_str(rest);
     out
+}
+
+/// Length of a summary item's text at the start of `text`: up to the next
+/// item or the footer of mergeable's invalid-configuration summary (reference
+/// `lib/flex/lib/logAndProcessConfigErrors.js:57-66`); `None` without either.
+pub(crate) fn summary_item_len(text: &str) -> Option<usize> {
+    SUMMARY_ITEM_ENDS
+        .iter()
+        .filter_map(|end| text.find(end))
+        .min()
+}
+
+/// Whether `before` ends with the GitHub API error text of reference
+/// `lib/configuration/configuration.js:204` or `lib/settings/settings.js:146`,
+/// right before their `${error}`.
+pub(crate) fn ends_with_github_api_error_open(before: &str) -> bool {
+    static OPEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"Github API Error occurred while fetching the (?:config|settings) file at [^\n]* \n Error from api: \z")
+            .expect("valid regex")
+    });
+    OPEN.is_match(before)
+}
+
+/// Replaces the error of each GitHub API error item of the invalid
+/// configuration summary (see [`ends_with_github_api_error_open`]) with the
+/// placeholder `mask` returns for it. The error runs to the item's end
+/// ([`summary_item_len`]) and must be one line; otherwise it is kept.
+fn mask_github_api_errors(text: &str, mask: impl Fn(&str) -> Option<&'static str>) -> String {
+    static OPEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"Github API Error occurred while fetching the (?:config|settings) file at [^\n]* \n Error from api: ")
+            .expect("valid regex")
+    });
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for open in OPEN.find_iter(text) {
+        let rest = &text[open.end()..];
+        let Some(len) = summary_item_len(rest).filter(|&len| !rest[..len].contains('\n')) else {
+            continue;
+        };
+        if let Some(placeholder) = mask(&rest[..len]) {
+            out.push_str(&text[copied..open.end()]);
+            out.push_str(placeholder);
+            copied = open.end() + len;
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+fn config_plugin_error(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_texts(observed, |text| {
+        mask_github_api_errors(text, |error| {
+            error
+                .strip_prefix("Error: ")
+                .unwrap_or(error)
+                .starts_with(CONFIG_PLUGIN_TAG)
+                .then_some(CONFIG_PLUGIN_ERROR)
+        })
+    });
 }
 
 fn format_date_space(observed: &mut Observed, _: &NormalizeCtx) {
@@ -1425,6 +1496,64 @@ mod tests {
             "Error: Validators have thrown Error: Cannot find module 'x'\nmore",
         ] {
             assert_eq!(text_after_normalize(kept), kept);
+        }
+    }
+
+    /// The invalid-configuration summary of reference
+    /// lib/configuration/configuration.js:202-205 and
+    /// lib/flex/lib/logAndProcessConfigErrors.js:57-66 for the given error.
+    fn github_api_error_summary(file: &str, kind: &str, error: &str) -> String {
+        format!(
+            "Errors were found in the configuration (.github/mergeable.yml):\n\
+             - Github API Error occurred while fetching the {kind} file at {file} \n Error from api: {error}\n\n\
+             See the [documentation](https://github.com/mergeability/mergeable) for details on configuration."
+        )
+    }
+
+    #[test]
+    fn github_api_error_v8_text_placeholdered() {
+        for (file, kind) in [
+            (".github/mergeable.yml", "config"),
+            (".github/mergeable.settings.yml", "settings"),
+        ] {
+            assert_eq!(
+                text_after_normalize(&github_api_error_summary(
+                    file,
+                    kind,
+                    "TypeError: Cannot read properties of null (reading 'version')"
+                )),
+                github_api_error_summary(file, kind, "<js-error>")
+            );
+        }
+    }
+
+    #[test]
+    fn github_api_error_config_plugin_text_placeholdered() {
+        let plugin = "Error: [@probot/octokit-plugin-config] Configuration could not be parsed from https://ghe.example/api/v3/repos/o/r/contents/.github%2Fmergeable.yml (invalid YAML)";
+        assert_eq!(
+            text_after_normalize(&github_api_error_summary(
+                ".github/mergeable.yml",
+                "config",
+                plugin
+            )),
+            github_api_error_summary(".github/mergeable.yml", "config", "<config-plugin-error>")
+        );
+    }
+
+    #[test]
+    fn github_api_error_other_text_kept() {
+        let plugin = "Error: [@probot/octokit-plugin-config] Configuration could not be parsed from u (invalid YAML)";
+        for kept in [
+            github_api_error_summary(".github/mergeable.yml", "config", "HttpError: Not Found"),
+            format!("Error from api: {plugin}\n\nSee the [documentation]"),
+            "Error from api: TypeError: Cannot read properties of null (reading 'version')\n- next"
+                .to_owned(),
+            format!(
+                "- Github API Error occurred while fetching the config file at .github/mergeable.yml \n Error from api: {plugin}"
+            ),
+            plugin.to_owned(),
+        ] {
+            assert_eq!(text_after_normalize(&kept), kept);
         }
     }
 

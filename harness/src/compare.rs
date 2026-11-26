@@ -24,6 +24,10 @@
 //!   message runs to the next `***`;
 //! - a whole text `Error: <Kind> have thrown <js-error>`, the check-run summary of
 //!   reference `lib/flex/lib/processWorkflow.js:19-35`: the message runs to the end;
+//! - the error of a GitHub API error item of the invalid-configuration summary
+//!   (reference `lib/configuration/configuration.js:202-205`,
+//!   `lib/settings/settings.js:145-147`), `... Error from api: <js-error>`: the
+//!   message runs to the item's end (next `\n- ` or the documentation footer);
 //! - an item `\n- <js-error> \n` of an errored and/or description
 //!   (`:heavy_exclamation_mark: ***Error occurred: \n`): the message runs to the
 //!   item's closing ` \n`.
@@ -31,6 +35,10 @@
 //! A golden `<js-stack>` directly before that fence's close (with only the
 //! stack's first line since its open) stands for any text, possibly empty, up
 //! to the close.
+//!
+//! A golden `<config-plugin-error>` (library text, design section 5.4) at that
+//! GitHub API error item stands for the same kind of message as `<js-error>`
+//! there: the port's own one-line, non-mergeable message up to the item's end.
 //!
 //! A placeholder anywhere else only matches itself.
 
@@ -41,9 +49,10 @@ use crate::expected::{
     DeliveryResult, Expected, ExpectedRequest, HttpRecord, OrderingConstraint, RacyRead,
 };
 use crate::normalize::{
-    ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
-    ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, REGISTER_ERROR_OPENS,
-    STACK_CLOSE, STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN, is_mergeable_authored,
+    ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, CONFIG_PLUGIN_ERROR,
+    DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK,
+    REGISTER_ERROR_OPENS, STACK_CLOSE, STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN,
+    ends_with_github_api_error_open, is_mergeable_authored, summary_item_len,
 };
 
 /// The fake a request was sent to.
@@ -555,6 +564,8 @@ enum SiteEnd {
     ItemClose,
     /// At the end of the text; a runtime error message.
     TextEnd,
+    /// At the end of the invalid-configuration summary item; a runtime error message.
+    SummaryItemEnd,
 }
 
 /// The first golden placeholder at an error site at or after `from`: its offset, its length and
@@ -563,6 +574,7 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
     let mut placeholders: Vec<(usize, &str)> = expected
         .match_indices(JS_ERROR)
         .chain(expected.match_indices(JS_STACK))
+        .chain(expected.match_indices(CONFIG_PLUGIN_ERROR))
         .filter(|&(at, _)| at >= from)
         .collect();
     placeholders.sort_unstable();
@@ -573,6 +585,10 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
 }
 
 fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
+    if placeholder == CONFIG_PLUGIN_ERROR {
+        return (ends_with_github_api_error_open(before) && summary_item_len(after) == Some(0))
+            .then_some(SiteEnd::SummaryItemEnd);
+    }
     if placeholder == JS_STACK {
         let header_start = before.rfind(STACK_OPEN)? + STACK_OPEN.len();
         return (!before[header_start..].contains('\n') && after.starts_with(STACK_CLOSE))
@@ -589,6 +605,9 @@ fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
     }
     if REGISTER_ERROR_OPENS.contains(&before) && after.is_empty() {
         return Some(SiteEnd::TextEnd);
+    }
+    if ends_with_github_api_error_open(before) && summary_item_len(after) == Some(0) {
+        return Some(SiteEnd::SummaryItemEnd);
     }
     if before.ends_with(ACTION_ERROR_OPEN) && after.is_empty() {
         return Some(SiteEnd::TextEnd);
@@ -629,6 +648,9 @@ fn text_matches(expected: &str, actual: &str) -> bool {
             SiteEnd::StackClose => rest.find(STACK_CLOSE),
             SiteEnd::TextEnd => {
                 Some(rest.len()).filter(|&len| is_runtime_error_message(&rest[..len]))
+            }
+            SiteEnd::SummaryItemEnd => {
+                summary_item_len(rest).filter(|&len| is_runtime_error_message(&rest[..len]))
             }
             SiteEnd::ItemClose => rest
                 .find(AND_OR_ITEM_CLOSE)
