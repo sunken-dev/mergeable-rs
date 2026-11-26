@@ -30,6 +30,23 @@ const API_PREFIX: &str = "/api/v3";
 /// Placeholder in stub response header values for the fake's own base URL.
 const SERVER_PLACEHOLDER: &str = "{{fake_server}}";
 
+/// Path every fake answers with its own identity token; the harness checks it
+/// through the relay (see `RunningSut::verify_fakes`). Never recorded.
+pub const IDENTITY_PATH: &str = "/__harness/identity";
+
+/// Ports the fakes listen on (on the host), chosen at random.
+///
+/// Disjoint from the range Docker publishes ephemeral container ports in
+/// (Linux `ip_local_port_range` 32768-60999 inside the Docker VM). On
+/// macOS with colima/lima every such published port is also bound on the
+/// host's `127.0.0.1`, and the VM reaches the host through `host-gateway`
+/// as `127.0.0.1` there: a fake that listens on `0.0.0.0:P` loses to a
+/// published `127.0.0.1:P` (the more specific binding), so the relay would
+/// talk to some other container. Ports above 60999 are never handed out by
+/// Docker. Other published ports can still collide, which the identity check
+/// catches.
+pub const FAKE_PORT_RANGE: std::ops::RangeInclusive<u16> = 61000..=65535;
+
 /// Status of a request that no stub or built-in endpoint answers.
 const UNMATCHED_STATUS: u16 = 599;
 
@@ -90,6 +107,45 @@ pub struct Observed {
     pub sut_exited: Option<i64>,
 }
 
+/// What a fake answers at [`IDENTITY_PATH`], and the relay port that must lead to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeIdentity {
+    /// Port of the relay that forwards to this fake.
+    pub relay_port: u16,
+    /// Token unique to this fake in this run.
+    pub token: String,
+}
+
+/// Binds `0.0.0.0:port` without `SO_REUSEADDR`: std and tokio set it, and with
+/// it macOS accepts a wildcard bind while another process listens on
+/// `127.0.0.1:port` (an IDE's local server, lima's forward of a published
+/// container port), a listener that then wins every connection to
+/// `127.0.0.1`. Without it such a port is refused.
+fn try_bind_fake(port: u16) -> std::io::Result<TcpListener> {
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    socket.bind(([0, 0, 0, 0], port).into())?;
+    let listener = socket.listen(1024)?.into_std()?;
+    Ok(listener)
+}
+
+/// Binds a listener on all interfaces on a random port of [`FAKE_PORT_RANGE`]
+/// that no other listener on the host shadows (see `try_bind_fake`).
+///
+/// Must be called inside a tokio runtime.
+///
+/// # Panics
+/// Panics when no port of the range can be bound after many attempts.
+#[must_use]
+pub fn bind_fake_listener() -> TcpListener {
+    for _ in 0..500 {
+        let port = rand::random_range(FAKE_PORT_RANGE);
+        if let Ok(listener) = try_bind_fake(port) {
+            return listener;
+        }
+    }
+    panic!("no free port in {FAKE_PORT_RANGE:?} for a fake server");
+}
+
 /// The three fakes of one scenario run.
 pub struct Fakes {
     /// Fake GitHub (GHE API under `/api/v3`).
@@ -116,6 +172,18 @@ impl Fakes {
         self.servers()
             .iter()
             .flat_map(|server| server.sequence_conflicts())
+            .collect()
+    }
+
+    /// The identity each fake answers and the relay port that must reach it.
+    #[must_use]
+    pub fn identities(&self) -> Vec<FakeIdentity> {
+        self.servers()
+            .iter()
+            .map(|server| FakeIdentity {
+                relay_port: server.kind.relay_port(),
+                token: server.identity.clone(),
+            })
             .collect()
     }
 
@@ -182,6 +250,7 @@ struct State {
 
 struct Handler {
     kind: Kind,
+    identity: String,
     stubs: Vec<Stub>,
     files: Vec<RepoFile>,
     state: Arc<Mutex<State>>,
@@ -190,6 +259,7 @@ struct Handler {
 /// A wiremock server that records everything and serves stubs.
 pub(crate) struct FakeServer {
     kind: Kind,
+    identity: String,
     server: MockServer,
     stubs: Vec<Stub>,
     state: Arc<Mutex<State>>,
@@ -217,7 +287,11 @@ impl FakeServer {
                 stub.request.path
             );
         }
-        let listener = TcpListener::bind("0.0.0.0:0").expect("bind fake server on 0.0.0.0");
+        let identity = format!(
+            "mergeable-harness-fake-{kind:?}-{}",
+            crate::docker::run_id()
+        );
+        let listener = bind_fake_listener();
         let server = MockServer::builder()
             .listener(listener)
             .disable_request_recording()
@@ -229,6 +303,7 @@ impl FakeServer {
         }));
         let handler = Handler {
             kind,
+            identity: identity.clone(),
             stubs: stubs.to_vec(),
             files: files.to_vec(),
             state: Arc::clone(&state),
@@ -239,6 +314,7 @@ impl FakeServer {
             .await;
         Self {
             kind,
+            identity,
             server,
             stubs: stubs.to_vec(),
             state,
@@ -314,6 +390,9 @@ impl FakeServer {
 
 impl Respond for Handler {
     fn respond(&self, request: &Request) -> ResponseTemplate {
+        if request.url.path() == IDENTITY_PATH {
+            return ResponseTemplate::new(200).set_body_string(self.identity.clone());
+        }
         let mut recorded = self.record(request);
         let (response, matched) = self.answer(&mut recorded, request);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -679,6 +758,58 @@ web:
   - request: {method: GET, path: /seq}
     responses: [{status: 200, body: a}, {status: 200, body: b}]
 ";
+
+    #[tokio::test]
+    async fn fake_listener_refuses_a_port_with_a_loopback_listener() {
+        // On macOS a listener on 127.0.0.1:P shadows one on 0.0.0.0:P for
+        // connections to 127.0.0.1 (where host-gateway ends up with colima),
+        // yet std's bind with SO_REUSEADDR happily accepts the wildcard bind.
+        let loopback = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = loopback.local_addr().unwrap().port();
+        if cfg!(target_os = "macos") {
+            assert!(
+                TcpListener::bind(("0.0.0.0", port)).is_ok(),
+                "premise: std allows the shadowed wildcard bind on macOS"
+            );
+        }
+        assert!(try_bind_fake(port).is_err());
+    }
+
+    #[tokio::test]
+    async fn fake_listener_binds_a_free_port_on_all_interfaces() {
+        let listener = bind_fake_listener();
+        let address = listener.local_addr().unwrap();
+        assert!(address.ip().is_unspecified());
+        assert!(FAKE_PORT_RANGE.contains(&address.port()));
+    }
+
+    #[tokio::test]
+    async fn fakes_listen_in_the_harness_port_range() {
+        let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
+        for base in [
+            fakes.github.base(HostView::Local),
+            fakes.jira.base(HostView::Local),
+            fakes.web.base(HostView::Local),
+        ] {
+            let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
+            assert!(FAKE_PORT_RANGE.contains(&port), "{port}");
+        }
+    }
+
+    #[tokio::test]
+    async fn identity_endpoint_answers_this_fakes_token_and_is_not_recorded() {
+        let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
+        let identities = fakes.identities();
+        assert_eq!(identities.len(), 3);
+        let tokens: std::collections::BTreeSet<_> = identities.iter().map(|i| &i.token).collect();
+        assert_eq!(tokens.len(), 3, "tokens must differ per fake and per run");
+        let url = format!("{}{IDENTITY_PATH}", fakes.github.base(HostView::Local));
+        let body = reqwest::get(&url).await.unwrap().text().await.unwrap();
+        assert_eq!(body, identities[0].token);
+        assert_eq!(identities[0].relay_port, RELAY_GITHUB_PORT);
+        assert_eq!(fakes.github.recorded().await, []);
+        assert_eq!(fakes.github.unmatched().await, []);
+    }
 
     #[tokio::test]
     async fn sequenced_stub_hit_once_per_trigger_is_fine() {

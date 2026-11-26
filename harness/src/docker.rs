@@ -239,6 +239,55 @@ impl Container {
         docker_output(&args).await
     }
 
+    /// Runs `docker exec -i <container> <cmd>`, feeds it `input` on stdin
+    /// (kept open until the command ends, so the peer never sees a half-close)
+    /// and returns its stdout whatever the exit status.
+    ///
+    /// # Errors
+    /// Fails when docker cannot be started or does not finish within `limit`.
+    pub async fn exec_with_input(
+        &self,
+        cmd: &[&str],
+        input: &[u8],
+        limit: Duration,
+    ) -> anyhow::Result<Vec<u8>> {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let mut child = Command::new("docker")
+            .args(["exec", "-i", self.name.as_str()])
+            .args(cmd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .context("running docker exec")?;
+        let mut stdin = child.stdin.take().context("docker exec stdin")?;
+        let mut stdout = child.stdout.take().context("docker exec stdout")?;
+        let mut stderr = child.stderr.take().context("docker exec stderr")?;
+        let exchange = async {
+            // stdin stays open until the command ends: closing it would
+            // half-close the peer's connection, which Node's HTTP server
+            // treats as an aborted request.
+            let _ = stdin.write_all(input).await;
+            let _ = stdin.flush().await;
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let (_, _) = tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
+            drop(stdin);
+            (out, err)
+        };
+        let (out, err) = tokio::time::timeout(limit, exchange)
+            .await
+            .context("docker exec timed out")?;
+        let _ = child.wait().await;
+        if out.is_empty() && !err.is_empty() {
+            bail!(
+                "docker exec printed nothing; stderr: {}",
+                String::from_utf8_lossy(&err).trim()
+            );
+        }
+        Ok(out)
+    }
+
     /// Stops the container gracefully (SIGTERM, then SIGKILL after 10 s), so the
     /// SUT can flush coverage. The container still exists afterwards.
     ///

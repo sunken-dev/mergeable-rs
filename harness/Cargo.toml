@@ -16,7 +16,6 @@ json-patch.workspace = true
 percent-encoding.workspace = true
 rand.workspace = true
 regex.workspace = true
-reqwest.workspace = true
 rsa.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -29,6 +28,7 @@ wiremock.workspace = true
 [dev-dependencies]
 libtest-mimic.workspace = true
 jsonschema.workspace = true
+reqwest.workspace = true
 
 [[test]]
 name = "scenarios"

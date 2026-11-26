@@ -10,14 +10,11 @@ use anyhow::Context as _;
 pub use crate::expected::DeliveryResult;
 use crate::sut::RunningSut;
 
-/// Secret the SUT verifies deliveries with.
+/// Prefix of the per-run secret the SUT verifies deliveries with (see `SutEnv::for_js`).
 pub const WEBHOOK_SECRET: &str = "harness-secret";
 
 /// Path Probot serves webhooks on by default.
 pub const WEBHOOK_PATH: &str = "/api/github/webhooks";
-
-/// Longest the SUT may take to answer; Probot answers 202 after 9 s.
-const DELIVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The `X-Hub-Signature-256` value for `body`: `sha256=` and the lowercase hex
 /// HMAC-SHA256 of the body under `secret`.
@@ -49,7 +46,7 @@ pub async fn deliver(
     payload: &serde_json::Value,
 ) -> anyhow::Result<DeliveryResult> {
     let body = serde_json::to_vec(payload).context("serializing webhook payload")?;
-    let signature = sign(&body, WEBHOOK_SECRET);
+    let signature = sign(&body, sut.webhook_secret());
     deliver_raw(sut, delivery_id, event, &body, &signature).await
 }
 
@@ -64,19 +61,24 @@ pub async fn deliver_raw(
     body: &[u8],
     signature: &str,
 ) -> anyhow::Result<DeliveryResult> {
-    let url = format!("{}{WEBHOOK_PATH}", sut.base_url);
-    let response = reqwest::Client::new()
-        .post(&url)
-        .timeout(DELIVERY_TIMEOUT)
-        .header("content-type", "application/json")
-        .header("x-github-event", event)
-        .header("x-github-delivery", delivery_id)
-        .header("x-hub-signature-256", signature)
-        .body(body.to_vec())
-        .send()
+    let response = sut
+        .request(
+            "POST",
+            WEBHOOK_PATH,
+            &[
+                ("content-type", "application/json"),
+                ("x-github-event", event),
+                ("x-github-delivery", delivery_id),
+                ("x-hub-signature-256", signature),
+            ],
+            body,
+        )
         .await;
-    let response = match response {
-        Ok(response) => response,
+    match response {
+        Ok(response) => Ok(DeliveryResult {
+            status: response.status,
+            body: response.body,
+        }),
         Err(error) => {
             let died = match sut.exited().await {
                 Ok(Some(code)) => format!(
@@ -85,12 +87,9 @@ pub async fn deliver_raw(
                 ),
                 _ => String::new(),
             };
-            return Err(anyhow::Error::new(error).context(format!("POST {url}{died}")));
+            Err(error.context(format!("delivering {event}{died}")))
         }
-    };
-    let status = response.status().as_u16();
-    let body = response.text().await.context("reading delivery response")?;
-    Ok(DeliveryResult { status, body })
+    }
 }
 
 #[cfg(test)]

@@ -234,6 +234,9 @@ async fn settle(fakes: &Fakes, sut: &RunningSut, trigger: &str) -> anyhow::Resul
     wait_quiescent(fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
         .await
         .with_context(|| format!("after {trigger}"))?;
+    sut.verify_fakes()
+        .await
+        .with_context(|| format!("after {trigger}"))?;
     sut.exited().await
 }
 
@@ -252,23 +255,12 @@ async fn wait_for_exit(sut: &RunningSut) -> anyhow::Result<Option<i64>> {
 
 /// Makes one harness HTTP call and returns its response.
 async fn http_call(sut: &RunningSut, call: &HttpCall) -> anyhow::Result<HttpRecord> {
-    let method = reqwest::Method::from_bytes(call.method.as_bytes())
-        .with_context(|| format!("invalid HTTP method {}", call.method))?;
-    let response = reqwest::Client::new()
-        .request(method, format!("{}{}", sut.base_url, call.path))
-        .timeout(DEFAULT_MAX_WAIT)
-        .send()
-        .await?;
-    let status = response.status().as_u16();
-    let body = response
-        .text()
-        .await
-        .context("reading HTTP call response")?;
+    let response = sut.request(&call.method, &call.path, &[], b"").await?;
     Ok(HttpRecord {
         method: call.method.clone(),
         path: call.path.clone(),
-        status,
-        body,
+        status: response.status,
+        body: response.body,
     })
 }
 

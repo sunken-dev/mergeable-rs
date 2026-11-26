@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use std::fmt::Write as _;
+
 use anyhow::{Context as _, bail};
 
 use crate::docker::{
@@ -13,7 +15,7 @@ use crate::docker::{
     RELAY_JIRA_PORT, RELAY_WEB_PORT, Relay, SUT_PORT,
 };
 use crate::keys::test_private_key_pem;
-use crate::observe::{Fakes, HostView};
+use crate::observe::{FakeIdentity, Fakes, HostView, IDENTITY_PATH};
 use crate::webhook::WEBHOOK_SECRET;
 
 /// GitHub App id the SUT is configured with (`APP_ID`).
@@ -28,6 +30,10 @@ pub const DEFAULT_MAX_WAIT: Duration = Duration::from_secs(15);
 const STALE_AFTER: Duration = Duration::from_mins(10);
 /// Longest wait for the SUT to answer `GET /ping` after start.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Times the identity check asks again when a port gave no HTTP answer at all.
+const IDENTITY_ATTEMPTS: usize = 3;
+/// Longest a single request to the SUT may take; Probot answers 202 after 9 s.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// Environment and wiring a SUT is started with.
@@ -39,6 +45,9 @@ pub struct SutEnv {
     pub coverage_dir: Option<PathBuf>,
     /// Services on the host the SUT reaches through the relay (JS SUT only).
     pub forwards: Vec<Forward>,
+    /// What each forwarded relay port must answer at [`IDENTITY_PATH`]; checked
+    /// by [`RunningSut::verify_fakes`].
+    pub identities: Vec<FakeIdentity>,
 }
 
 impl SutEnv {
@@ -52,7 +61,10 @@ impl SutEnv {
         let vars = [
             ("APP_ID", APP_ID),
             ("PRIVATE_KEY", test_private_key_pem()?),
-            ("WEBHOOK_SECRET", WEBHOOK_SECRET),
+            (
+                "WEBHOOK_SECRET",
+                &format!("{WEBHOOK_SECRET}-{}", docker::run_id()),
+            ),
             ("GHE_HOST", &format!("relay:{RELAY_GITHUB_PORT}")),
             ("GHE_PROTOCOL", "http"),
             // Jira as the JS side reaches it: jira-client takes no port from
@@ -86,6 +98,7 @@ impl SutEnv {
             vars,
             coverage_dir: None,
             forwards,
+            identities: fakes.identities(),
         })
     }
 }
@@ -121,11 +134,15 @@ impl Sut for JsSut {
         if env.coverage_dir.is_some() {
             running.coverage = Some(CoverageVolume::create(&run_id).await?);
         }
-        let relay = Relay::start(network, &run_id, &env.forwards, &[SUT_PORT]).await?;
-        let host_port = relay
-            .host_port(SUT_PORT)
-            .context("relay did not publish the SUT port")?;
+        running.identities = env.identities.clone();
+        running.webhook_secret = env
+            .vars
+            .get("WEBHOOK_SECRET")
+            .cloned()
+            .unwrap_or_else(|| WEBHOOK_SECRET.to_owned());
+        let relay = Relay::start(network, &run_id, &env.forwards, &[]).await?;
         running.relay = Some(relay);
+        running.verify_fakes().await?;
         running.container = Some(
             docker::start_sut(
                 network,
@@ -137,7 +154,6 @@ impl Sut for JsSut {
             .await?,
         );
         running.coverage_dir = env.coverage_dir;
-        running.base_url = format!("http://127.0.0.1:{host_port}");
         running.wait_for_ping().await?;
         Ok(running)
     }
@@ -150,25 +166,73 @@ impl Sut for JsSut {
 /// A started SUT. Dropping it removes everything it created: the SUT and relay
 /// containers first, then the coverage volume and the network.
 pub struct RunningSut {
-    /// Where the harness reaches the SUT.
-    pub base_url: String,
     container: Option<Container>,
     relay: Option<Relay>,
     coverage: Option<CoverageVolume>,
     coverage_dir: Option<PathBuf>,
     network: Option<Network>,
+    identities: Vec<FakeIdentity>,
+    webhook_secret: String,
 }
 
 impl RunningSut {
     fn new(network: Network) -> Self {
         Self {
-            base_url: String::new(),
             container: None,
             relay: None,
             coverage: None,
             coverage_dir: None,
             network: Some(network),
+            identities: Vec::new(),
+            webhook_secret: WEBHOOK_SECRET.to_owned(),
         }
+    }
+
+    /// The secret this SUT verifies webhook deliveries with; unique per run.
+    #[must_use]
+    pub fn webhook_secret(&self) -> &str {
+        &self.webhook_secret
+    }
+
+    /// Checks from inside the Docker network that every relay port forwarded
+    /// to a fake leads to this run's fake: each must answer its identity token
+    /// at [`IDENTITY_PATH`]. Call it before the SUT starts and after every
+    /// quiescence wait. A mismatch is a harness error (another server answers
+    /// on the host port, see `FAKE_PORT_RANGE`) and must never be recorded.
+    ///
+    /// Residual window: a shadow that appears and disappears again within one
+    /// trigger's quiescence window is not detected, and on macOS a later
+    /// `SO_REUSEADDR` bind on `127.0.0.1:P` by another process can still
+    /// shadow a fake after it was bound. A lasting shadow fails at the next check.
+    ///
+    /// # Errors
+    /// Fails on a mismatch or when the relay cannot be asked.
+    pub async fn verify_fakes(&self) -> anyhow::Result<()> {
+        let relay = self.relay.as_ref().context("SUT stopped")?;
+        for attempt in 0..IDENTITY_ATTEMPTS {
+            let urls: Vec<String> = self
+                .identities
+                .iter()
+                .map(|identity| format!("http://127.0.0.1:{}{IDENTITY_PATH}", identity.relay_port))
+                .collect();
+            let script = "for url in \"$@\"; do wget -q -T 3 -O - \"$url\" 2>&1 | head -c 200 | tr '\\n' ' '; echo; done";
+            let mut cmd = vec!["sh", "-c", script, "sh"];
+            cmd.extend(urls.iter().map(String::as_str));
+            let output = relay.container().exec(&cmd).await?;
+            let checked =
+                check_identities(&self.identities, &String::from_utf8_lossy(&output.stdout));
+            match checked {
+                Err(mismatch) if mismatch.transient && attempt + 1 < IDENTITY_ATTEMPTS => {}
+                other => return other.map_err(Into::into),
+            }
+        }
+        bail!("no identity check attempts configured")
+    }
+
+    /// The relay container, for diagnostics and tests that tamper with the network path.
+    #[must_use]
+    pub fn relay_container(&self) -> Option<&Container> {
+        self.relay.as_ref().map(Relay::container)
     }
 
     /// The SUT's stdout and stderr so far.
@@ -216,20 +280,48 @@ impl RunningSut {
         Ok(())
     }
 
+    /// Sends one HTTP request to the SUT and returns its response.
+    ///
+    /// The request travels inside the Docker network: `docker exec` into this
+    /// run's relay container, which connects to `sut:3000`. Nothing is
+    /// published on the host, so no other server can answer for the SUT and
+    /// no port forwarding of the Docker VM is involved.
+    ///
+    /// # Errors
+    /// Fails when the SUT does not answer with a well-formed HTTP response
+    /// within 30 s (including when it died before answering).
+    pub async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> anyhow::Result<SutResponse> {
+        let relay = self.relay.as_ref().context("SUT stopped")?;
+        let raw = relay
+            .container()
+            .exec_with_input(
+                // -t 0.1: exit right after the SUT closes; stdin stays open
+                // meanwhile because Node aborts a half-closed request.
+                &["socat", "-t", "0.1", "-", &format!("TCP:sut:{SUT_PORT}")],
+                &http_request(method, path, headers, body),
+                REQUEST_TIMEOUT,
+            )
+            .await?;
+        parse_response(&raw).with_context(|| format!("{method} {path} on the SUT"))
+    }
+
     async fn wait_for_ping(&self) -> anyhow::Result<()> {
-        let client = reqwest::Client::new();
-        let url = format!("{}/ping", self.base_url);
         let deadline = Instant::now() + BOOT_TIMEOUT;
         loop {
-            let problem = match client
-                .get(&url)
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
-            {
-                Ok(response) if response.status().is_success() => return Ok(()),
-                Ok(response) => format!("answered {}", response.status()),
-                Err(error) => error.to_string(),
+            let problem = match self.request("GET", "/ping", &[], b"").await {
+                Ok(response) if (200..300).contains(&response.status) => return Ok(()),
+                Ok(response) => bail!(
+                    "harness error: GET /ping answered {}: not this run's SUT\n{}",
+                    response.status,
+                    self.logs().await.unwrap_or_default()
+                ),
+                Err(error) => format!("{error:#}"),
             };
             if let Some(code) = self.exited().await? {
                 bail!(
@@ -239,13 +331,62 @@ impl RunningSut {
             }
             if Instant::now() >= deadline {
                 bail!(
-                    "SUT did not answer {url} successfully within {BOOT_TIMEOUT:?} ({problem})\n{}",
+                    "SUT did not answer GET /ping successfully within {BOOT_TIMEOUT:?} ({problem})\n{}",
                     self.logs().await.unwrap_or_default()
                 );
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
+}
+
+/// An HTTP response of the SUT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SutResponse {
+    /// Status code.
+    pub status: u16,
+    /// Body as text.
+    pub body: String,
+}
+
+/// An HTTP/1.0 request: the SUT answers without chunking and closes the connection.
+fn http_request(method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+    let mut head = format!("{method} {path} HTTP/1.0\r\nHost: sut:{SUT_PORT}\r\n");
+    for (name, value) in headers {
+        let _ = write!(head, "{name}: {value}\r\n");
+    }
+    if !body.is_empty() {
+        let _ = write!(head, "content-length: {}\r\n", body.len());
+    }
+    head.push_str("\r\n");
+    let mut request = head.into_bytes();
+    request.extend_from_slice(body);
+    request
+}
+
+fn parse_response(raw: &[u8]) -> anyhow::Result<SutResponse> {
+    let split = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .context("no complete HTTP response head")?;
+    let head = String::from_utf8_lossy(&raw[..split]);
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("HTTP/"))
+        .and_then(|rest| rest.split_whitespace().nth(1))
+        .and_then(|code| code.parse().ok())
+        .with_context(|| format!("malformed HTTP status line in {head:?}"))?;
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        bail!("chunked response to an HTTP/1.0 request");
+    }
+    Ok(SutResponse {
+        status,
+        body: String::from_utf8_lossy(&raw[split + 4..]).into_owned(),
+    })
 }
 
 impl Drop for RunningSut {
@@ -255,6 +396,39 @@ impl Drop for RunningSut {
         drop(self.coverage.take());
         drop(self.network.take());
     }
+}
+
+/// Compares the answers read from the relay (one line per identity, in order)
+/// with the expected tokens.
+fn check_identities(expected: &[FakeIdentity], output: &str) -> Result<(), IdentityMismatch> {
+    let mut answers = output.lines();
+    for identity in expected {
+        let answer = answers.next().unwrap_or("").trim();
+        if answer != identity.token {
+            // wget reports its own failures as "wget: ..."; an HTTP error
+            // status is "wget: server returned error", which is an answer.
+            let transient = (answer.is_empty() || answer.starts_with("wget:"))
+                && !answer.contains("server returned error");
+            return Err(IdentityMismatch {
+                transient,
+                message: format!(
+                    "harness error: relay port {} answered {answer:?} instead of this run's fake; another server answers on the host port the relay forwards to, or the host is too slow",
+                    identity.relay_port
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A relay port that did not answer its identity token.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+struct IdentityMismatch {
+    /// No HTTP answer arrived (timeout, refused): worth asking again. A wrong
+    /// answer is final.
+    transient: bool,
+    message: String,
 }
 
 /// The fakes still received requests when the wait ran out.
@@ -368,6 +542,86 @@ mod tests {
         .await;
         busy.abort();
         assert!(result.is_err());
+    }
+
+    fn identity(relay_port: u16, token: &str) -> FakeIdentity {
+        FakeIdentity {
+            relay_port,
+            token: token.to_owned(),
+        }
+    }
+
+    #[test]
+    fn matching_identities_pass() {
+        let expected = [identity(8080, "a"), identity(8081, "b")];
+        assert!(check_identities(&expected, "a\nb\n").is_ok());
+    }
+
+    #[test]
+    fn foreign_answer_is_a_harness_error_naming_the_port() {
+        let expected = [identity(8080, "a"), identity(8081, "b")];
+        let error = check_identities(&expected, "a\nHTTP/1.0 404 Cannot POST\n").unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("8081") && message.contains("Cannot POST"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn only_missing_http_answers_are_transient() {
+        let expected = [identity(8080, "a")];
+        for answer in [
+            "",
+            "wget: download timed out",
+            "wget: can't connect to remote host",
+        ] {
+            assert!(
+                check_identities(&expected, answer).unwrap_err().transient,
+                "{answer}"
+            );
+        }
+        for answer in [
+            "wget: server returned error: HTTP/1.1 404 Not Found",
+            "other",
+        ] {
+            assert!(
+                !check_identities(&expected, answer).unwrap_err().transient,
+                "{answer}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_answer_is_a_harness_error() {
+        assert!(check_identities(&[identity(8080, "a")], "").is_err());
+    }
+
+    #[test]
+    fn request_is_http_1_0_with_length_and_close() {
+        let bytes = http_request("POST", "/x", &[("x-a", "b")], b"{}");
+        assert_eq!(
+            String::from_utf8(bytes).unwrap(),
+            "POST /x HTTP/1.0\r\nHost: sut:3000\r\nx-a: b\r\ncontent-length: 2\r\n\r\n{}"
+        );
+    }
+
+    #[test]
+    fn response_status_and_body_are_parsed() {
+        let raw = b"HTTP/1.1 202 Accepted\r\ncontent-type: text/plain\r\n\r\nstill processing";
+        let response = parse_response(raw).unwrap();
+        assert_eq!(response.status, 202);
+        assert_eq!(response.body, "still processing");
+    }
+
+    #[test]
+    fn empty_or_malformed_responses_are_errors() {
+        assert!(parse_response(b"").is_err());
+        assert!(parse_response(b"garbage").is_err());
+        assert!(
+            parse_response(b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n")
+                .is_err()
+        );
     }
 
     #[test]

@@ -2,7 +2,6 @@
 //! They need Docker and the image from `cargo xtask js-image`.
 
 use std::collections::BTreeMap;
-use std::net::TcpListener;
 use std::process::Output;
 use std::time::{Duration, Instant};
 
@@ -199,7 +198,7 @@ async fn js_sut_cannot_reach_internet() {
 #[tokio::test]
 #[ignore = "needs docker"]
 async fn js_sut_reaches_fake_through_relay() {
-    let listener = TcpListener::bind("0.0.0.0:0").unwrap();
+    let listener = harness::observe::bind_fake_listener();
     let host_port = listener.local_addr().unwrap().port();
     let fake = MockServer::builder().listener(listener).start().await;
     Mock::given(method("GET"))
@@ -637,4 +636,73 @@ async fn js_sut_exit_is_detected_when_comment_write_fails() {
         !sut.logs().await.unwrap().is_empty(),
         "logs stay readable after exit"
     );
+}
+
+const FOREIGN_ANSWER: &str = "foreign-server-answer";
+
+/// A server on all interfaces (reachable from containers on every platform)
+/// that answers every request with [`FOREIGN_ANSWER`].
+async fn foreign_server() -> MockServer {
+    let server = MockServer::builder()
+        .listener(harness::observe::bind_fake_listener())
+        .start()
+        .await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_string(FOREIGN_ANSWER))
+        .mount(&server)
+        .await;
+    server
+}
+
+fn assert_foreign_answer_detected(message: &str) {
+    assert!(
+        message.contains("harness error")
+            && message.contains("8080")
+            && message.contains(FOREIGN_ANSWER),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_start_fails_when_a_forwarded_port_is_answered_by_something_else() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let foreign = foreign_server().await;
+    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    env.forwards[0].host_port = foreign.address().port();
+    let error = JsSut.start(env).await.err().expect("start must fail");
+    assert_foreign_answer_detected(&format!("{error:#}"));
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn js_sut_start_passes_identity_check_for_own_fakes() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let sut = start_js_sut(&fakes).await;
+    sut.verify_fakes().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn shadow_appearing_after_start_is_caught_by_the_next_check() {
+    let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
+    let sut = start_js_sut(&fakes).await;
+    sut.verify_fakes().await.unwrap();
+
+    // Replace the relay's GitHub listener with one that forwards to a foreign
+    // server, as a late shadow would. The pattern is anchored so that it
+    // matches the listener only, not this shell's own command line.
+    let foreign = foreign_server().await;
+    let listener = format!("socat TCP-LISTEN:{RELAY_GITHUB_PORT},fork,reuseaddr");
+    let script = format!(
+        "pkill -f '^{listener}'; {listener} TCP:host.docker.internal:{} & sleep 0.3; pgrep -f '^{listener} TCP:host.docker.internal:{}'",
+        foreign.address().port(),
+        foreign.address().port()
+    );
+    let relay = sut.relay_container().unwrap();
+    let output = relay.exec(&["sh", "-c", &script]).await.unwrap();
+    assert!(output.status.success(), "the new listener is not running");
+
+    let error = sut.verify_fakes().await.unwrap_err();
+    assert_foreign_answer_detected(&format!("{error:#}"));
 }
