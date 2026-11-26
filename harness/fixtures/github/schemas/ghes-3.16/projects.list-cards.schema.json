@@ -1,0 +1,213 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "items": {
+    "description": "Project cards represent a scope of work.",
+    "properties": {
+      "archived": {
+        "description": "Whether or not the card is archived",
+        "example": false,
+        "type": "boolean"
+      },
+      "column_name": {
+        "type": "string"
+      },
+      "column_url": {
+        "example": "https://api.github.com/projects/columns/367",
+        "format": "uri",
+        "type": "string"
+      },
+      "content_url": {
+        "example": "https://api.github.com/repos/api-playground/projects-test/issues/3",
+        "format": "uri",
+        "type": "string"
+      },
+      "created_at": {
+        "example": "2016-09-05T14:21:06Z",
+        "format": "date-time",
+        "type": "string"
+      },
+      "creator": {
+        "description": "A GitHub user.",
+        "properties": {
+          "avatar_url": {
+            "example": "https://github.com/images/error/octocat_happy.gif",
+            "format": "uri",
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events_url": {
+            "example": "https://api.github.com/users/octocat/events{/privacy}",
+            "type": "string"
+          },
+          "followers_url": {
+            "example": "https://api.github.com/users/octocat/followers",
+            "format": "uri",
+            "type": "string"
+          },
+          "following_url": {
+            "example": "https://api.github.com/users/octocat/following{/other_user}",
+            "type": "string"
+          },
+          "gists_url": {
+            "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+            "type": "string"
+          },
+          "gravatar_id": {
+            "example": "41d064eb2195891e12d0413f63227ea7",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "html_url": {
+            "example": "https://github.com/octocat",
+            "format": "uri",
+            "type": "string"
+          },
+          "id": {
+            "example": 1,
+            "format": "int64",
+            "type": "integer"
+          },
+          "login": {
+            "example": "octocat",
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node_id": {
+            "example": "MDQ6VXNlcjE=",
+            "type": "string"
+          },
+          "organizations_url": {
+            "example": "https://api.github.com/users/octocat/orgs",
+            "format": "uri",
+            "type": "string"
+          },
+          "received_events_url": {
+            "example": "https://api.github.com/users/octocat/received_events",
+            "format": "uri",
+            "type": "string"
+          },
+          "repos_url": {
+            "example": "https://api.github.com/users/octocat/repos",
+            "format": "uri",
+            "type": "string"
+          },
+          "site_admin": {
+            "type": "boolean"
+          },
+          "starred_at": {
+            "example": "\"2020-07-09T00:17:55Z\"",
+            "type": "string"
+          },
+          "starred_url": {
+            "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+            "type": "string"
+          },
+          "subscriptions_url": {
+            "example": "https://api.github.com/users/octocat/subscriptions",
+            "format": "uri",
+            "type": "string"
+          },
+          "type": {
+            "example": "User",
+            "type": "string"
+          },
+          "url": {
+            "example": "https://api.github.com/users/octocat",
+            "format": "uri",
+            "type": "string"
+          },
+          "user_view_type": {
+            "example": "public",
+            "type": "string"
+          }
+        },
+        "required": [
+          "avatar_url",
+          "events_url",
+          "followers_url",
+          "following_url",
+          "gists_url",
+          "gravatar_id",
+          "html_url",
+          "id",
+          "node_id",
+          "login",
+          "organizations_url",
+          "received_events_url",
+          "repos_url",
+          "site_admin",
+          "starred_url",
+          "subscriptions_url",
+          "type",
+          "url"
+        ],
+        "title": "Simple User",
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "id": {
+        "description": "The project card's ID",
+        "example": 42,
+        "format": "int64",
+        "type": "integer"
+      },
+      "node_id": {
+        "example": "MDExOlByb2plY3RDYXJkMTQ3OA==",
+        "type": "string"
+      },
+      "note": {
+        "example": "Add payload for delete Project column",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "project_id": {
+        "type": "string"
+      },
+      "project_url": {
+        "example": "https://api.github.com/projects/120",
+        "format": "uri",
+        "type": "string"
+      },
+      "updated_at": {
+        "example": "2016-09-05T14:20:22Z",
+        "format": "date-time",
+        "type": "string"
+      },
+      "url": {
+        "example": "https://api.github.com/projects/columns/cards/1478",
+        "format": "uri",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "node_id",
+      "note",
+      "url",
+      "column_url",
+      "project_url",
+      "creator",
+      "created_at",
+      "updated_at"
+    ],
+    "title": "Project Card",
+    "type": "object"
+  },
+  "type": "array"
+}

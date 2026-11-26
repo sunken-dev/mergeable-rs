@@ -70,8 +70,8 @@ fn replace_in_strings(value: &mut serde_json::Value, from: &str, to: &str) {
 }
 
 /// Every message of `instance` failing the vendored response schema
-/// `schemas/<description>/<schema>.schema.json` of any description; empty
-/// when it validates.
+/// `schemas/<description>/<schema>.schema.json` of both `ghes-3.23` and
+/// `api.github.com`; empty when it validates.
 #[cfg(test)]
 pub(crate) fn schema_errors(schema: &str, instance: &serde_json::Value) -> Vec<String> {
     let mut errors = Vec::new();

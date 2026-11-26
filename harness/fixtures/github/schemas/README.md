@@ -5,20 +5,21 @@ against by `harness/tests/github_fixtures.rs`. Tests read only these files.
 
 - Source: https://github.com/github/rest-api-description
 - Commit: `36dd877176930e2f62cba7f678b818a7af1dad65`
-- Files, one subdirectory each:
+- Files, one subdirectory each (`ghes-3.16/` only for the classic Projects API, see below):
   - `ghes-3.23/`: `descriptions/ghes-3.23/dereferenced/ghes-3.23.deref.json`
     (GitHub Enterprise Server 3.23, the newest GHES description at that commit)
   - `api.github.com/`: `descriptions/api.github.com/dereferenced/api.github.com.deref.json`
+  - `ghes-3.16/`: `descriptions/ghes-3.16/dereferenced/ghes-3.16.deref.json`
 
-  Both are OpenAPI 3.0.3 with `$ref`s already inlined. Every fixture must
-  validate against both.
+  All are OpenAPI 3.0.3 with `$ref`s already inlined. Every fixture except the classic Projects ones must
+  validate against both of the first two.
 - Content: for each `<description>/<name>.schema.json`, the `application/json` schema of
   one operation's response (operation id and status listed in
-  `xtask/src/github_schemas.rs`, `SCHEMAS`). OpenAPI's `nullable: true` is
+  `xtask/src/github_schemas.rs`, `SCHEMAS` and `CLASSIC_SCHEMAS`). OpenAPI's `nullable: true` is
   rewritten as a `null` type (or `anyOf` with `{"type": "null"}`), and
   `$schema` names draft 4. Nothing else is changed.
 
-Regenerate (manual step, downloads about 160 MB):
+Regenerate (manual step, downloads about 240 MB):
 
 ```
 cargo xtask github-schemas
@@ -26,6 +27,10 @@ cargo xtask github-schemas
 
 To move to another commit or GHES version, change `COMMIT` / `DESCRIPTIONS` in
 `xtask/src/github_schemas.rs`, rerun, and update this file.
+
+## Classic Projects API
+
+`projects.list-for-repo`, `projects.list-columns` and `projects.list-cards` stand for the classic Projects API (design 6.3), which the GHES 3.23 and api.github.com descriptions no longer contain. Their schemas come from `descriptions/ghes-3.16/dereferenced/ghes-3.16.deref.json` at the same commit (operation ids `projects-classic/list-for-repo`, `projects-classic/list-columns`, `projects-classic/list-cards`) and live in `ghes-3.16/`; those fixtures validate against GHES 3.16 only.
 
 ## License of the source
 

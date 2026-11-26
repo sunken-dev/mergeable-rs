@@ -1,10 +1,11 @@
 //! `cargo xtask github-schemas`: vendors the GitHub REST response schemas the
 //! fixture realism test checks `harness/fixtures/github/*.json` against.
 //!
-//! Downloads the dereferenced descriptions in [`DESCRIPTIONS`] (GHES 3.23 and
-//! api.github.com) of github/rest-api-description (MIT) at a pinned commit,
-//! takes the `application/json` response schema of each operation in
-//! [`SCHEMAS`], converts it from `OpenAPI` 3.0 to JSON Schema draft 4
+//! Downloads the dereferenced descriptions in [`DESCRIPTIONS`] (GHES 3.23,
+//! api.github.com and GHES 3.16) of github/rest-api-description (MIT) at a
+//! pinned commit, takes the `application/json` response schema of each
+//! operation in [`SCHEMAS`] (GHES 3.23 and api.github.com) and in
+//! [`CLASSIC_SCHEMAS`] (the classic Projects API, GHES 3.16 only), converts it from `OpenAPI` 3.0 to JSON Schema draft 4
 //! (`nullable` becomes a `null` type) and writes it to
 //! `harness/fixtures/github/schemas/<description>/<name>.schema.json`. A manual
 //! step; tests read only the vendored files.
@@ -19,7 +20,7 @@ use serde_json::{Map, Value};
 pub const COMMIT: &str = "36dd877176930e2f62cba7f678b818a7af1dad65";
 
 /// Schema name, operation id and response status.
-pub const SCHEMAS: [(&str, &str, &str); 13] = [
+pub const SCHEMAS: [(&str, &str, &str); 15] = [
     (
         "apps.create-installation-access-token",
         "apps/create-installation-access-token",
@@ -35,6 +36,8 @@ pub const SCHEMAS: [(&str, &str, &str); 13] = [
         "issues/list-labels-on-issue",
         "200",
     ),
+    ("pulls.get", "pulls/get", "200"),
+    ("pulls.list-commits", "pulls/list-commits", "200"),
     ("pulls.list-files", "pulls/list-files", "200"),
     ("pulls.list-reviews", "pulls/list-reviews", "200"),
     ("repos.compare-commits", "repos/compare-commits", "200"),
@@ -55,7 +58,7 @@ const DRAFT4: &str = "http://json-schema.org/draft-04/schema#";
 
 /// Directory name (under `harness/fixtures/github/schemas`) and path in the
 /// repository of each description the schemas are taken from.
-pub const DESCRIPTIONS: [(&str, &str); 2] = [
+pub const DESCRIPTIONS: [(&str, &str); 3] = [
     (
         "ghes-3.23",
         "descriptions/ghes-3.23/dereferenced/ghes-3.23.deref.json",
@@ -64,9 +67,35 @@ pub const DESCRIPTIONS: [(&str, &str); 2] = [
         "api.github.com",
         "descriptions/api.github.com/dereferenced/api.github.com.deref.json",
     ),
+    (
+        CLASSIC_DESCRIPTION,
+        "descriptions/ghes-3.16/dereferenced/ghes-3.16.deref.json",
+    ),
 ];
 
-/// Downloads each description and writes every schema of [`SCHEMAS`] for it.
+/// The only description that still has the classic Projects API (GHES before
+/// 3.17, design 6.3); it holds the operations of [`CLASSIC_SCHEMAS`] and none
+/// of [`SCHEMAS`] is taken from it.
+pub const CLASSIC_DESCRIPTION: &str = "ghes-3.16";
+
+/// Schema name, operation id and response status of the classic Projects API
+/// in [`CLASSIC_DESCRIPTION`].
+pub const CLASSIC_SCHEMAS: [(&str, &str, &str); 3] = [
+    ("projects.list-cards", "projects-classic/list-cards", "200"),
+    (
+        "projects.list-columns",
+        "projects-classic/list-columns",
+        "200",
+    ),
+    (
+        "projects.list-for-repo",
+        "projects-classic/list-for-repo",
+        "200",
+    ),
+];
+
+/// Downloads each description and writes the schemas of [`SCHEMAS`] for
+/// `api.github.com` and GHES 3.23, and those of [`CLASSIC_SCHEMAS`] for [`CLASSIC_DESCRIPTION`].
 ///
 /// # Errors
 /// Fails when a download, parsing, extraction or writing fails.
@@ -96,7 +125,12 @@ pub fn run(root: &Path) -> Result<(), String> {
             .map_err(|error| format!("{}: {error}", download.display()))?;
         let out_dir = root.join("harness/fixtures/github/schemas").join(name);
         fs::create_dir_all(&out_dir).map_err(|error| format!("{}: {error}", out_dir.display()))?;
-        for (schema_name, operation, status) in SCHEMAS {
+        let schemas: &[(&str, &str, &str)] = if name == CLASSIC_DESCRIPTION {
+            &CLASSIC_SCHEMAS
+        } else {
+            &SCHEMAS
+        };
+        for &(schema_name, operation, status) in schemas {
             let schema = response_schema(&description, operation, status)
                 .map_err(|error| format!("{name}: {error}"))?;
             let file = out_dir.join(format!("{schema_name}.schema.json"));

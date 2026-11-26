@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "items": {
+    "description": "Project columns contain cards of work.",
+    "properties": {
+      "cards_url": {
+        "example": "https://api.github.com/projects/columns/367/cards",
+        "format": "uri",
+        "type": "string"
+      },
+      "created_at": {
+        "example": "2016-09-05T14:18:44Z",
+        "format": "date-time",
+        "type": "string"
+      },
+      "id": {
+        "description": "The unique identifier of the project column",
+        "example": 42,
+        "type": "integer"
+      },
+      "name": {
+        "description": "Name of the project column",
+        "example": "Remaining tasks",
+        "type": "string"
+      },
+      "node_id": {
+        "example": "MDEzOlByb2plY3RDb2x1bW4zNjc=",
+        "type": "string"
+      },
+      "project_url": {
+        "example": "https://api.github.com/projects/120",
+        "format": "uri",
+        "type": "string"
+      },
+      "updated_at": {
+        "example": "2016-09-05T14:22:28Z",
+        "format": "date-time",
+        "type": "string"
+      },
+      "url": {
+        "example": "https://api.github.com/projects/columns/367",
+        "format": "uri",
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "node_id",
+      "url",
+      "project_url",
+      "cards_url",
+      "name",
+      "created_at",
+      "updated_at"
+    ],
+    "title": "Project Column",
+    "type": "object"
+  },
+  "type": "array"
+}

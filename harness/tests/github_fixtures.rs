@@ -11,12 +11,12 @@ use harness::fixtures::{fixture_dir, github_fixture_dir};
 use harness::run::is_example;
 use harness::scenario::{Scenario, load_all};
 
-/// Subdirectories of `schemas`, one per vendored description.
+/// Subdirectories of `schemas` for the descriptions every fixture except [`CLASSIC_PROJECTS`] validates against.
 const DESCRIPTIONS: [&str; 2] = ["ghes-3.23", "api.github.com"];
 
 /// Fixture name and the schema (`schemas/<description>/<schema>.schema.json`)
 /// of the response it stands for. Every fixture has one.
-const SCHEMAS: [(&str, &str); 13] = [
+const SCHEMAS: [(&str, &str); 18] = [
     (
         "apps.create-installation-access-token",
         "apps.create-installation-access-token",
@@ -27,6 +27,11 @@ const SCHEMAS: [(&str, &str); 13] = [
     ("issues.get", "issues.get"),
     ("issues.list-comments", "issues.list-comments"),
     ("issues.list-labels-on-issue", "issues.list-labels-on-issue"),
+    ("projects.list-cards", "projects.list-cards"),
+    ("projects.list-columns", "projects.list-columns"),
+    ("projects.list-for-repo", "projects.list-for-repo"),
+    ("pulls.get", "pulls.get"),
+    ("pulls.list-commits", "pulls.list-commits"),
     ("pulls.list-files", "pulls.list-files"),
     ("pulls.list-reviews", "pulls.list-reviews"),
     ("repos.compare-commits", "repos.compare-commits"),
@@ -37,6 +42,18 @@ const SCHEMAS: [(&str, &str); 13] = [
     ),
     ("teams.list-members-in-org", "teams.list-members-in-org"),
 ];
+
+/// Fixtures of the classic Projects API. The pinned descriptions of GHES 3.23
+/// and api.github.com no longer have it; GHES 3.16 does (design 6.3), so they
+/// validate against that description only.
+const CLASSIC_PROJECTS: [&str; 3] = [
+    "projects.list-cards",
+    "projects.list-columns",
+    "projects.list-for-repo",
+];
+
+/// Subdirectory of `schemas` holding the schemas of [`CLASSIC_PROJECTS`].
+const CLASSIC_DESCRIPTION: &str = "ghes-3.16";
 
 /// Scenarios whose fixture-based bodies deliberately break the schema, with the reason.
 const UNREALISTIC: [(&str, &str); 1] = [(
@@ -69,10 +86,15 @@ fn schema_of(fixture: &str) -> &'static str {
         )
 }
 
-/// Every message of `instance` failing `schema_name` in any description, empty when it validates.
+/// Every message of `instance` failing `schema_name` in each description that has it (GHES 3.16 for the classic Projects fixtures, else GHES 3.23 and api.github.com), empty when it validates.
 fn schema_errors(schema_name: &str, instance: &serde_json::Value) -> Vec<String> {
     let mut errors = Vec::new();
-    for description in DESCRIPTIONS {
+    let descriptions: &[&str] = if CLASSIC_PROJECTS.contains(&schema_name) {
+        &[CLASSIC_DESCRIPTION]
+    } else {
+        &DESCRIPTIONS
+    };
+    for description in descriptions {
         let schema = read_json(
             &github_fixture_dir().join(format!("schemas/{description}/{schema_name}.schema.json")),
         );
