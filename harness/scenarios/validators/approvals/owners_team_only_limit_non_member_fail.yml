@@ -1,0 +1,155 @@
+source:
+  - "js:__tests__/unit/validators/options_processor/owners.test.js::non-team member cannot approve the PR"
+notes: "member3 approved and is not an owner; the team owner expands to no member. Team owners are not expanded to team members (BUG-008)."
+bugs: ["BUG-008"]
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: approvals
+              limit:
+                owners: true
+              min:
+                count: 1
+  - repo: shine2lay/MergeableTest
+    path: .github/CODEOWNERS
+    content: "*.js @bob/test-team"
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    responses:
+      - status: 200
+        body_fixture: pulls.list-reviews
+        body_items: [{"user":{"login":"member3"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:00Z"}]
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/compare/d546d36c49ca51e77b78cac047f5f44b1af56748...9c66d957e026260fb6725c54b631991a54028672
+    responses:
+      - status: 200
+        body_fixture: repos.compare-commits
+        body_patch: {"files":[{"sha":"4c1b3e6f0a9d2c7b8e5f1a3d6c9b2e7f0a4d8c1b","filename":"docs/test.js","status":"modified","additions":1,"deletions":0,"changes":1,"blob_url":"https://github.com/shine2lay/MergeableTest/blob/9c66d957e026260fb6725c54b631991a54028672/docs/test.js","raw_url":"https://github.com/shine2lay/MergeableTest/raw/9c66d957e026260fb6725c54b631991a54028672/docs/test.js","contents_url":"https://api.github.com/repos/shine2lay/MergeableTest/contents/docs/test.js?ref=9c66d957e026260fb6725c54b631991a54028672"}]}
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2FCODEOWNERS
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: >-
+      /repos/shine2lay/MergeableTest/compare/d546d36c49ca51e77b78cac047f5f44b1af56748...9c66d957e026260fb6725c54b631991a54028672
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: failure
+      name: Mergeable
+      output:
+        summary: |-
+          ### Status: FAIL
+
+                  Here are some stats of the run:
+                  1 validations were run.
+                  0 PASSED
+                  1 FAILED
+                
+        text: |-
+          #### :x: Validator: APPROVALS
+           * :information_source: ***Only approvals from following sources are counted***
+                 Input : 
+                 Settings : ```{"owners":true}```
+           * :x: ***approvals count is less than "1"***
+                 Input : 
+                 Settings : ```{"min":{"count":1}}```
+          <!-- #mergeable-data {"id":4,"eventName":"pull_request","action":"edited"} #mergeable-data -->
+        title: "1/1 Fail(s):  APPROVALS"
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 8

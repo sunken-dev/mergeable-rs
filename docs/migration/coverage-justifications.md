@@ -25,3 +25,5 @@ The dash is an em dash. The reason says why no scenario can reach it (dead code,
 V8 writes coverage when the SUT process ends normally or by an unhandled-rejection exit (crash scenarios, `<sut-exited>`); the preload's SIGTERM handler covers the rest. Only a failing run (a scenario that errors before the SUT stops) contributes no coverage. The set of files must equal `index.js`, `scheduler/index.js` and every `lib/**/*.js` of the reference checkout; a report with more or fewer files fails the gate.
 
 ## Entries
+
+- lib/validators/approvals.js:152-156 — TeamNotFoundError branch of required.owners: Owner.process never throws it (the membership lookup turns a 404 into "not a member", teams.js getMembershipForUserInOrg), and the branch's return value is destructured as a reviewer list by the caller, so it is dead code

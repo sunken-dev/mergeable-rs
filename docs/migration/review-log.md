@@ -113,3 +113,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - The action-error comment (`processWorkflow.js:138-145`, `err.toString()` after "Error Details") is now a §5.4 error site: a V8 error there becomes `<js-error>`, and a golden placeholder matches the port's own one-line message but never mergeable-authored text.
 - Task review (10.3 reviewer) approved the header change; pair reviewer: CONTINUE for this commit, and the error-site rule was its BLOCKING finding against the scenario commit (two BUG-007 goldens recorded raw V8 text there).
 - REVIEW-LOOP: REQUIRED — changes how fakes answer and what goldens compare; the Task 6 reviewer reviews this commit's exact set. Verified to pass `cargo xtask ci` on its own in a separate worktree.
+
+## Checkpoint 20 — Task 10.3: author, approvals, owners, teams and assignees validator scenarios
+- 89 scenarios; new fixtures (team members, team membership, compare commits, create comment) with schemas for GHES 3.23 and api.github.com.
+- JS bugs: BUG-007 (`teams.js:52` passes the event context to `consolidateResult`, so a failing `team` option throws a TypeError and the action-error comment is posted instead of a completed check run); BUG-008 (CODEOWNERS team owners are never expanded to members).
+- Task review: needs fixes — owners scenarios used compare-commits filenames with a leading slash, which GitHub never sends; fixed with repo-relative paths (conclusions unchanged). The controller found that JS paginates reviews, so the "more than 30 reviews" scenario serves two pages with a `Link` header (harness support in 41a666e). Re-review: approved.
+- Pair reviewer: BLOCKING — the two BUG-007 goldens recorded raw V8 text in the action-error comment; resolved by the error site in 41a666e and re-recording those two scenarios (one line each). Minor: later slices must paginate list stubs above 30 items.
+- REVIEW-LOOP: REQUIRED — 89 goldens; the task reviewer confirms the final staged set including this entry.

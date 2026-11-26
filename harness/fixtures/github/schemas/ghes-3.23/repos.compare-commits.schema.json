@@ -1,0 +1,1904 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "description": "Commit Comparison",
+  "properties": {
+    "ahead_by": {
+      "example": 4,
+      "type": "integer"
+    },
+    "base_commit": {
+      "description": "Commit",
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "description": "A GitHub user.",
+                  "properties": {
+                    "avatar_url": {
+                      "example": "https://github.com/images/error/octocat_happy.gif",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events_url": {
+                      "example": "https://api.github.com/users/octocat/events{/privacy}",
+                      "type": "string"
+                    },
+                    "followers_url": {
+                      "example": "https://api.github.com/users/octocat/followers",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "following_url": {
+                      "example": "https://api.github.com/users/octocat/following{/other_user}",
+                      "type": "string"
+                    },
+                    "gists_url": {
+                      "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                      "type": "string"
+                    },
+                    "gravatar_id": {
+                      "example": "41d064eb2195891e12d0413f63227ea7",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "html_url": {
+                      "example": "https://github.com/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "id": {
+                      "example": 1,
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "login": {
+                      "example": "octocat",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "node_id": {
+                      "example": "MDQ6VXNlcjE=",
+                      "type": "string"
+                    },
+                    "organizations_url": {
+                      "example": "https://api.github.com/users/octocat/orgs",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "received_events_url": {
+                      "example": "https://api.github.com/users/octocat/received_events",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "repos_url": {
+                      "example": "https://api.github.com/users/octocat/repos",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "site_admin": {
+                      "type": "boolean"
+                    },
+                    "starred_at": {
+                      "example": "\"2020-07-09T00:17:55Z\"",
+                      "type": "string"
+                    },
+                    "starred_url": {
+                      "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                      "type": "string"
+                    },
+                    "subscriptions_url": {
+                      "example": "https://api.github.com/users/octocat/subscriptions",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "type": {
+                      "example": "User",
+                      "type": "string"
+                    },
+                    "url": {
+                      "example": "https://api.github.com/users/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "user_view_type": {
+                      "example": "public",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "avatar_url",
+                    "events_url",
+                    "followers_url",
+                    "following_url",
+                    "gists_url",
+                    "gravatar_id",
+                    "html_url",
+                    "id",
+                    "node_id",
+                    "login",
+                    "organizations_url",
+                    "received_events_url",
+                    "repos_url",
+                    "site_admin",
+                    "starred_url",
+                    "subscriptions_url",
+                    "type",
+                    "url"
+                  ],
+                  "title": "Simple User",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "An object without any properties.",
+                  "properties": {},
+                  "title": "Empty Object",
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comments_url": {
+          "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e/comments",
+          "format": "uri",
+          "type": "string"
+        },
+        "commit": {
+          "properties": {
+            "author": {
+              "description": "Metaproperties for Git author/committer information.",
+              "properties": {
+                "date": {
+                  "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "email": {
+                  "example": "\"chris@ozmm.org\"",
+                  "type": "string"
+                },
+                "name": {
+                  "example": "\"Chris Wanstrath\"",
+                  "type": "string"
+                }
+              },
+              "title": "Git User",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "comment_count": {
+              "example": 0,
+              "type": "integer"
+            },
+            "committer": {
+              "description": "Metaproperties for Git author/committer information.",
+              "properties": {
+                "date": {
+                  "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "email": {
+                  "example": "\"chris@ozmm.org\"",
+                  "type": "string"
+                },
+                "name": {
+                  "example": "\"Chris Wanstrath\"",
+                  "type": "string"
+                }
+              },
+              "title": "Git User",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "message": {
+              "example": "Fix all the bugs",
+              "type": "string"
+            },
+            "tree": {
+              "properties": {
+                "sha": {
+                  "example": "827efc6d56897b048c772eb4087f854f46256132",
+                  "type": "string"
+                },
+                "url": {
+                  "example": "https://api.github.com/repos/octocat/Hello-World/tree/827efc6d56897b048c772eb4087f854f46256132",
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "url"
+              ],
+              "type": "object"
+            },
+            "url": {
+              "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+              "format": "uri",
+              "type": "string"
+            },
+            "verification": {
+              "properties": {
+                "payload": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "signature": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "verified": {
+                  "type": "boolean"
+                },
+                "verified_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "verified",
+                "reason",
+                "payload",
+                "signature",
+                "verified_at"
+              ],
+              "title": "Verification",
+              "type": "object"
+            }
+          },
+          "required": [
+            "author",
+            "committer",
+            "comment_count",
+            "message",
+            "tree",
+            "url"
+          ],
+          "type": "object"
+        },
+        "committer": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "description": "A GitHub user.",
+                  "properties": {
+                    "avatar_url": {
+                      "example": "https://github.com/images/error/octocat_happy.gif",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events_url": {
+                      "example": "https://api.github.com/users/octocat/events{/privacy}",
+                      "type": "string"
+                    },
+                    "followers_url": {
+                      "example": "https://api.github.com/users/octocat/followers",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "following_url": {
+                      "example": "https://api.github.com/users/octocat/following{/other_user}",
+                      "type": "string"
+                    },
+                    "gists_url": {
+                      "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                      "type": "string"
+                    },
+                    "gravatar_id": {
+                      "example": "41d064eb2195891e12d0413f63227ea7",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "html_url": {
+                      "example": "https://github.com/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "id": {
+                      "example": 1,
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "login": {
+                      "example": "octocat",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "node_id": {
+                      "example": "MDQ6VXNlcjE=",
+                      "type": "string"
+                    },
+                    "organizations_url": {
+                      "example": "https://api.github.com/users/octocat/orgs",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "received_events_url": {
+                      "example": "https://api.github.com/users/octocat/received_events",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "repos_url": {
+                      "example": "https://api.github.com/users/octocat/repos",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "site_admin": {
+                      "type": "boolean"
+                    },
+                    "starred_at": {
+                      "example": "\"2020-07-09T00:17:55Z\"",
+                      "type": "string"
+                    },
+                    "starred_url": {
+                      "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                      "type": "string"
+                    },
+                    "subscriptions_url": {
+                      "example": "https://api.github.com/users/octocat/subscriptions",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "type": {
+                      "example": "User",
+                      "type": "string"
+                    },
+                    "url": {
+                      "example": "https://api.github.com/users/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "user_view_type": {
+                      "example": "public",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "avatar_url",
+                    "events_url",
+                    "followers_url",
+                    "following_url",
+                    "gists_url",
+                    "gravatar_id",
+                    "html_url",
+                    "id",
+                    "node_id",
+                    "login",
+                    "organizations_url",
+                    "received_events_url",
+                    "repos_url",
+                    "site_admin",
+                    "starred_url",
+                    "subscriptions_url",
+                    "type",
+                    "url"
+                  ],
+                  "title": "Simple User",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "An object without any properties.",
+                  "properties": {},
+                  "title": "Empty Object",
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "items": {
+            "description": "Diff Entry",
+            "properties": {
+              "additions": {
+                "example": 103,
+                "type": "integer"
+              },
+              "blob_url": {
+                "example": "https://github.com/octocat/Hello-World/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                "format": "uri",
+                "type": "string"
+              },
+              "changes": {
+                "example": 124,
+                "type": "integer"
+              },
+              "contents_url": {
+                "example": "https://api.github.com/repos/octocat/Hello-World/contents/file1.txt?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+                "format": "uri",
+                "type": "string"
+              },
+              "deletions": {
+                "example": 21,
+                "type": "integer"
+              },
+              "filename": {
+                "example": "file1.txt",
+                "type": "string"
+              },
+              "patch": {
+                "example": "@@ -132,7 +132,7 @@ module Test @@ -1000,7 +1000,7 @@ module Test",
+                "type": "string"
+              },
+              "previous_filename": {
+                "example": "file.txt",
+                "type": "string"
+              },
+              "raw_url": {
+                "example": "https://github.com/octocat/Hello-World/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                "format": "uri",
+                "type": "string"
+              },
+              "sha": {
+                "example": "bbcd538c8e72b8c175046e27cc8f907076331401",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "added",
+                  "removed",
+                  "modified",
+                  "renamed",
+                  "copied",
+                  "changed",
+                  "unchanged"
+                ],
+                "example": "added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "additions",
+              "blob_url",
+              "changes",
+              "contents_url",
+              "deletions",
+              "filename",
+              "raw_url",
+              "sha",
+              "status"
+            ],
+            "title": "Diff Entry",
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "html_url": {
+          "example": "https://github.com/octocat/Hello-World/commit/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "format": "uri",
+          "type": "string"
+        },
+        "node_id": {
+          "example": "MDY6Q29tbWl0NmRjYjA5YjViNTc4NzVmMzM0ZjYxYWViZWQ2OTVlMmU0MTkzZGI1ZQ==",
+          "type": "string"
+        },
+        "parents": {
+          "items": {
+            "properties": {
+              "html_url": {
+                "example": "https://github.com/octocat/Hello-World/commit/7638417db6d59f3c431d3e1f261cc637155684cd",
+                "format": "uri",
+                "type": "string"
+              },
+              "sha": {
+                "example": "7638417db6d59f3c431d3e1f261cc637155684cd",
+                "type": "string"
+              },
+              "url": {
+                "example": "https://api.github.com/repos/octocat/Hello-World/commits/7638417db6d59f3c431d3e1f261cc637155684cd",
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha",
+              "url"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "sha": {
+          "example": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "type": "string"
+        },
+        "stats": {
+          "properties": {
+            "additions": {
+              "type": "integer"
+            },
+            "deletions": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "url": {
+          "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "sha",
+        "node_id",
+        "html_url",
+        "comments_url",
+        "commit",
+        "author",
+        "committer",
+        "parents"
+      ],
+      "title": "Commit",
+      "type": "object"
+    },
+    "behind_by": {
+      "example": 5,
+      "type": "integer"
+    },
+    "commits": {
+      "items": {
+        "description": "Commit",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "description": "A GitHub user.",
+                    "properties": {
+                      "avatar_url": {
+                        "example": "https://github.com/images/error/octocat_happy.gif",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "email": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "events_url": {
+                        "example": "https://api.github.com/users/octocat/events{/privacy}",
+                        "type": "string"
+                      },
+                      "followers_url": {
+                        "example": "https://api.github.com/users/octocat/followers",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "following_url": {
+                        "example": "https://api.github.com/users/octocat/following{/other_user}",
+                        "type": "string"
+                      },
+                      "gists_url": {
+                        "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                        "type": "string"
+                      },
+                      "gravatar_id": {
+                        "example": "41d064eb2195891e12d0413f63227ea7",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "html_url": {
+                        "example": "https://github.com/octocat",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "id": {
+                        "example": 1,
+                        "format": "int64",
+                        "type": "integer"
+                      },
+                      "login": {
+                        "example": "octocat",
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "node_id": {
+                        "example": "MDQ6VXNlcjE=",
+                        "type": "string"
+                      },
+                      "organizations_url": {
+                        "example": "https://api.github.com/users/octocat/orgs",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "received_events_url": {
+                        "example": "https://api.github.com/users/octocat/received_events",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "repos_url": {
+                        "example": "https://api.github.com/users/octocat/repos",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "site_admin": {
+                        "type": "boolean"
+                      },
+                      "starred_at": {
+                        "example": "\"2020-07-09T00:17:55Z\"",
+                        "type": "string"
+                      },
+                      "starred_url": {
+                        "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                        "type": "string"
+                      },
+                      "subscriptions_url": {
+                        "example": "https://api.github.com/users/octocat/subscriptions",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "type": {
+                        "example": "User",
+                        "type": "string"
+                      },
+                      "url": {
+                        "example": "https://api.github.com/users/octocat",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "user_view_type": {
+                        "example": "public",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "avatar_url",
+                      "events_url",
+                      "followers_url",
+                      "following_url",
+                      "gists_url",
+                      "gravatar_id",
+                      "html_url",
+                      "id",
+                      "node_id",
+                      "login",
+                      "organizations_url",
+                      "received_events_url",
+                      "repos_url",
+                      "site_admin",
+                      "starred_url",
+                      "subscriptions_url",
+                      "type",
+                      "url"
+                    ],
+                    "title": "Simple User",
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "An object without any properties.",
+                    "properties": {},
+                    "title": "Empty Object",
+                    "type": "object"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_url": {
+            "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e/comments",
+            "format": "uri",
+            "type": "string"
+          },
+          "commit": {
+            "properties": {
+              "author": {
+                "description": "Metaproperties for Git author/committer information.",
+                "properties": {
+                  "date": {
+                    "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "email": {
+                    "example": "\"chris@ozmm.org\"",
+                    "type": "string"
+                  },
+                  "name": {
+                    "example": "\"Chris Wanstrath\"",
+                    "type": "string"
+                  }
+                },
+                "title": "Git User",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "comment_count": {
+                "example": 0,
+                "type": "integer"
+              },
+              "committer": {
+                "description": "Metaproperties for Git author/committer information.",
+                "properties": {
+                  "date": {
+                    "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "email": {
+                    "example": "\"chris@ozmm.org\"",
+                    "type": "string"
+                  },
+                  "name": {
+                    "example": "\"Chris Wanstrath\"",
+                    "type": "string"
+                  }
+                },
+                "title": "Git User",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "message": {
+                "example": "Fix all the bugs",
+                "type": "string"
+              },
+              "tree": {
+                "properties": {
+                  "sha": {
+                    "example": "827efc6d56897b048c772eb4087f854f46256132",
+                    "type": "string"
+                  },
+                  "url": {
+                    "example": "https://api.github.com/repos/octocat/Hello-World/tree/827efc6d56897b048c772eb4087f854f46256132",
+                    "format": "uri",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sha",
+                  "url"
+                ],
+                "type": "object"
+              },
+              "url": {
+                "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+                "format": "uri",
+                "type": "string"
+              },
+              "verification": {
+                "properties": {
+                  "payload": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "verified": {
+                    "type": "boolean"
+                  },
+                  "verified_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "verified",
+                  "reason",
+                  "payload",
+                  "signature",
+                  "verified_at"
+                ],
+                "title": "Verification",
+                "type": "object"
+              }
+            },
+            "required": [
+              "author",
+              "committer",
+              "comment_count",
+              "message",
+              "tree",
+              "url"
+            ],
+            "type": "object"
+          },
+          "committer": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "description": "A GitHub user.",
+                    "properties": {
+                      "avatar_url": {
+                        "example": "https://github.com/images/error/octocat_happy.gif",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "email": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "events_url": {
+                        "example": "https://api.github.com/users/octocat/events{/privacy}",
+                        "type": "string"
+                      },
+                      "followers_url": {
+                        "example": "https://api.github.com/users/octocat/followers",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "following_url": {
+                        "example": "https://api.github.com/users/octocat/following{/other_user}",
+                        "type": "string"
+                      },
+                      "gists_url": {
+                        "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                        "type": "string"
+                      },
+                      "gravatar_id": {
+                        "example": "41d064eb2195891e12d0413f63227ea7",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "html_url": {
+                        "example": "https://github.com/octocat",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "id": {
+                        "example": 1,
+                        "format": "int64",
+                        "type": "integer"
+                      },
+                      "login": {
+                        "example": "octocat",
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "node_id": {
+                        "example": "MDQ6VXNlcjE=",
+                        "type": "string"
+                      },
+                      "organizations_url": {
+                        "example": "https://api.github.com/users/octocat/orgs",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "received_events_url": {
+                        "example": "https://api.github.com/users/octocat/received_events",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "repos_url": {
+                        "example": "https://api.github.com/users/octocat/repos",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "site_admin": {
+                        "type": "boolean"
+                      },
+                      "starred_at": {
+                        "example": "\"2020-07-09T00:17:55Z\"",
+                        "type": "string"
+                      },
+                      "starred_url": {
+                        "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                        "type": "string"
+                      },
+                      "subscriptions_url": {
+                        "example": "https://api.github.com/users/octocat/subscriptions",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "type": {
+                        "example": "User",
+                        "type": "string"
+                      },
+                      "url": {
+                        "example": "https://api.github.com/users/octocat",
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "user_view_type": {
+                        "example": "public",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "avatar_url",
+                      "events_url",
+                      "followers_url",
+                      "following_url",
+                      "gists_url",
+                      "gravatar_id",
+                      "html_url",
+                      "id",
+                      "node_id",
+                      "login",
+                      "organizations_url",
+                      "received_events_url",
+                      "repos_url",
+                      "site_admin",
+                      "starred_url",
+                      "subscriptions_url",
+                      "type",
+                      "url"
+                    ],
+                    "title": "Simple User",
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "An object without any properties.",
+                    "properties": {},
+                    "title": "Empty Object",
+                    "type": "object"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "description": "Diff Entry",
+              "properties": {
+                "additions": {
+                  "example": 103,
+                  "type": "integer"
+                },
+                "blob_url": {
+                  "example": "https://github.com/octocat/Hello-World/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                  "format": "uri",
+                  "type": "string"
+                },
+                "changes": {
+                  "example": 124,
+                  "type": "integer"
+                },
+                "contents_url": {
+                  "example": "https://api.github.com/repos/octocat/Hello-World/contents/file1.txt?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+                  "format": "uri",
+                  "type": "string"
+                },
+                "deletions": {
+                  "example": 21,
+                  "type": "integer"
+                },
+                "filename": {
+                  "example": "file1.txt",
+                  "type": "string"
+                },
+                "patch": {
+                  "example": "@@ -132,7 +132,7 @@ module Test @@ -1000,7 +1000,7 @@ module Test",
+                  "type": "string"
+                },
+                "previous_filename": {
+                  "example": "file.txt",
+                  "type": "string"
+                },
+                "raw_url": {
+                  "example": "https://github.com/octocat/Hello-World/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                  "format": "uri",
+                  "type": "string"
+                },
+                "sha": {
+                  "example": "bbcd538c8e72b8c175046e27cc8f907076331401",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "enum": [
+                    "added",
+                    "removed",
+                    "modified",
+                    "renamed",
+                    "copied",
+                    "changed",
+                    "unchanged"
+                  ],
+                  "example": "added",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "additions",
+                "blob_url",
+                "changes",
+                "contents_url",
+                "deletions",
+                "filename",
+                "raw_url",
+                "sha",
+                "status"
+              ],
+              "title": "Diff Entry",
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "html_url": {
+            "example": "https://github.com/octocat/Hello-World/commit/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+            "format": "uri",
+            "type": "string"
+          },
+          "node_id": {
+            "example": "MDY6Q29tbWl0NmRjYjA5YjViNTc4NzVmMzM0ZjYxYWViZWQ2OTVlMmU0MTkzZGI1ZQ==",
+            "type": "string"
+          },
+          "parents": {
+            "items": {
+              "properties": {
+                "html_url": {
+                  "example": "https://github.com/octocat/Hello-World/commit/7638417db6d59f3c431d3e1f261cc637155684cd",
+                  "format": "uri",
+                  "type": "string"
+                },
+                "sha": {
+                  "example": "7638417db6d59f3c431d3e1f261cc637155684cd",
+                  "type": "string"
+                },
+                "url": {
+                  "example": "https://api.github.com/repos/octocat/Hello-World/commits/7638417db6d59f3c431d3e1f261cc637155684cd",
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "sha": {
+            "example": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+            "type": "string"
+          },
+          "stats": {
+            "properties": {
+              "additions": {
+                "type": "integer"
+              },
+              "deletions": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "url": {
+            "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha",
+          "node_id",
+          "html_url",
+          "comments_url",
+          "commit",
+          "author",
+          "committer",
+          "parents"
+        ],
+        "title": "Commit",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "diff_url": {
+      "example": "https://github.com/octocat/Hello-World/compare/master...topic.diff",
+      "format": "uri",
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "description": "Diff Entry",
+        "properties": {
+          "additions": {
+            "example": 103,
+            "type": "integer"
+          },
+          "blob_url": {
+            "example": "https://github.com/octocat/Hello-World/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+            "format": "uri",
+            "type": "string"
+          },
+          "changes": {
+            "example": 124,
+            "type": "integer"
+          },
+          "contents_url": {
+            "example": "https://api.github.com/repos/octocat/Hello-World/contents/file1.txt?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+            "format": "uri",
+            "type": "string"
+          },
+          "deletions": {
+            "example": 21,
+            "type": "integer"
+          },
+          "filename": {
+            "example": "file1.txt",
+            "type": "string"
+          },
+          "patch": {
+            "example": "@@ -132,7 +132,7 @@ module Test @@ -1000,7 +1000,7 @@ module Test",
+            "type": "string"
+          },
+          "previous_filename": {
+            "example": "file.txt",
+            "type": "string"
+          },
+          "raw_url": {
+            "example": "https://github.com/octocat/Hello-World/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+            "format": "uri",
+            "type": "string"
+          },
+          "sha": {
+            "example": "bbcd538c8e72b8c175046e27cc8f907076331401",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "added",
+              "removed",
+              "modified",
+              "renamed",
+              "copied",
+              "changed",
+              "unchanged"
+            ],
+            "example": "added",
+            "type": "string"
+          }
+        },
+        "required": [
+          "additions",
+          "blob_url",
+          "changes",
+          "contents_url",
+          "deletions",
+          "filename",
+          "raw_url",
+          "sha",
+          "status"
+        ],
+        "title": "Diff Entry",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "html_url": {
+      "example": "https://github.com/octocat/Hello-World/compare/master...topic",
+      "format": "uri",
+      "type": "string"
+    },
+    "merge_base_commit": {
+      "description": "Commit",
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "description": "A GitHub user.",
+                  "properties": {
+                    "avatar_url": {
+                      "example": "https://github.com/images/error/octocat_happy.gif",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events_url": {
+                      "example": "https://api.github.com/users/octocat/events{/privacy}",
+                      "type": "string"
+                    },
+                    "followers_url": {
+                      "example": "https://api.github.com/users/octocat/followers",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "following_url": {
+                      "example": "https://api.github.com/users/octocat/following{/other_user}",
+                      "type": "string"
+                    },
+                    "gists_url": {
+                      "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                      "type": "string"
+                    },
+                    "gravatar_id": {
+                      "example": "41d064eb2195891e12d0413f63227ea7",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "html_url": {
+                      "example": "https://github.com/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "id": {
+                      "example": 1,
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "login": {
+                      "example": "octocat",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "node_id": {
+                      "example": "MDQ6VXNlcjE=",
+                      "type": "string"
+                    },
+                    "organizations_url": {
+                      "example": "https://api.github.com/users/octocat/orgs",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "received_events_url": {
+                      "example": "https://api.github.com/users/octocat/received_events",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "repos_url": {
+                      "example": "https://api.github.com/users/octocat/repos",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "site_admin": {
+                      "type": "boolean"
+                    },
+                    "starred_at": {
+                      "example": "\"2020-07-09T00:17:55Z\"",
+                      "type": "string"
+                    },
+                    "starred_url": {
+                      "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                      "type": "string"
+                    },
+                    "subscriptions_url": {
+                      "example": "https://api.github.com/users/octocat/subscriptions",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "type": {
+                      "example": "User",
+                      "type": "string"
+                    },
+                    "url": {
+                      "example": "https://api.github.com/users/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "user_view_type": {
+                      "example": "public",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "avatar_url",
+                    "events_url",
+                    "followers_url",
+                    "following_url",
+                    "gists_url",
+                    "gravatar_id",
+                    "html_url",
+                    "id",
+                    "node_id",
+                    "login",
+                    "organizations_url",
+                    "received_events_url",
+                    "repos_url",
+                    "site_admin",
+                    "starred_url",
+                    "subscriptions_url",
+                    "type",
+                    "url"
+                  ],
+                  "title": "Simple User",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "An object without any properties.",
+                  "properties": {},
+                  "title": "Empty Object",
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comments_url": {
+          "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e/comments",
+          "format": "uri",
+          "type": "string"
+        },
+        "commit": {
+          "properties": {
+            "author": {
+              "description": "Metaproperties for Git author/committer information.",
+              "properties": {
+                "date": {
+                  "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "email": {
+                  "example": "\"chris@ozmm.org\"",
+                  "type": "string"
+                },
+                "name": {
+                  "example": "\"Chris Wanstrath\"",
+                  "type": "string"
+                }
+              },
+              "title": "Git User",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "comment_count": {
+              "example": 0,
+              "type": "integer"
+            },
+            "committer": {
+              "description": "Metaproperties for Git author/committer information.",
+              "properties": {
+                "date": {
+                  "example": "\"2007-10-29T02:42:39.000-07:00\"",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "email": {
+                  "example": "\"chris@ozmm.org\"",
+                  "type": "string"
+                },
+                "name": {
+                  "example": "\"Chris Wanstrath\"",
+                  "type": "string"
+                }
+              },
+              "title": "Git User",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "message": {
+              "example": "Fix all the bugs",
+              "type": "string"
+            },
+            "tree": {
+              "properties": {
+                "sha": {
+                  "example": "827efc6d56897b048c772eb4087f854f46256132",
+                  "type": "string"
+                },
+                "url": {
+                  "example": "https://api.github.com/repos/octocat/Hello-World/tree/827efc6d56897b048c772eb4087f854f46256132",
+                  "format": "uri",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "url"
+              ],
+              "type": "object"
+            },
+            "url": {
+              "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+              "format": "uri",
+              "type": "string"
+            },
+            "verification": {
+              "properties": {
+                "payload": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "signature": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "verified": {
+                  "type": "boolean"
+                },
+                "verified_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "verified",
+                "reason",
+                "payload",
+                "signature",
+                "verified_at"
+              ],
+              "title": "Verification",
+              "type": "object"
+            }
+          },
+          "required": [
+            "author",
+            "committer",
+            "comment_count",
+            "message",
+            "tree",
+            "url"
+          ],
+          "type": "object"
+        },
+        "committer": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "description": "A GitHub user.",
+                  "properties": {
+                    "avatar_url": {
+                      "example": "https://github.com/images/error/octocat_happy.gif",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "events_url": {
+                      "example": "https://api.github.com/users/octocat/events{/privacy}",
+                      "type": "string"
+                    },
+                    "followers_url": {
+                      "example": "https://api.github.com/users/octocat/followers",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "following_url": {
+                      "example": "https://api.github.com/users/octocat/following{/other_user}",
+                      "type": "string"
+                    },
+                    "gists_url": {
+                      "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+                      "type": "string"
+                    },
+                    "gravatar_id": {
+                      "example": "41d064eb2195891e12d0413f63227ea7",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "html_url": {
+                      "example": "https://github.com/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "id": {
+                      "example": 1,
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "login": {
+                      "example": "octocat",
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "node_id": {
+                      "example": "MDQ6VXNlcjE=",
+                      "type": "string"
+                    },
+                    "organizations_url": {
+                      "example": "https://api.github.com/users/octocat/orgs",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "received_events_url": {
+                      "example": "https://api.github.com/users/octocat/received_events",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "repos_url": {
+                      "example": "https://api.github.com/users/octocat/repos",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "site_admin": {
+                      "type": "boolean"
+                    },
+                    "starred_at": {
+                      "example": "\"2020-07-09T00:17:55Z\"",
+                      "type": "string"
+                    },
+                    "starred_url": {
+                      "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+                      "type": "string"
+                    },
+                    "subscriptions_url": {
+                      "example": "https://api.github.com/users/octocat/subscriptions",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "type": {
+                      "example": "User",
+                      "type": "string"
+                    },
+                    "url": {
+                      "example": "https://api.github.com/users/octocat",
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "user_view_type": {
+                      "example": "public",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "avatar_url",
+                    "events_url",
+                    "followers_url",
+                    "following_url",
+                    "gists_url",
+                    "gravatar_id",
+                    "html_url",
+                    "id",
+                    "node_id",
+                    "login",
+                    "organizations_url",
+                    "received_events_url",
+                    "repos_url",
+                    "site_admin",
+                    "starred_url",
+                    "subscriptions_url",
+                    "type",
+                    "url"
+                  ],
+                  "title": "Simple User",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "An object without any properties.",
+                  "properties": {},
+                  "title": "Empty Object",
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "files": {
+          "items": {
+            "description": "Diff Entry",
+            "properties": {
+              "additions": {
+                "example": 103,
+                "type": "integer"
+              },
+              "blob_url": {
+                "example": "https://github.com/octocat/Hello-World/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                "format": "uri",
+                "type": "string"
+              },
+              "changes": {
+                "example": 124,
+                "type": "integer"
+              },
+              "contents_url": {
+                "example": "https://api.github.com/repos/octocat/Hello-World/contents/file1.txt?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+                "format": "uri",
+                "type": "string"
+              },
+              "deletions": {
+                "example": 21,
+                "type": "integer"
+              },
+              "filename": {
+                "example": "file1.txt",
+                "type": "string"
+              },
+              "patch": {
+                "example": "@@ -132,7 +132,7 @@ module Test @@ -1000,7 +1000,7 @@ module Test",
+                "type": "string"
+              },
+              "previous_filename": {
+                "example": "file.txt",
+                "type": "string"
+              },
+              "raw_url": {
+                "example": "https://github.com/octocat/Hello-World/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+                "format": "uri",
+                "type": "string"
+              },
+              "sha": {
+                "example": "bbcd538c8e72b8c175046e27cc8f907076331401",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "added",
+                  "removed",
+                  "modified",
+                  "renamed",
+                  "copied",
+                  "changed",
+                  "unchanged"
+                ],
+                "example": "added",
+                "type": "string"
+              }
+            },
+            "required": [
+              "additions",
+              "blob_url",
+              "changes",
+              "contents_url",
+              "deletions",
+              "filename",
+              "raw_url",
+              "sha",
+              "status"
+            ],
+            "title": "Diff Entry",
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "html_url": {
+          "example": "https://github.com/octocat/Hello-World/commit/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "format": "uri",
+          "type": "string"
+        },
+        "node_id": {
+          "example": "MDY6Q29tbWl0NmRjYjA5YjViNTc4NzVmMzM0ZjYxYWViZWQ2OTVlMmU0MTkzZGI1ZQ==",
+          "type": "string"
+        },
+        "parents": {
+          "items": {
+            "properties": {
+              "html_url": {
+                "example": "https://github.com/octocat/Hello-World/commit/7638417db6d59f3c431d3e1f261cc637155684cd",
+                "format": "uri",
+                "type": "string"
+              },
+              "sha": {
+                "example": "7638417db6d59f3c431d3e1f261cc637155684cd",
+                "type": "string"
+              },
+              "url": {
+                "example": "https://api.github.com/repos/octocat/Hello-World/commits/7638417db6d59f3c431d3e1f261cc637155684cd",
+                "format": "uri",
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha",
+              "url"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "sha": {
+          "example": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "type": "string"
+        },
+        "stats": {
+          "properties": {
+            "additions": {
+              "type": "integer"
+            },
+            "deletions": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "url": {
+          "example": "https://api.github.com/repos/octocat/Hello-World/commits/6dcb09b5b57875f334f61aebed695e2e4193db5e",
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "sha",
+        "node_id",
+        "html_url",
+        "comments_url",
+        "commit",
+        "author",
+        "committer",
+        "parents"
+      ],
+      "title": "Commit",
+      "type": "object"
+    },
+    "patch_url": {
+      "example": "https://github.com/octocat/Hello-World/compare/master...topic.patch",
+      "format": "uri",
+      "type": "string"
+    },
+    "permalink_url": {
+      "example": "https://github.com/octocat/Hello-World/compare/octocat:bbcd538c8e72b8c175046e27cc8f907076331401...octocat:0328041d1152db8ae77652d1618a02e57f745f17",
+      "format": "uri",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "diverged",
+        "ahead",
+        "behind",
+        "identical"
+      ],
+      "example": "ahead",
+      "type": "string"
+    },
+    "total_commits": {
+      "example": 6,
+      "type": "integer"
+    },
+    "url": {
+      "example": "https://api.github.com/repos/octocat/Hello-World/compare/master...topic",
+      "format": "uri",
+      "type": "string"
+    }
+  },
+  "required": [
+    "url",
+    "html_url",
+    "permalink_url",
+    "diff_url",
+    "patch_url",
+    "base_commit",
+    "merge_base_commit",
+    "status",
+    "ahead_by",
+    "behind_by",
+    "total_commits",
+    "commits"
+  ],
+  "title": "Commit Comparison",
+  "type": "object"
+}

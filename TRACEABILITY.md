@@ -2,6 +2,8 @@
 
 Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and the test name) to the scenario ids that reproduce it through a webhook, or to the reason it cannot be observed from outside.
 
+Scenarios of the options processors `owners`, `teams` and `assignees` live under `validators/approvals/` (`owners_*`, `required_assignees_*`, `limit_*`) and `validators/author/` (`one_of_*team*`), because those processors are only reachable through the `approvals` and `author` validators.
+
 | JS test | Scenario ids / not observable |
 |---|---|
 | validators/options_processor/options.test.js::return correct output if all inputs are valid | validators/options/mixed_rules_pass |
@@ -119,3 +121,72 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 | validators/baseRef.test.js::fail when include regex exists and there are no pull requests related to status | deferred: observable via merge action — Task 12 |
 | validators/baseRef.test.js::pass when exclude regex is only in baseRef of a closed pull request related to status | deferred: observable via merge action — Task 12 |
 | validators/baseRef.test.js::fail with mediaType when exclude regex is in baseRef of single pull request related to status | deferred: observable via merge action — Task 12 |
+| validators/author.test.js::should fail with unexpected author | validators/author/must_include_other_fail |
+| validators/author.test.js::should fail with unexpected one_of author | validators/author/one_of_other_fail |
+| validators/author.test.js::should pass with expected author | validators/author/must_include_pass |
+| validators/author.test.js::should pass with one_of author | validators/author/one_of_pass |
+| validators/author.test.js::should fail with excluded author | validators/author/must_exclude_fail |
+| validators/author.test.js::should fail with none_of author | validators/author/none_of_fail |
+| validators/author.test.js::should pass with excluded author | validators/author/must_exclude_other_pass |
+| validators/author.test.js::should pass with none_of author | validators/author/none_of_other_pass |
+| validators/author.test.js::should pass with expected author from correct team | validators/author/team_must_include_member_pass |
+| validators/author.test.js::should pass with one_of author from correct team | validators/author/one_of_team_must_include_member_pass |
+| validators/author.test.js::should fail with expected author from incorrect team | validators/author/team_must_include_not_member_fail |
+| validators/author.test.js::should fail with one_of author from incorrect team | validators/author/one_of_team_must_include_not_member_fail |
+| validators/author.test.js::should fail with unexpected author from correct team | validators/author/team_must_include_other_fail |
+| validators/author.test.js::should fail with one_of author from correct team | validators/author/one_of_team_must_include_other_fail |
+| validators/author.test.js::should pass when the author is a member of the team | validators/author/team_member_pass |
+| validators/author.test.js::should pass when the author is one_of the members of the team | validators/author/one_of_team_member_pass |
+| validators/author.test.js::should fail when the author is not a member of the team | validators/author/team_pending_membership_fail |
+| validators/author.test.js::should fail when the author is not one_of the members of the team | validators/author/one_of_team_other_members_fail |
+| validators/author.test.js::should pass when the author is not member of the none_of team | validators/author/none_of_team_not_member_pass |
+| validators/author.test.js::should fail when the author is member of the none_of team | validators/author/none_of_team_member_fail |
+| validators/author.test.js::should pass when the author is one_of @author | validators/author/one_of_at_author_pass |
+| validators/author.test.js::should fail when the author is none_of @author | validators/author/none_of_at_author_fail |
+| validators/approvals.test.js::that approvals work with no owners file | validators/approvals/min_no_owners_file_fail |
+| validators/approvals.test.js::that mergeable is false when less than minimum | validators/approvals/min_below_fail |
+| validators/approvals.test.js::that mergeable is true when the same as minimum | validators/approvals/min_equal_pass |
+| validators/approvals.test.js::that mergeable is true when greater than minimum | validators/approvals/min_above_pass |
+| validators/approvals.test.js::that description is dynamic based on minimum | validators/approvals/min5_below_description |
+| validators/approvals.test.js::that description is null when mergeable | validators/approvals/min5_equal_description |
+| validators/approvals.test.js::mergeable is false if required member(s) has not approved | validators/approvals/required_missing_reviewer_fail |
+| validators/approvals.test.js::mergeable is false if excluded member(s) has approved | validators/approvals/exclude_users_min_fail |
+| validators/approvals.test.js::mergeable passes if required user has approved | validators/approvals/required_pass |
+| validators/approvals.test.js::validate correctly when one required user approved but followed up with comments. | validators/approvals/required_comments_after_approval_pass |
+| validators/approvals.test.js::validate correctly when one required user approved but followed up with REQUEST_CHANGE or PENDING. | validators/approvals/required_changes_requested_after_approval_two_fail, validators/approvals/required_changes_requested_after_approval_one_fail |
+| validators/approvals.test.js::validate correctly with reviews more than 30. | validators/approvals/required_more_than_30_reviews_pass |
+| validators/approvals.test.js::pr creator is removed from required reviewer list | validators/approvals/required_creator_removed_fail |
+| validators/approvals.test.js::checks that latest review is used | validators/approvals/required_latest_review_used_fail |
+| validators/approvals.test.js::mergeable advanceSetting min works | validators/approvals/min_message_fail, validators/approvals/min_message_pass |
+| validators/approvals.test.js::mergeable advanceSetting max works | validators/approvals/max_message_fail, validators/approvals/max_message_pass |
+| validators/approvals.test.js::that ownersEnabled will check owner file and append it to required list | validators/approvals/required_owners_and_reviewers_fail, validators/approvals/required_owners_no_owner_of_files_fail |
+| validators/approvals.test.js::that ownersEnabled will check owner file and is mergeable when approval is given | validators/approvals/required_owners_only_fail, validators/approvals/required_owners_only_approved_pass |
+| validators/approvals.test.js::that ownersDisabled will call NOT call owners.process | validators/approvals/required_owners_disabled_no_codeowners_request |
+| validators/approvals.test.js::that assignees are not required when assignees is not specified | validators/approvals/required_assignees_unspecified_pass |
+| validators/approvals.test.js::that assignees are not required when assignees is false | validators/approvals/required_assignees_false_pass |
+| validators/approvals.test.js::that assignees are required when assignees is true | validators/approvals/required_assignees_true_fail, validators/approvals/required_assignees_true_approved_pass |
+| validators/approvals.test.js::that assignees appends to the reviewers list correctly | validators/approvals/required_assignees_with_reviewers_fail, validators/approvals/required_assignees_with_reviewers_pass |
+| validators/approvals.test.js::that requestedReviewers appends to the reviewers list correctly | validators/approvals/required_requested_reviewers_fail, validators/approvals/required_requested_reviewers_pass |
+| validators/approvals.test.js::blocks if changes are requested | validators/approvals/block_changes_requested_fail |
+| validators/approvals.test.js::blocks if changes are requested while other options area also passed in | validators/approvals/block_with_required_fail |
+| validators/approvals.test.js::returns proper error when team provided is not found | validators/approvals/limit_teams_not_member_fail |
+| validators/approvals.test.js::limit.teams option works properly | validators/approvals/limit_teams_other_member_fail |
+| validators/approvals.test.js::limit.users option works properly | validators/approvals/limit_users_one_fail, validators/approvals/limit_users_both_pass |
+| validators/approvals.test.js::limit.owners option works properly | validators/approvals/limit_owners_fail |
+| validators/approvals.test.js::limit option will create an "info" validation | validators/approvals/limit_info_validation_pass |
+| validators/options_processor/owners.test.js::that * works | validators/approvals/owners_star_matches_nested_file, validators/approvals/owners_star_matches_other_path |
+| validators/options_processor/owners.test.js::that *.js (fileType) works | validators/approvals/owners_file_type_js_matches, validators/approvals/owners_file_type_go_no_match_js_file, validators/approvals/owners_file_type_go_matches_go_file |
+| validators/options_processor/owners.test.js::that /docs/ only matches docs directory in root | validators/approvals/owners_root_docs_matches_root_dir, validators/approvals/owners_root_docs_no_match_nested_dir |
+| validators/options_processor/owners.test.js::that /docs/ only matches all files in all subdirectory | validators/approvals/owners_root_docs_matches_deep_file, validators/approvals/owners_root_docs_matches_relative_path |
+| validators/options_processor/owners.test.js::that /docs/* only matches all files in that directory | validators/approvals/owners_docs_star_matches_direct_file, validators/approvals/owners_docs_star_no_match_subdirectory |
+| validators/options_processor/owners.test.js::that **/docs matches all files and directories in docs/ | validators/approvals/owners_any_docs_matches_file, validators/approvals/owners_any_docs_matches_inside_file |
+| validators/options_processor/owners.test.js::that /docs/**/apps/ matches the sub directories properly | validators/approvals/owners_docs_any_apps_matches_subdirectory, validators/approvals/owners_docs_any_apps_matches_inside_file |
+| validators/options_processor/owners.test.js::that /apps/** matches all the sub directories of app | validators/approvals/owners_apps_any_matches_deep_file, validators/approvals/owners_apps_any_matches_go_file |
+| validators/options_processor/owners.test.js::that apps/ matches all instances of app/ | validators/approvals/owners_apps_dir_matches_nested, validators/approvals/owners_apps_dir_matches_other_nested |
+| validators/options_processor/owners.test.js::that rules that comes later takes higher priority | validators/approvals/owners_later_rule_wins_docs, validators/approvals/owners_later_rule_wins_other_path |
+| validators/options_processor/owners.test.js::teams owners are processed correctly | validators/approvals/owners_team_only_owner |
+| validators/options_processor/owners.test.js::non-team member cannot approve the PR | validators/approvals/owners_team_only_limit_non_member_fail |
+| validators/options_processor/owners.test.js::teams owners and individuals are processed correctly | validators/approvals/owners_team_and_individual_owner |
+| validators/options_processor/teams.test.js::teams members are extracted properly | validators/author/one_of_two_teams_pass |
+| validators/options_processor/teams.test.js::throws teamNotFound error if at least one team is not found | validators/author/one_of_team_not_found_other_team_pass, validators/author/one_of_team_not_found_fail |
+| validators/options_processor/assignees.test.js::that assignees are correctly retrieved | validators/approvals/required_assignees_true_fail |

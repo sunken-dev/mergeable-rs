@@ -57,3 +57,21 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): an input array such as `[1]` yields pass. The unit test (no_empty.test.js:47-53) expects the 'Input type invalid, expected string or Array as input' error for `[1]`, but its assertions are inside a try/catch that also accepts a returned result, so it passes either way.
 - Expected per docs: the error message and the unit test's intent say non-string values are invalid input.
 - Status: preserved (phase 2)
+
+## BUG-007: failing `team` option of the author validator ends in an error comment instead of a completed check run
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/teams.js:52 (`processTeamOption` passes its first argument, the event context, to `consolidateResult` where the validator context with a `name` is expected), called from reference/mergeable/lib/validators/author.js:35
+- Scenario(s): validators/author/team_must_include_not_member_fail, validators/author/team_pending_membership_fail
+- Behaviour (JS 2.17.3): when the author is not an active member of the `team` (membership answers 404, or state `pending`), the validator returns a result whose `name` is undefined. Rendering the check run output then fails with `TypeError: Cannot read properties of undefined (reading 'toUpperCase')` (handlebars helper `toUpperCase`, lib/actions/handlebars/populateTemplate.js:12). The check run created with status in_progress is never completed, and the comment "Error Occurred while executing an Action" with that error is posted. A passing `team` option works. The unit tests (author.test.js, `should fail ... team`) assert only `status: 'fail'` on the validator result, so they do not see it.
+- Expected per docs: `docs/validators/author.rst:13` ("verify that the author is in the team"); a failing check is expected to be reported as a failed check run like every other failing author option.
+- Status: preserved (phase 2)
+
+## BUG-008: team owners in CODEOWNERS are not expanded to their members
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/owners.js:33-39 (`Teams.extractTeamMemberships(context, teams, requiredIndividuals)` is given only the individual owners as users)
+- Scenario(s): validators/approvals/owners_team_only_owner, validators/approvals/owners_team_and_individual_owner, validators/approvals/owners_team_only_limit_non_member_fail
+- Behaviour (JS 2.17.3): an owner written as `@org/team` is only used to filter the individual owners: the result holds the individual owners that are members of that team. No request lists the team's members. A file owned by a team alone yields no owner at all, so `required.owners` requires nobody and `limit.owners` counts no approval. The unit tests (owners.test.js, `teams owners are processed correctly`, `teams owners and individuals are processed correctly`) mock `extractTeamMemberships` to return members and therefore expect them as owners.
+- Expected per docs: `docs/validators/approval.rst:34` ("owners file now support teams as well, make sure to use @organization/team-slug format") and the changelog entry of March 30, 2021 ("fix: codeowners team").
+- Status: preserved (phase 2)

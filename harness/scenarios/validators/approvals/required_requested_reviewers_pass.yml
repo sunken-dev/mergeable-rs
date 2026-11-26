@@ -1,0 +1,111 @@
+source:
+  - "js:__tests__/unit/validators/approvals.test.js::that requestedReviewers appends to the reviewers list correctly"
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: approvals
+              required:
+                requested_reviewers: true
+                reviewers: ['bob']
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    responses:
+      - status: 200
+        body_fixture: pulls.list-reviews
+        body_items: [{"user":{"login":"bob"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:00Z"},{"user":{"login":"john"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:01Z"}]
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"pull_request":{"requested_reviewers":[{"login":"john","id":9100,"node_id":"MDQ6VXNlcjkxMDA=","avatar_url":"https://avatars1.githubusercontent.com/u/9100?v=4","gravatar_id":"","url":"https://api.github.com/users/john","html_url":"https://github.com/john","followers_url":"https://api.github.com/users/john/followers","following_url":"https://api.github.com/users/john/following{/other_user}","gists_url":"https://api.github.com/users/john/gists{/gist_id}","starred_url":"https://api.github.com/users/john/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/john/subscriptions","organizations_url":"https://api.github.com/users/john/orgs","repos_url":"https://api.github.com/users/john/repos","events_url":"https://api.github.com/users/john/events{/privacy}","received_events_url":"https://api.github.com/users/john/received_events","type":"User","site_admin":false}]}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 5

@@ -1,0 +1,129 @@
+source:
+  - "js:__tests__/unit/validators/approvals.test.js::validate correctly with reviews more than 30."
+notes: "42 reviews in two pages: 30 with a Link header to page 2, then 12 (JS paginates listReviews)."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: approvals
+              required:
+                reviewers: ['user1', 'user2']
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+      query:
+        page: "2"
+    responses:
+      - status: 200
+        body_fixture: pulls.list-reviews
+        body_items: [{"user":{"login":"user29"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:39Z"},{"user":{"login":"user30"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:40Z"},{"user":{"login":"user31"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:41Z"},{"user":{"login":"user32"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:42Z"},{"user":{"login":"user33"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:43Z"},{"user":{"login":"user34"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:44Z"},{"user":{"login":"user35"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:45Z"},{"user":{"login":"user36"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:46Z"},{"user":{"login":"user37"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:47Z"},{"user":{"login":"user38"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:48Z"},{"user":{"login":"user39"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:49Z"},{"user":{"login":"user2"},"state":"APPROVED","submitted_at":"2024-01-01T00:01:40Z"}]
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    responses:
+      - status: 200
+        headers:
+          link: '<{{fake_server}}/api/v3/repos/shine2lay/MergeableTest/pulls/49/reviews?page=2>; rel="next"'
+        body_fixture: pulls.list-reviews
+        body_items: [{"user":{"login":"user1"},"state":"APPROVED","submitted_at":"2024-01-01T00:00:00Z"},{"user":{"login":"user0"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:10Z"},{"user":{"login":"user1"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:11Z"},{"user":{"login":"user2"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:12Z"},{"user":{"login":"user3"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:13Z"},{"user":{"login":"user4"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:14Z"},{"user":{"login":"user5"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:15Z"},{"user":{"login":"user6"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:16Z"},{"user":{"login":"user7"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:17Z"},{"user":{"login":"user8"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:18Z"},{"user":{"login":"user9"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:19Z"},{"user":{"login":"user10"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:20Z"},{"user":{"login":"user11"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:21Z"},{"user":{"login":"user12"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:22Z"},{"user":{"login":"user13"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:23Z"},{"user":{"login":"user14"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:24Z"},{"user":{"login":"user15"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:25Z"},{"user":{"login":"user16"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:26Z"},{"user":{"login":"user17"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:27Z"},{"user":{"login":"user18"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:28Z"},{"user":{"login":"user19"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:29Z"},{"user":{"login":"user20"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:30Z"},{"user":{"login":"user21"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:31Z"},{"user":{"login":"user22"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:32Z"},{"user":{"login":"user23"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:33Z"},{"user":{"login":"user24"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:34Z"},{"user":{"login":"user25"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:35Z"},{"user":{"login":"user26"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:36Z"},{"user":{"login":"user27"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:37Z"},{"user":{"login":"user28"},"state":"COMMENTED","submitted_at":"2024-01-01T00:00:38Z"}]
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    query:
+      page:
+      - "2"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 6

@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 pub const COMMIT: &str = "36dd877176930e2f62cba7f678b818a7af1dad65";
 
 /// Schema name, operation id and response status.
-pub const SCHEMAS: [(&str, &str, &str); 9] = [
+pub const SCHEMAS: [(&str, &str, &str); 13] = [
     (
         "apps.create-installation-access-token",
         "apps/create-installation-access-token",
@@ -27,6 +27,7 @@ pub const SCHEMAS: [(&str, &str, &str); 9] = [
     ),
     ("checks.create", "checks/create", "201"),
     ("checks.update", "checks/update", "200"),
+    ("issues.create-comment", "issues/create-comment", "201"),
     ("issues.get", "issues/get", "200"),
     ("issues.list-comments", "issues/list-comments", "200"),
     (
@@ -36,7 +37,18 @@ pub const SCHEMAS: [(&str, &str, &str); 9] = [
     ),
     ("pulls.list-files", "pulls/list-files", "200"),
     ("pulls.list-reviews", "pulls/list-reviews", "200"),
+    ("repos.compare-commits", "repos/compare-commits", "200"),
     ("repos.get-content", "repos/get-content", "200"),
+    (
+        "teams.get-membership-for-user-in-org",
+        "teams/get-membership-for-user-in-org",
+        "200",
+    ),
+    (
+        "teams.list-members-in-org",
+        "teams/list-members-in-org",
+        "200",
+    ),
 ];
 
 const DRAFT4: &str = "http://json-schema.org/draft-04/schema#";

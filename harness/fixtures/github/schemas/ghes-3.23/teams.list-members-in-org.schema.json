@@ -1,0 +1,148 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "items": {
+    "description": "A user that is a member of a team, including their role on the team and whether the membership is inherited from a child team.",
+    "properties": {
+      "avatar_url": {
+        "example": "https://github.com/images/error/octocat_happy.gif",
+        "format": "uri",
+        "type": "string"
+      },
+      "email": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "events_url": {
+        "example": "https://api.github.com/users/octocat/events{/privacy}",
+        "type": "string"
+      },
+      "followers_url": {
+        "example": "https://api.github.com/users/octocat/followers",
+        "format": "uri",
+        "type": "string"
+      },
+      "following_url": {
+        "example": "https://api.github.com/users/octocat/following{/other_user}",
+        "type": "string"
+      },
+      "gists_url": {
+        "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+        "type": "string"
+      },
+      "gravatar_id": {
+        "example": "41d064eb2195891e12d0413f63227ea7",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "html_url": {
+        "example": "https://github.com/octocat",
+        "format": "uri",
+        "type": "string"
+      },
+      "id": {
+        "example": 1,
+        "format": "int64",
+        "type": "integer"
+      },
+      "inherited": {
+        "description": "Whether the user is a member of the team only through a child team. `true` means the membership is inherited from a child team; `false` means the user is a direct (immediate) member of the team. Only present on the `List team members` endpoint, and only when the feature is enabled for the organization.",
+        "example": false,
+        "type": "boolean"
+      },
+      "login": {
+        "example": "octocat",
+        "type": "string"
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "node_id": {
+        "example": "MDQ6VXNlcjE=",
+        "type": "string"
+      },
+      "organizations_url": {
+        "example": "https://api.github.com/users/octocat/orgs",
+        "format": "uri",
+        "type": "string"
+      },
+      "received_events_url": {
+        "example": "https://api.github.com/users/octocat/received_events",
+        "format": "uri",
+        "type": "string"
+      },
+      "repos_url": {
+        "example": "https://api.github.com/users/octocat/repos",
+        "format": "uri",
+        "type": "string"
+      },
+      "role": {
+        "description": "The member's role on the team. Only present on the `List team members` endpoint, and only when the feature is enabled for the organization.",
+        "enum": [
+          "member",
+          "maintainer"
+        ],
+        "example": "member",
+        "type": "string"
+      },
+      "site_admin": {
+        "type": "boolean"
+      },
+      "starred_at": {
+        "example": "\"2020-07-09T00:17:55Z\"",
+        "type": "string"
+      },
+      "starred_url": {
+        "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+        "type": "string"
+      },
+      "subscriptions_url": {
+        "example": "https://api.github.com/users/octocat/subscriptions",
+        "format": "uri",
+        "type": "string"
+      },
+      "type": {
+        "example": "User",
+        "type": "string"
+      },
+      "url": {
+        "example": "https://api.github.com/users/octocat",
+        "format": "uri",
+        "type": "string"
+      },
+      "user_view_type": {
+        "example": "public",
+        "type": "string"
+      }
+    },
+    "required": [
+      "avatar_url",
+      "events_url",
+      "followers_url",
+      "following_url",
+      "gists_url",
+      "gravatar_id",
+      "html_url",
+      "id",
+      "node_id",
+      "login",
+      "organizations_url",
+      "received_events_url",
+      "repos_url",
+      "site_admin",
+      "starred_url",
+      "subscriptions_url",
+      "type",
+      "url"
+    ],
+    "title": "Team Member",
+    "type": "object"
+  },
+  "type": "array"
+}
