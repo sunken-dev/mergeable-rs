@@ -27,7 +27,7 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 
 - Kind: behaviour
 - Found in: reference/mergeable/lib/actions/comment.js:65-76 (the `commentables.map` callback has a block body without `return`); consequence in reference/mergeable/lib/flex/lib/processWorkflow.js:136-159
-- Scenario(s): none recorded yet (the docker test in harness/src/run.rs, comment crash, reproduces it)
+- Scenario(s): actions/comment/post_failure_crash (the docker test in harness/src/run.rs, comment crash, also reproduces it)
 - Behaviour (JS 2.17.3): `afterValidate` passes `Promise.all` an array of `undefined`, so the promises from `updateItemWithComment` are neither returned nor awaited. If a write fails (for example the comment POST answers HTTP 500), the rejection is unhandled and ends the Node 20 process. Because `Promise.all(promises)` in processWorkflow.js:136 never sees the rejection, its catch handler does not run, and the "Error Occurred while executing an Action" comment (processWorkflow.js:141) is never posted for this failure. Work of the delivery that is still pending when the process exits is not done. Because `errorOccurred` stays false, `removeErrorComments` (processWorkflow.js:162) still starts its GET …/comments, which races with the exit (divergence decision 3, racy reads). Divergence handling for the process exit: gatekeeper decision 2.
 - Expected per docs: `docs/changelog.rst:110` ("Create an error comment if errors have occurred during execution of actions #312"): an action failure is reported with an error comment.
 - Status: preserved (phase 2)

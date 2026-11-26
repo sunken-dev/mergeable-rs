@@ -163,3 +163,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Gatekeeper amended decision 3 after the first crash golden: a racy read is a complete request (query required, headers) and its range counts only copies beyond those matched by `expected.requests`; deterministic copies (declared `floor`, never inferred from the runs) stay ordinary golden requests, and only they get a derived "before the failing write" ordering constraint; the recorder refuses runs outside floor+min..floor+max or with a violated ordering. Recorder, loader and comparison implement it; self-tests cover a different query/header, a missing pre-write read (ordering mismatch), too many extras and a missing read.
 - Verified: passes `cargo xtask ci` on its own; `record --check` over all 510 scenarios unchanged except the new crash scenario (committed with Task 12.1).
 - REVIEW-LOOP: REQUIRED — recording and comparison logic; the Task 7 reviewer reviews this commit's exact set including this entry and the decisions-log amendment.
+
+## Checkpoint 24 — Task 12.1: checks, comment, action base and annotation scenarios
+- 35 scenarios; six schedule-only tests deferred to Task 14; two "undefined event" tests not observable (mock-only context).
+- First crash golden: `actions/comment/post_failure_crash` (BUG-003) under decisions 2 and 3 as amended (racy read with `floor: 1` for the comment action's awaited GET, extra 0–1 for `removeErrorComments`, ordering before the failing POST; implemented in 25b3b7f).
+- Decision 2 C6, pair reviewer's code reading: the crashing delivery's only write is the failing comment POST (`comment.js:7-10` awaits the list GET and an empty-list delete step before the POST; `processWorkflow.js:136-162` sees no error and only reads comments again); no check-run, no other action, no scheduler.
+- Task review: approved; minors fixed (notes on the uncovered unknown validator/filter summary, `processWorkflow.js:19-35, 45-60` — a §5.4 site masked in a follow-up commit).
+- REVIEW-LOOP: REQUIRED — 35 goldens including a crash golden; the task reviewer confirms the staged set including this entry.

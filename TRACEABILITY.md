@@ -407,3 +407,44 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | filters/options_processor/options/boolean.test.js::return pass if input is a boolean that meets the criteria | filters/payload/boolean_draft_true_pass, filters/payload/boolean_draft_false_pass |
 | filters/options_processor/options/boolean.test.js::return fail if input does not meet the criteria | filters/payload/boolean_draft_true_match_fail, filters/payload/boolean_false_match_string_true_fail |
 | filters/options_processor/options/boolean.test.js::return error if inputs are not in expected format | filters/payload/boolean_array_input_error |
+| actions/checks.test.js::that checks is called for undefined events | not observable: a mock context without an event name; every real delivery has one (the pull_request scenario covers the same update) |
+| actions/checks.test.js::that checks is called for pull_request events | actions/checks/completed_pull_request_pass |
+| actions/checks.test.js::that checks is called for pull_request_review events | actions/checks/completed_pull_request_review_pass |
+| actions/checks.test.js::that checks is called for issue_comment events | actions/checks/completed_issue_comment_pass |
+| actions/checks.test.js::that run calls create api | actions/checks/run_no_config_file_check_run |
+| actions/checks.test.js::that checks created when doPostAction is called with proper parameter | actions/checks/default_checks_created_and_completed_pass |
+| actions/checks.test.js::that beforeValidate stores the name correctly | actions/checks/named_rule_check_run_name_pass |
+| actions/checks.test.js::that `conclusion` and `completed_at` fields are not set when `settings.state` is not `completed` | actions/checks/state_in_progress_no_conclusion_fail |
+| actions/checks.test.js::that afterValidate is called with properly and output is correct | actions/checks/payload_title_summary_no_text_pass |
+| actions/checks.test.js::that afterValidate is replacing special annotations in payload | actions/checks/special_annotations_replaced_pass, actions/checks/format_date_without_argument_uses_now_pass |
+| actions/checks.test.js::that afterValidate is correct when validation fails | actions/checks/fail_payload_text_metadata_fail |
+| actions/checks.test.js::that correct name is used afterValidate payload | actions/checks/named_rule_fail_text_check_run_name_fail |
+| actions/comment.test.js::check that comment is called for undefined events | not observable: a mock context without an event name; every real delivery has one (the pull_request scenario covers the same comment) |
+| actions/comment.test.js::check that comment is called for pull_request events | actions/comment/pull_request_event_creates_comment_pass |
+| actions/comment.test.js::check that comment is called for issues events | actions/comment/issues_event_creates_comment_pass |
+| actions/comment.test.js::check that comment is called for issue_comment events | actions/comment/issue_comment_event_creates_comment_pass |
+| actions/comment.test.js::check that comment is called for schedule events | deferred: the schedule event is observable through the scheduler's comments — Task 14 |
+| actions/comment.test.js::check that comment created when afterValidate is called with proper parameter | actions/comment/pull_request_event_creates_comment_pass, actions/comment/post_failure_crash |
+| actions/comment.test.js::that comment is created three times when result contain three issues found to be acted on | deferred: three comments on the issues a scheduled run found — Task 14 |
+| actions/comment.test.js::check that old comments from Mergeable are deleted if they exists | actions/comment/old_bot_comment_deleted_pass |
+| actions/comment.test.js::check that old comments checks toLowerCase of the Bot name | actions/comment/old_bot_comment_lowercase_login_deleted_pass, actions/comment/app_name_env_changes_bot_login_pass |
+| actions/comment.test.js::error handling includes removing old error comments and creating new error comment | actions/comment/error_comment_replaces_old_error_comment_fail |
+| actions/comment.test.js::remove error comments only remove comments that includes "error"  | actions/comment/success_removes_old_error_comments_pass |
+| actions/comment.test.js::check that leave_old_comment option works | actions/comment/leave_old_comment_keeps_bot_comments_pass |
+| actions/comment.test.js::remove Error comment fail gracefully if payload does not exists | deferred: only a schedule event reaches removeErrorComments without an issue or pull request payload object (context.payload.schedule is undefined) — Task 14 |
+| actions/comment.test.js::special annotations are replaced | actions/comment/special_annotations_replaced_pass |
+| actions/action.test.js::Returns correctly with one supported event | actions/action/checks_listed_action_supported_pass, actions/action/comment_pull_request_review_unsupported_pass, validators/validator/event_exact_list_unsupported_action_closed |
+| actions/action.test.js::Returns correctly with more than one supported event | actions/action/comment_wildcard_pull_request_labeled_pass, actions/action/comment_pull_request_review_unsupported_pass, validators/validator/event_exact_list_unsupported_action_closed |
+| actions/action.test.js::Returns correctly with a wildcard in the event name | actions/action/comment_wildcard_pull_request_labeled_pass, actions/action/comment_pull_request_review_unsupported_pass |
+| actions/action.test.js::Returns an item when there is no validation defined | deferred: schedule events are driven by the scheduler — Task 14 |
+| actions/action.test.js::Returns correct items when there is validation and the event is schedule | deferred: schedule events are driven by the scheduler (comments on the issues of a scheduled run) — Task 14 |
+| actions/action.test.js::when event is not schedule | actions/action/get_actionables_pull_request_comment_pass |
+| actions/action.test.js::Extracts event properties from pull_request correctly | actions/action/event_attributes_pull_request_pass |
+| actions/action.test.js::Extracts event properties from issues correctly | actions/action/event_attributes_issues_pass |
+| actions/action.test.js::Defaults event properties on schedule event | deferred: schedule events are driven by the scheduler (@action, @repository and @sender render empty) — Task 14 |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::does not affect input if no special annotations are found | actions/annotations/no_annotation_unchanged |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the beginning of string works properly | actions/annotations/at_start_of_text_replaced |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::escape character works properly | actions/annotations/escaped_annotation_kept |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the end of string works properly | actions/annotations/at_end_of_text_replaced |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::@@annotation is replaced, prepending @ remains | actions/annotations/double_at_prefix_kept |
+| actions/lib/searchAndReplaceSpecialAnnotation.test.js::replaces special annotation anywhere in the text | actions/annotations/inside_word_replaced |

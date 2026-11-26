@@ -1,0 +1,123 @@
+source:
+  - "js:__tests__/unit/actions/comment.test.js::error handling includes removing old error comments and creating new error comment"
+notes: "The checks payload template calls toUpperCase on a missing field, so the action fails (check run created in_progress, never completed). handleError deletes the bot comment containing \"error\" (id 103), keeps the normal bot comment (102) and the other user (101), and posts the error comment. The action-error comment body is an error site; its runtime text is masked by the harness."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+            - do: checks
+              state: completed
+              status: success
+              payload:
+                title: 'Failing {{toUpperCase no_such_field}}'
+                summary: s
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 200
+        body_fixture: issues.list-comments
+        body_items: [{"id":101,"body":"unrelated","user":{"login":"test-1"}},{"id":102,"body":"This is a normal comment","user":{"login":"Mergeable[bot]","type":"Bot"}},{"id":103,"body":"This is an Error comment","user":{"login":"Mergeable[bot]","type":"Bot"}}]
+  - request:
+      method: DELETE
+      path: /repos/shine2lay/MergeableTest/issues/comments/103
+    responses:
+      - status: 204
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 201
+        body_fixture: issues.create-comment
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: DELETE
+    path: /repos/shine2lay/MergeableTest/issues/comments/103
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      body: |-
+        ####  :x: Error Occurred while executing an Action 
+
+         If you believe this is an unexpected error, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new 
+        ##### Error Details 
+        -------------------- 
+        <js-error>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

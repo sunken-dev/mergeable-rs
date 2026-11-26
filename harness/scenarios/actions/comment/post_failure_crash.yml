@@ -1,0 +1,105 @@
+source:
+  - "js:__tests__/unit/actions/comment.test.js::check that comment created when afterValidate is called with proper parameter"
+notes: "The comment POST answers HTTP 500. afterValidate does not await the write (comment.js:65-76), so the rejection is unhandled and ends the Node 20 process (BUG-003, divergence decisions 2 and 3 as amended). Code path of the crashing delivery for the pair reviewer (decision 2 C6): one delivery, one rule with a fail action comment and no checks action (so no check run is created or updated); processWorkflow runs the comment action's afterValidate for the single actionable (the pull request), which does GET .../issues/49/comments (empty list, so no DELETE), then the POST that fails. Floor: that GET is deterministic, declared as racy_reads floor 1, and stays in expected.requests; the recorder orders it, and only it, before the POST. Extra: in parallel the workflow, which never sees the rejection, starts removeErrorComments (processWorkflow.js:162), an identical GET of the same comments (empty, so no DELETE follows), which may or may not reach the fake before the exit; racy_reads declares it as 0 to 1 extra copies. The comments list must not contain a body with 'error', else deleteOldComments would add racy DELETEs. The only write of the delivery is the failing POST. No scheduler, no later trigger or HTTP call."
+bugs: [BUG-003]
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_include:
+                regex: 'never-in-title'
+          fail:
+            - do: comment
+              payload:
+                body: 'Title is wrong'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 500
+        body: {"message": "boom"}
+events:
+  - event: pull_request
+    fixture: pr.payload
+racy_reads:
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+    floor: 1
+    min: 0
+    max: 1
+    reason: "floor 1: the comment action's own GET (comment.js:7, awaited before its POST) is sent in every run and stays a golden request; extra 0 to 1: the identical GET from processWorkflow.js:162 removeErrorComments -> comment.js:49-56, racing the unawaited comment POST (comment.js:65-76)"
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      body: Title is wrong
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 0
+    body: <sut-exited>
+  http: []
+  ordering:
+  - before: 3
+    after: 4
+  sut_exited: 1
+  racy_reads:
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+    floor: 1
+    min: 0
+    max: 1
+    reason: "floor 1: the comment action's own GET (comment.js:7, awaited before its POST) is sent in every run and stays a golden request; extra 0 to 1: the identical GET from processWorkflow.js:162 removeErrorComments -> comment.js:49-56, racing the unawaited comment POST (comment.js:65-76)"
