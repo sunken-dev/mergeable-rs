@@ -45,6 +45,16 @@ pub enum ScenarioError {
         /// Offending file.
         path: PathBuf,
     },
+    /// A stub has no responses to serve.
+    #[error("{}: {list}[{index}] has no responses", path.display())]
+    EmptyResponses {
+        /// Offending file.
+        path: PathBuf,
+        /// Name of the stub list: `stubs`, `jira` or `web`.
+        list: &'static str,
+        /// Index of the stub within that list.
+        index: usize,
+    },
     /// A GitHub stub answers with a retryable or rate-limited response and then with a different one.
     #[error(
         "{}: stubs[{index}] has a retryable or rate-limited response followed by a different response",
@@ -221,6 +231,24 @@ pub fn has_retryable_then_different(stub: &Stub) -> bool {
         .any(|pair| is_retryable_or_rate_limited(&pair[0]) && pair[0] != pair[1])
 }
 
+fn validate_stubs_have_responses(scenario: &Scenario, path: &Path) -> Result<(), ScenarioError> {
+    let lists = [
+        ("stubs", &scenario.stubs),
+        ("jira", &scenario.jira),
+        ("web", &scenario.web),
+    ];
+    for (list, stubs) in lists {
+        if let Some(index) = stubs.iter().position(|stub| stub.responses.is_empty()) {
+            return Err(ScenarioError::EmptyResponses {
+                path: path.to_path_buf(),
+                list,
+                index,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Only GitHub stubs are checked: Octokit is the only client in the JS app with a
 /// retry layer. Jira (jira-client) and web (node-fetch) requests are never retried.
 fn validate_no_retryable_then_different(
@@ -272,6 +300,7 @@ fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
             source: Box::new(source),
         })?;
     expected_offset(&text, path)?;
+    validate_stubs_have_responses(&scenario, path)?;
     validate_no_retryable_then_different(&scenario, path)?;
     scenario.id = id;
     Ok(scenario)
@@ -281,7 +310,7 @@ fn load_with_id(path: &Path, id: String) -> Result<Scenario, ScenarioError> {
 ///
 /// # Errors
 /// Fails when the file cannot be read, does not match the schema, has a
-/// top-level key after `expected:`, or stubs a retryable or rate-limited
+/// top-level key after `expected:`, has a stub without responses, or stubs a retryable or rate-limited
 /// response followed by a different one.
 pub fn load(path: &Path) -> Result<Scenario, ScenarioError> {
     let id = path.with_extension("").to_string_lossy().into_owned();
@@ -589,6 +618,24 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("retry_then_different.yml"), "{message}");
         assert!(message.contains("stubs[1]"), "{message}");
+    }
+
+    #[test]
+    fn rejects_stub_without_responses() {
+        for list in ["stubs", "jira", "web"] {
+            let yaml = format!(
+                "{list}:\n  - request: {{method: GET, path: /a}}\n    responses: [{{status: 200}}]\n  - request: {{method: GET, path: /b}}\n    responses: []\n"
+            );
+            let path = scratch(&format!("empty_responses_{list}.yml"), &yaml);
+            let error = load(&path).unwrap_err();
+            assert!(matches!(
+                error,
+                ScenarioError::EmptyResponses { index: 1, .. }
+            ));
+            let message = error.to_string();
+            assert!(message.contains(&format!("{list}[1]")), "{message}");
+            assert!(message.contains("empty_responses"), "{message}");
+        }
     }
 
     #[test]

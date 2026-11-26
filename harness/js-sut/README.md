@@ -39,9 +39,11 @@ Node 20) as the system under test for the behaviour harness. Build it with
   `onRateLimit` retries up to 2 times on a primary rate limit (429, or 403
   with `x-ratelimit-remaining: 0`). A secondary rate limit is not retried in
   either mode. The harness's JS SUT fails on the first such response instead.
-  Harness rule, enforced by the scenario loader and the fakes: a scenario must
-  not stub a retryable or rate-limited response that is followed by a
-  different response for the same matcher. A response repeated identically
+  Harness rule, enforced by the scenario loader and the fake GitHub: a
+  scenario must not stub a retryable or rate-limited GitHub (Octokit) response
+  that is followed by a different response for the same matcher. Jira
+  (jira-client) and web (node-fetch) clients do not retry, so their stubs are
+  not restricted. A response repeated identically
   for every attempt (until the client gives up) stays valid, because it gives
   the same outcome with or without retries.
 

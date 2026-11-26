@@ -2,5 +2,8 @@
 
 pub mod docker;
 pub mod expected;
+pub mod fake_github;
+pub mod fake_jira;
 pub mod keys;
+pub mod observe;
 pub mod scenario;
