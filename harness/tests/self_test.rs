@@ -804,6 +804,38 @@ fn unsupported_validator_golden_matches_the_ports_own_message() {
     }
 }
 
+/// Normalized run whose completed check run has the given `summary`.
+fn check_run_summary(summary: &str) -> Expected {
+    let mut run = observed();
+    run.requests[PATCH_INDEX].body = Some(
+        json!({"output": {"title": "Invalid Filters or Validators or Actions", "summary": summary}}),
+    );
+    normalize(run, &ctx())
+}
+
+#[test]
+fn register_error_golden_matches_the_ports_own_message() {
+    let golden = check_run_summary(
+        "Error: Validators have thrown Error: Cannot find module './validators/missing'\nRequire stack:\n- /app/lib/register.js\n- /app/index.js",
+    );
+    assert_eq!(
+        compare(
+            &golden,
+            &check_run_summary("Error: Validators have thrown unknown validator 'missing'"),
+            Side::Port { undefined: false }
+        ),
+        Ok(())
+    );
+    for wrong in [
+        "Error: Filters have thrown unknown validator 'missing'",
+        "Error: Validators have thrown Failed to run the test",
+        "Error: Validators have thrown ",
+        "Validators have thrown unknown validator 'missing'",
+    ] {
+        find_body_diff(&mismatches(&golden, &check_run_summary(wrong)));
+    }
+}
+
 #[test]
 fn rule_yaml_error_near_miss_kept() {
     let changed =

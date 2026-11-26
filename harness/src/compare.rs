@@ -22,6 +22,8 @@
 //!   (reference `lib/validators/lib/logicalConnectiveValidatorProcessor.js:30-38`),
 //!   `:heavy_exclamation_mark: ***Unsupported validator <js-error>***`: the
 //!   message runs to the next `***`;
+//! - a whole text `Error: <Kind> have thrown <js-error>`, the check-run summary of
+//!   reference `lib/flex/lib/processWorkflow.js:19-35`: the message runs to the end;
 //! - an item `\n- <js-error> \n` of an errored and/or description
 //!   (`:heavy_exclamation_mark: ***Error occurred: \n`): the message runs to the
 //!   item's closing ` \n`.
@@ -40,8 +42,8 @@ use crate::expected::{
 };
 use crate::normalize::{
     ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, DESCRIPTION_CLOSE,
-    ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, STACK_CLOSE, STACK_OPEN,
-    UNSUPPORTED_VALIDATOR_OPEN, is_mergeable_authored,
+    ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, JS_ERROR, JS_STACK, REGISTER_ERROR_OPENS,
+    STACK_CLOSE, STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN, is_mergeable_authored,
 };
 
 /// The fake a request was sent to.
@@ -584,6 +586,9 @@ fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
     )) && after.starts_with(DESCRIPTION_CLOSE)
     {
         return Some(SiteEnd::DescriptionClose);
+    }
+    if REGISTER_ERROR_OPENS.contains(&before) && after.is_empty() {
+        return Some(SiteEnd::TextEnd);
     }
     if before.ends_with(ACTION_ERROR_OPEN) && after.is_empty() {
         return Some(SiteEnd::TextEnd);

@@ -62,6 +62,14 @@ pub(crate) const ACTION_ERROR_OPEN: &str = "####  :x: Error Occurred while execu
 /// `lib/validators/lib/logicalConnectiveValidatorProcessor.js:30-38`,
 /// `'Unsupported validator ' + err`) as an errored description.
 pub(crate) const UNSUPPORTED_VALIDATOR_OPEN: &str = "Unsupported validator ";
+/// How a registration error renders (`${err}` of reference
+/// `lib/register.js:51-61`, `new Error('<Kind> have thrown ' + err)`) when
+/// `lib/flex/lib/processWorkflow.js:19-35` posts it as the whole check-run summary.
+pub(crate) const REGISTER_ERROR_OPENS: [&str; 3] = [
+    "Error: Filters have thrown ",
+    "Error: Validators have thrown ",
+    "Error: Actions have thrown ",
+];
 /// What starts an errored and/or item.
 pub(crate) const AND_OR_ITEM_OPEN: &str = "- ";
 /// What ends an errored and/or item.
@@ -239,7 +247,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "node_module_error",
-        reason: "Node's module-resolution error (Cannot find module plus its Require stack of container paths) is runtime text (design section 5.4); masked at error sites: whole descriptions, and/or items (andOrProcessor.js:32-39) and after 'Unsupported validator ' (logicalConnectiveValidatorProcessor.js:30-38)",
+        reason: "Node's module-resolution error (Cannot find module plus its Require stack of container paths) is runtime text (design section 5.4); masked at error sites: whole descriptions, and/or items (andOrProcessor.js:32-39) after 'Unsupported validator ' (logicalConnectiveValidatorProcessor.js:30-38) and after '<Kind> have thrown ' in the check-run summary of processWorkflow.js:19-35",
         apply: node_module_error,
     },
     Rule {
@@ -488,7 +496,25 @@ fn js_stack(observed: &mut Observed, _: &NormalizeCtx) {
 }
 
 fn node_module_error(observed: &mut Observed, _: &NormalizeCtx) {
-    rewrite_texts(observed, mask_node_module_errors);
+    rewrite_texts(observed, |text| {
+        mask_register_error(&mask_node_module_errors(text))
+    });
+}
+
+/// Masks the module error in a text that is entirely a registration error, as
+/// posted as check-run summary by reference `lib/flex/lib/processWorkflow.js:19-35`
+/// (`${err}` of `register.js:51-61`): one of [`REGISTER_ERROR_OPENS`], then an
+/// optional `Error: ` name and the whole Node module error.
+fn mask_register_error(text: &str) -> String {
+    for open in REGISTER_ERROR_OPENS {
+        if let Some(error) = text.strip_prefix(open) {
+            let module_error = error.strip_prefix("Error: ").unwrap_or(error);
+            if node_module_error_len(module_error) == Some(module_error.len()) {
+                return format!("{open}{JS_ERROR}");
+            }
+        }
+    }
+    text.to_owned()
 }
 
 /// Length of the Node module-resolution error at the start of `text`:
@@ -1355,6 +1381,48 @@ mod tests {
             " * :heavy_exclamation_mark: ***Unsupported filter Error: Cannot find module 'x'***",
             " * :heavy_exclamation_mark: ***Unsupported validator Error: Cannot find module 'x'\nRequire stack:\n- app/relative.js***",
             "Unsupported validator Error: Cannot find module 'x'",
+        ] {
+            assert_eq!(text_after_normalize(kept), kept);
+        }
+    }
+
+    /// The check-run summary processWorkflow.js:19-35 posts when registering an
+    /// unknown validator throws (register.js:51-61), as recorded in
+    /// `actions/checks/unknown_validator_check_run`.
+    const REGISTER_ERROR_SUMMARY: &str = "Error: Validators have thrown Error: Cannot find module './validators/missing'\n\
+        Require stack:\n\
+        - /app/lib/register.js\n\
+        - /app/lib/flex/lib/processWorkflow.js\n\
+        - /app/lib/interceptors/push.js\n\
+        - /app/lib/interceptors/index.js\n\
+        - /app/lib/flex/flex.js\n\
+        - /app/lib/mergeable.js\n\
+        - /app/index.js";
+
+    #[test]
+    fn register_error_summary_node_part_placeholdered() {
+        assert_eq!(
+            text_after_normalize(REGISTER_ERROR_SUMMARY),
+            "Error: Validators have thrown <js-error>"
+        );
+        for kind in ["Filters", "Actions"] {
+            assert_eq!(
+                text_after_normalize(&format!(
+                    "Error: {kind} have thrown Error: Cannot find module './x/missing'\nRequire stack:\n- /app/lib/register.js"
+                )),
+                format!("Error: {kind} have thrown <js-error>")
+            );
+        }
+    }
+
+    #[test]
+    fn register_error_summary_prefix_and_other_text_kept() {
+        for kept in [
+            "Error: Validators have thrown TypeError: x",
+            "note: Error: Validators have thrown Error: Cannot find module 'x'",
+            "Error: Rules have thrown Error: Cannot find module 'x'",
+            "Error: Validators have thrown Error: Cannot find module 'x'\nRequire stack:\n- app/relative.js",
+            "Error: Validators have thrown Error: Cannot find module 'x'\nmore",
         ] {
             assert_eq!(text_after_normalize(kept), kept);
         }

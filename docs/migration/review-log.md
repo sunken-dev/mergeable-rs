@@ -170,3 +170,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Decision 2 C6, pair reviewer's code reading: the crashing delivery's only write is the failing comment POST (`comment.js:7-10` awaits the list GET and an empty-list delete step before the POST; `processWorkflow.js:136-162` sees no error and only reads comments again); no check-run, no other action, no scheduler.
 - Task review: approved; minors fixed (notes on the uncovered unknown validator/filter summary, `processWorkflow.js:19-35, 45-60` — a §5.4 site masked in a follow-up commit).
 - REVIEW-LOOP: REQUIRED — 35 goldens including a crash golden; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 25 — "have thrown" summaries (normalizer) and unknown validator/filter scenarios
+- Normalizer: a check-run summary that is "Error: <Filters|Validators|Actions> have thrown " plus Node's module-resolution error (`register.js:51-61`, posted by `processWorkflow.js:19-35`) masks only the Node part (design §5.4 runtime text, same class as checkpoints 17 and 22b).
+- Scenarios: `actions/checks/unknown_validator_check_run` and `unknown_filter_check_run` (a cancelled check run whose summary carries the placeholder); 512 scenarios re-check unchanged.
+- REVIEW-LOOP: REQUIRED for both commits — the Task 6 reviewer confirms the normalizer set (including this entry), the 12.1 reviewer the scenario set.
