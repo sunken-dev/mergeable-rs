@@ -1,5 +1,6 @@
-//! Shared machinery of the recording fakes: the request record, the host
-//! views and the stub-serving server behind `FakeGithub`, `FakeJira` and `FakeWeb`.
+//! Shared machinery of the recording fakes: the request record, the run
+//! result [`Observed`], the host views and the stub-serving server behind
+//! `FakeGithub`, `FakeJira` and `FakeWeb`.
 //!
 //! Every request is recorded from the moment the server starts. A request is
 //! answered by the first matching stub (declaration order), then by the
@@ -15,6 +16,7 @@ use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use crate::docker::{RELAY_GITHUB_PORT, RELAY_JIRA_PORT, RELAY_WEB_PORT};
+use crate::expected::{DeliveryResult, HttpRecord};
 use crate::fake_github::FakeGithub;
 use crate::fake_jira::{FakeJira, FakeWeb};
 use crate::scenario::{RepoFile, Scenario, Stub, StubResponse};
@@ -55,14 +57,34 @@ pub struct RecordedRequest {
     pub path: String,
     /// Whether the GHE prefix `/api/v3` was present and stripped.
     pub api_prefix: bool,
-    /// Query parameters; the last value wins for repeated names.
-    pub query: BTreeMap<String, String>,
+    /// Query parameters; every value of a repeated name, in arrival order.
+    pub query: BTreeMap<String, Vec<String>>,
     /// Headers with lower-case names; repeated headers are joined with `, `.
     pub headers: BTreeMap<String, String>,
     /// Request body: parsed JSON, or the text for a body that is not JSON.
     pub body: Option<serde_json::Value>,
     /// Traffic class.
     pub class: TrafficClass,
+    /// Body of the stub response that answered the request; `None` when a
+    /// built-in endpoint answered, nothing matched or the stub body is empty.
+    pub response_body: Option<serde_json::Value>,
+}
+
+/// Everything a scenario run produced, before normalization.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Observed {
+    /// Requests received by the fake GitHub, in arrival order.
+    pub requests: Vec<RecordedRequest>,
+    /// Requests received by the fake Jira, in arrival order.
+    pub jira_requests: Vec<RecordedRequest>,
+    /// Requests received by the fake web host, in arrival order.
+    pub web_requests: Vec<RecordedRequest>,
+    /// Responses to the webhook deliveries, in delivery order.
+    pub deliveries: Vec<DeliveryResult>,
+    /// Responses to the harness HTTP calls, in call order.
+    pub http: Vec<HttpRecord>,
+    /// Exit code of the SUT process if it had exited when the run ended.
+    pub sut_exited: Option<i64>,
 }
 
 /// The three fakes of one scenario run.
@@ -208,9 +230,12 @@ impl Respond for Handler {
             Answer::Stub(index) => {
                 let hits = &mut state.hits[index];
                 let served = &self.stubs[index].responses;
-                let response = template(&served[(*hits).min(served.len() - 1)]);
+                let served = &served[(*hits).min(served.len() - 1)];
                 *hits += 1;
-                response
+                if !served.body.is_null() {
+                    recorded.response_body = Some(served.body.clone());
+                }
+                template(served)
             }
             Answer::Ready(response) => response,
         };
@@ -249,14 +274,11 @@ impl Handler {
             method: request.method.as_str().to_owned(),
             path: stripped.unwrap_or(full_path).to_owned(),
             api_prefix: stripped.is_some(),
-            query: request
-                .url
-                .query_pairs()
-                .map(|(name, value)| (name.into_owned(), value.into_owned()))
-                .collect(),
+            query: query_values(request),
             headers,
             body: parse_body(&request.body),
             class: TrafficClass::Behaviour,
+            response_body: None,
         }
     }
 
@@ -296,14 +318,14 @@ impl Handler {
             return None;
         }
         let (repo, path) = split_contents_path(&recorded.path)?;
-        let requested_ref = recorded.query.get("ref");
+        let requested_ref = last_value(&recorded.query, "ref");
         let candidates = || {
             self.files
                 .iter()
                 .filter(|file| file.repo == repo && file.path == path)
         };
         candidates()
-            .find(|file| requested_ref.is_some() && file.git_ref.as_ref() == requested_ref)
+            .find(|file| requested_ref.is_some() && file.git_ref.as_deref() == requested_ref)
             .or_else(|| candidates().find(|file| file.git_ref.is_none()))
     }
 }
@@ -311,6 +333,22 @@ impl Handler {
 fn strip_api_prefix(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(API_PREFIX)?;
     (rest.is_empty() || rest.starts_with('/')).then_some(if rest.is_empty() { "/" } else { rest })
+}
+
+fn query_values(request: &Request) -> BTreeMap<String, Vec<String>> {
+    let mut query: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, value) in request.url.query_pairs() {
+        query
+            .entry(name.into_owned())
+            .or_default()
+            .push(value.into_owned());
+    }
+    query
+}
+
+/// The value stubs and repo files match a query name against: the last one.
+fn last_value<'a>(query: &'a BTreeMap<String, Vec<String>>, name: &str) -> Option<&'a str> {
+    query.get(name)?.last().map(String::as_str)
 }
 
 fn parse_body(body: &[u8]) -> Option<serde_json::Value> {
@@ -393,7 +431,7 @@ fn stub_matches(stub: &Stub, recorded: &RecordedRequest) -> bool {
             .query
             .iter()
             .flatten()
-            .all(|(name, value)| recorded.query.get(name) == Some(value))
+            .all(|(name, value)| last_value(&recorded.query, name) == Some(value.as_str()))
         && matcher.body.as_ref().is_none_or(|expected| {
             recorded
                 .body

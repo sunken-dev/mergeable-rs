@@ -545,6 +545,7 @@ dependencies = [
  "jiff",
  "percent-encoding",
  "rand",
+ "regex",
  "reqwest",
  "rsa",
  "serde",

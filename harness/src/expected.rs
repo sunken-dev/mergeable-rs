@@ -36,9 +36,9 @@ pub struct ExpectedRequest {
     pub method: String,
     /// Request path.
     pub path: String,
-    /// Query parameters.
+    /// Query parameters; every value of a repeated name, in the order sent.
     #[serde(default)]
-    pub query: BTreeMap<String, String>,
+    pub query: BTreeMap<String, Vec<String>>,
     /// Headers that carry behaviour.
     #[serde(default)]
     pub headers: BTreeMap<String, String>,

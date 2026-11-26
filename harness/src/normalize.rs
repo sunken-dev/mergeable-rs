@@ -1,0 +1,1159 @@
+//! Normalization of a scenario run into the comparable golden form.
+//!
+//! Every masking or rewriting step is one entry of [`RULES`], with the reason it
+//! is needed (design sections 5.3 and 5.4). Anything no rule touches is compared
+//! verbatim: in particular timestamps, because both SUTs read the injected clock.
+
+use std::sync::LazyLock;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use regex::Regex;
+use rsa::PublicKey;
+use rsa::pkcs1::DecodeRsaPrivateKey as _;
+use rsa::pkcs1v15::{Signature, VerifyingKey};
+use rsa::signature::Verifier as _;
+use sha2::Sha256;
+
+use crate::expected::{Expected, ExpectedRequest, OrderingConstraint};
+use crate::observe::{
+    Fakes, HostView, INSTALLATION_TOKEN_PREFIX, Observed, RecordedRequest, TrafficClass,
+};
+
+/// Placeholder of the fake GitHub's base URL.
+pub const FAKE_GITHUB: &str = "{{fake_github}}";
+/// Placeholder of the fake Jira's base URL.
+pub const FAKE_JIRA: &str = "{{fake_jira}}";
+/// Placeholder of the fake web host's base URL.
+pub const FAKE_WEB: &str = "{{fake_web}}";
+
+/// Headers that carry mergeable behaviour; all others are dropped.
+const KEPT_HEADERS: [&str; 3] = ["accept", "authorization", "content-type"];
+/// Path prefix marking a GitHub request sent outside `/api/v3`.
+const NO_API_PREFIX: &str = "<no-api-prefix>";
+const APP_JWT: &str = "<app-jwt>";
+/// Placeholder of a runtime error message at an error site; see [`crate::compare`].
+pub(crate) const JS_ERROR: &str = "<js-error>";
+/// What mergeable's templates render before the description of an errored
+/// validation: `{{{statusIcon status}}} ***{{{ description }}}***`.
+pub(crate) const ERROR_DESCRIPTION_OPEN: &str = ":heavy_exclamation_mark: ***";
+/// What closes a description.
+pub(crate) const DESCRIPTION_CLOSE: &str = "***";
+/// Label of the `{{{details.error}}}` line of mergeable's error templates.
+pub(crate) const ERROR_LINE_LABEL: &str = "Error : ";
+/// Placeholder of a runtime stack trace; see [`crate::compare`].
+pub(crate) const JS_STACK: &str = "<js-stack>";
+/// What the internal-error path (reference `lib/flex/lib/processWorkflow.js:122-123`)
+/// renders before the fenced `err.stack` (or `err.toString()`).
+pub(crate) const STACK_OPEN: &str = "This is a mergeable bug, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new\n\n```\n";
+/// What closes the fenced stack.
+pub(crate) const STACK_CLOSE: &str = "\n```";
+/// Names of mergeable's own error classes (reference `lib/errors/`).
+const MERGEABLE_ERROR_NAMES: [&str; 2] = ["UnSupportedSettingError", "TeamNotFoundError"];
+/// Starts of the error descriptions and thrown `Error` messages mergeable
+/// authors (reference `lib/`: `constructError`/`constructErrorOutput`
+/// descriptions, `*_ERROR` constants and `throw ...Error(...)` texts).
+const MERGEABLE_ERROR_PREFIXES: [&str; 18] = [
+    "Failed to ",
+    "Input type invalid",
+    "Input type is an object and requires providing a",
+    "'match' type invalid",
+    "Options max and total cannot be used together",
+    "each team id needs to be given in",
+    "A problem occured with JIRA initilization",
+    "Unsupported filter ",
+    "Unsupported validator ",
+    "Unknown Merge method, ",
+    "Unknown mode, ",
+    "Internal error!",
+    "Class extending",
+    "class extending",
+    "Filters have thrown",
+    "Validators have thrown",
+    "Actions have thrown",
+    "Logger has ",
+];
+/// Inner parts of mergeable-authored error texts built around names.
+const MERGEABLE_ERROR_INFIXES: [&str; 3] = [
+    " option is not supported",
+    " is expected to be of type: ",
+    " does NOT exist",
+];
+
+/// Splits `<Name>: <message>` (how an error object renders) into its parts; a
+/// text without an alphanumeric name prefix is all message.
+fn split_error_name(text: &str) -> (Option<&str>, &str) {
+    match text.split_once(": ") {
+        Some((name, message)) if !name.is_empty() && name.chars().all(char::is_alphanumeric) => {
+            (Some(name), message)
+        }
+        _ => (None, text),
+    }
+}
+
+/// Whether `text` is an error mergeable authors itself: one of its error
+/// classes, or a message (optionally behind `<Name>: `) it writes.
+pub(crate) fn is_mergeable_authored(text: &str) -> bool {
+    let (name, message) = split_error_name(text);
+    MERGEABLE_ERROR_NAMES.contains(&text)
+        || name.is_some_and(|name| MERGEABLE_ERROR_NAMES.contains(&name))
+        || [text, message].iter().any(|text| {
+            MERGEABLE_ERROR_PREFIXES
+                .iter()
+                .any(|prefix| text.starts_with(prefix))
+                || MERGEABLE_ERROR_INFIXES
+                    .iter()
+                    .any(|infix| text.contains(infix))
+        })
+}
+
+/// Built-in V8 error class names; plain `Error` is excluded because
+/// mergeable throws `new Error(...)` itself.
+const V8_ERROR_NAMES: [&str; 6] = [
+    "TypeError",
+    "RangeError",
+    "SyntaxError",
+    "ReferenceError",
+    "URIError",
+    "EvalError",
+];
+const YAML_ERROR: &str = "<yaml-error>";
+/// Longest JWT lifetime GitHub accepts, in seconds.
+const MAX_JWT_LIFETIME: i64 = 600;
+
+/// What a run is normalized against.
+#[derive(Debug, Clone)]
+pub struct NormalizeCtx {
+    /// Base URLs of the fakes, in every host view, with their placeholders.
+    pub fake_bases: Vec<(String, &'static str)>,
+    /// GitHub App id the SUT runs as; the `iss` of a valid app JWT.
+    pub app_id: String,
+    /// Public half of the harness app key; verifies app JWTs.
+    pub app_key: PublicKey,
+    /// The injected clock of the scenario; validates app JWT `iat` and `exp`.
+    pub now: jiff::Timestamp,
+}
+
+impl NormalizeCtx {
+    /// The context of a run against `fakes` with the clock frozen at `now`.
+    ///
+    /// # Errors
+    /// Fails when the harness test key cannot be produced.
+    pub fn new(fakes: &Fakes, now: jiff::Timestamp) -> anyhow::Result<Self> {
+        let key = rsa::PrivateKey::from_pkcs1_pem(crate::keys::test_private_key_pem()?)?;
+        let fake_bases = [HostView::Container, HostView::Local]
+            .into_iter()
+            .flat_map(|view| {
+                [
+                    (fakes.github.base(view), FAKE_GITHUB),
+                    (fakes.jira.base(view), FAKE_JIRA),
+                    (fakes.web.base(view), FAKE_WEB),
+                ]
+            })
+            .collect();
+        Ok(Self {
+            fake_bases,
+            app_id: crate::sut::APP_ID.to_owned(),
+            app_key: key.to_public_key(),
+            now,
+        })
+    }
+}
+
+/// One normalization step.
+#[derive(Debug, Clone, Copy)]
+pub struct Rule {
+    /// Identifier; `tests/self_test.rs` has `rule_<name>_near_miss_kept` for it.
+    pub name: &'static str,
+    /// Why the rule is needed, in one line.
+    pub reason: &'static str,
+    /// Rewrites the run in place.
+    pub apply: fn(&mut Observed, &NormalizeCtx),
+}
+
+/// Every normalization rule, applied in this order.
+pub const RULES: &[Rule] = &[
+    Rule {
+        name: "drop_auth_traffic",
+        reason: "installation-token requests are Probot/Octokit plumbing, excluded by design section 2",
+        apply: drop_auth_traffic,
+    },
+    Rule {
+        name: "keep_behaviour_headers",
+        reason: "only accept, content-type and authorization carry mergeable behaviour; user-agent, request ids and Octokit version headers do not",
+        apply: keep_behaviour_headers,
+    },
+    Rule {
+        name: "installation_token",
+        reason: "the fake issues per-installation tokens; the installation id stays visible, any other token is kept",
+        apply: installation_token,
+    },
+    Rule {
+        name: "app_jwt",
+        reason: "the app key is regenerated per machine, so a verified app JWT is never byte-stable",
+        apply: app_jwt,
+    },
+    Rule {
+        name: "api_prefix",
+        reason: "GitHub paths are compared relative to /api/v3; a request outside it is marked, not hidden",
+        apply: api_prefix,
+    },
+    Rule {
+        name: "fake_host",
+        reason: "fake ports are allocated per run and the SUT sees the relay host instead of the local one",
+        apply: fake_host,
+    },
+    Rule {
+        name: "js_error",
+        reason: "V8 runtime error text is not reproducible (design section 5.4); masked only at the error sites of mergeable's templates, where compare accepts any non-mergeable message",
+        apply: js_error,
+    },
+    Rule {
+        name: "js_error_name",
+        reason: "a bare V8 error class name (TypeError, ...) at an error site is runtime text (design section 5.4); plain Error can be mergeable's own",
+        apply: js_error_name,
+    },
+    Rule {
+        name: "js_stack",
+        reason: "the stack fenced by the internal-error path (reference lib/flex/lib/processWorkflow.js:122-123) is Node.js runtime text (design section 2 non-goal)",
+        apply: js_stack,
+    },
+    Rule {
+        name: "yaml_error",
+        reason: "js-yaml's parse error text is library-authored (design section 5.4); mergeable's prefix stays compared",
+        apply: yaml_error,
+    },
+    Rule {
+        name: "format_date_space",
+        reason: "Node's ICU puts U+202F before AM/PM in {{formatDate}} output (design section 2 non-goal)",
+        apply: format_date_space,
+    },
+];
+
+/// Normalizes a run with [`RULES`]; the recorder writes the result as golden.
+#[must_use]
+pub fn normalize(observed: Observed, ctx: &NormalizeCtx) -> Expected {
+    normalize_with(observed, ctx, RULES)
+}
+
+/// Normalizes a run with the given rules, in order, and derives the ordering
+/// constraints of its GitHub requests.
+#[must_use]
+pub fn normalize_with(mut observed: Observed, ctx: &NormalizeCtx, rules: &[Rule]) -> Expected {
+    for rule in rules {
+        (rule.apply)(&mut observed, ctx);
+    }
+    let ordering = check_run_ordering(&observed.requests);
+    let convert = |requests: Vec<RecordedRequest>| -> Vec<ExpectedRequest> {
+        requests
+            .into_iter()
+            .map(|request| ExpectedRequest {
+                method: request.method,
+                path: request.path,
+                query: request.query,
+                headers: request.headers,
+                body: request.body,
+            })
+            .collect()
+    };
+    Expected {
+        requests: convert(observed.requests),
+        jira_requests: convert(observed.jira_requests),
+        web_requests: convert(observed.web_requests),
+        deliveries: observed.deliveries,
+        http: observed.http,
+        ordering,
+        sut_exited: observed.sut_exited,
+    }
+}
+
+fn all_requests(observed: &mut Observed) -> impl Iterator<Item = &mut RecordedRequest> {
+    observed
+        .requests
+        .iter_mut()
+        .chain(&mut observed.jira_requests)
+        .chain(&mut observed.web_requests)
+}
+
+/// Rewrites every text the SUT produced: request bodies (each JSON string),
+/// query values, delivery and HTTP response bodies.
+fn rewrite_texts(observed: &mut Observed, rewrite: impl Fn(&str) -> String) {
+    fn json(value: &mut serde_json::Value, rewrite: &impl Fn(&str) -> String) {
+        match value {
+            serde_json::Value::String(text) => *text = rewrite(text),
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    json(item, rewrite);
+                }
+            }
+            serde_json::Value::Object(map) => {
+                for item in map.values_mut() {
+                    json(item, rewrite);
+                }
+            }
+            _ => {}
+        }
+    }
+    for request in all_requests(observed) {
+        if let Some(body) = &mut request.body {
+            json(body, &rewrite);
+        }
+        for value in request.query.values_mut().flatten() {
+            *value = rewrite(value);
+        }
+    }
+    for delivery in &mut observed.deliveries {
+        delivery.body = rewrite(&delivery.body);
+    }
+    for record in &mut observed.http {
+        record.body = rewrite(&record.body);
+    }
+}
+
+fn drop_auth_traffic(observed: &mut Observed, _: &NormalizeCtx) {
+    for requests in [
+        &mut observed.requests,
+        &mut observed.jira_requests,
+        &mut observed.web_requests,
+    ] {
+        requests.retain(|request| request.class == TrafficClass::Behaviour);
+    }
+}
+
+fn keep_behaviour_headers(observed: &mut Observed, _: &NormalizeCtx) {
+    for request in all_requests(observed) {
+        request
+            .headers
+            .retain(|name, _| KEPT_HEADERS.contains(&name.as_str()));
+    }
+}
+
+/// Rewrites the credential of each GitHub `authorization` header, keeping the scheme.
+fn rewrite_github_credential(
+    observed: &mut Observed,
+    rewrite: impl Fn(&str, &str) -> Option<String>,
+) {
+    for request in &mut observed.requests {
+        if let Some(value) = request.headers.get_mut("authorization")
+            && let Some((scheme, credential)) = value.split_once(' ')
+            && let Some(placeholder) = rewrite(scheme, credential)
+        {
+            *value = format!("{scheme} {placeholder}");
+        }
+    }
+}
+
+fn installation_token(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_github_credential(observed, |_, credential| {
+        credential
+            .strip_prefix(INSTALLATION_TOKEN_PREFIX)
+            .filter(|id| !id.is_empty())
+            .map(|id| format!("<installation-token:{id}>"))
+    });
+}
+
+fn app_jwt(observed: &mut Observed, ctx: &NormalizeCtx) {
+    rewrite_github_credential(observed, |scheme, credential| {
+        (scheme.eq_ignore_ascii_case("bearer") && is_valid_app_jwt(credential, ctx))
+            .then(|| APP_JWT.to_owned())
+    });
+}
+
+/// Whether `token` is an RS256 JWT signed with the harness app key, issued by
+/// the app, and valid at the scenario's `now` for at most ten minutes.
+fn is_valid_app_jwt(token: &str, ctx: &NormalizeCtx) -> bool {
+    let check = || -> Option<bool> {
+        let mut parts = token.split('.');
+        let (header, claims, signature) = (parts.next()?, parts.next()?, parts.next()?);
+        if parts.next().is_some() {
+            return None;
+        }
+        let decode_json = |part: &str| -> Option<serde_json::Value> {
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(part).ok()?).ok()
+        };
+        let signature =
+            Signature::try_from(URL_SAFE_NO_PAD.decode(signature).ok()?.as_slice()).ok()?;
+        let signed = VerifyingKey::<Sha256>::new(ctx.app_key.clone())
+            .verify(format!("{header}.{claims}").as_bytes(), &signature)
+            .is_ok();
+        let header = decode_json(header)?;
+        let claims = decode_json(claims)?;
+        let iss_matches = match &claims["iss"] {
+            serde_json::Value::String(iss) => *iss == ctx.app_id,
+            serde_json::Value::Number(iss) => iss.to_string() == ctx.app_id,
+            _ => false,
+        };
+        let now = ctx.now.as_second();
+        let (iat, exp) = (claims["iat"].as_i64()?, claims["exp"].as_i64()?);
+        Some(
+            signed
+                && header["alg"] == "RS256"
+                && iss_matches
+                && iat <= now
+                && now < exp
+                && exp - now <= MAX_JWT_LIFETIME,
+        )
+    };
+    check() == Some(true)
+}
+
+fn api_prefix(observed: &mut Observed, _: &NormalizeCtx) {
+    for request in &mut observed.requests {
+        if !request.api_prefix {
+            request.path = format!("{NO_API_PREFIX}{}", request.path);
+            request.api_prefix = true;
+        }
+    }
+}
+
+fn fake_host(observed: &mut Observed, ctx: &NormalizeCtx) {
+    rewrite_texts(observed, |text| {
+        ctx.fake_bases
+            .iter()
+            .fold(text.to_owned(), |text, (base, placeholder)| {
+                replace_base(&text, base, placeholder)
+            })
+    });
+}
+
+/// Replaces `base` where it is not followed by a further port digit.
+fn replace_base(text: &str, base: &str, placeholder: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(base) {
+        let end = at + base.len();
+        let next_is_digit = rest[end..].starts_with(|c: char| c.is_ascii_digit());
+        out.push_str(&rest[..at]);
+        out.push_str(if next_is_digit { base } else { placeholder });
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn js_error(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_texts(observed, |text| {
+        mask_error_lines(&mask_bold_descriptions(text, is_v8_message), is_v8_error)
+    });
+}
+
+fn js_error_name(observed: &mut Observed, _: &NormalizeCtx) {
+    let is_name = |text: &str| V8_ERROR_NAMES.contains(&text);
+    rewrite_texts(observed, |text| {
+        mask_error_lines(&mask_bold_descriptions(text, is_name), is_name)
+    });
+}
+
+fn js_stack(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_texts(observed, mask_stacks);
+}
+
+/// Whether `error` renders a V8 error: `<name>: <message>` or a bare message.
+fn is_v8_error(error: &str) -> bool {
+    is_v8_message(split_error_name(error).1) && !is_mergeable_authored(error)
+}
+
+/// Whether `message` is a V8 runtime error message.
+fn is_v8_message(message: &str) -> bool {
+    !is_mergeable_authored(message)
+        && (message.starts_with("Cannot read properties of")
+            || message.starts_with("Invalid regular expression:")
+            || ["is not a function", "is not iterable", "is not defined"]
+                .iter()
+                .any(|phrase| message.contains(phrase)))
+}
+
+/// Masks V8 messages rendered as the description of an errored validation,
+/// [`ERROR_DESCRIPTION_OPEN`] `<description>` [`DESCRIPTION_CLOSE`] on one line.
+fn mask_bold_descriptions(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(ERROR_DESCRIPTION_OPEN) {
+        let inner_start = open + ERROR_DESCRIPTION_OPEN.len();
+        out.push_str(&rest[..inner_start]);
+        rest = &rest[inner_start..];
+        if let Some(len) = rest.find(DESCRIPTION_CLOSE)
+            && !rest[..len].contains('\n')
+            && is_runtime(&rest[..len])
+        {
+            out.push_str(JS_ERROR);
+            rest = &rest[len..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Masks the runtime error rendered on an [`ERROR_LINE_LABEL`] line of
+/// mergeable's error templates: the whole `{{{details.error}}}`.
+fn mask_error_lines(text: &str, is_runtime: impl Fn(&str) -> bool) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            let (content, newline) = line
+                .strip_suffix('\n')
+                .map_or((line, ""), |content| (content, "\n"));
+            let indent = content.len() - content.trim_start().len();
+            let Some(error) = content[indent..].strip_prefix(ERROR_LINE_LABEL) else {
+                return line.to_owned();
+            };
+            if is_runtime(error) {
+                let label = &content[..indent + ERROR_LINE_LABEL.len()];
+                format!("{label}{JS_ERROR}{newline}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect()
+}
+
+/// Masks the stack fenced between [`STACK_OPEN`] and [`STACK_CLOSE`]: its
+/// first line (`<name>: <message>`) becomes `<js-error>` when V8-authored, and
+/// the frames after it (one or more `at ...` lines) become `<js-stack>`.
+/// Content without frames, or of another shape, is kept.
+fn mask_stacks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(STACK_OPEN) {
+        let start = at + STACK_OPEN.len();
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(len) = rest.find(STACK_CLOSE) else {
+            break;
+        };
+        let (header, frames) = rest[..len].split_once('\n').unwrap_or((&rest[..len], ""));
+        if !frames.is_empty()
+            && frames
+                .lines()
+                .all(|frame| frame.trim_start().starts_with("at "))
+        {
+            out.push_str(if is_v8_error(header) {
+                JS_ERROR
+            } else {
+                header
+            });
+            out.push_str(JS_STACK);
+            rest = &rest[len..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn yaml_error(observed: &mut Observed, _: &NormalizeCtx) {
+    rewrite_texts(observed, mask_yaml_errors);
+}
+
+/// Masks the js-yaml message after `Invalid YML format > `. It ends where
+/// mergeable's error summary continues: at the next `\n- ` item or at the
+/// `\n\nSee the [documentation]` footer. Without either marker the text is kept.
+fn mask_yaml_errors(text: &str) -> String {
+    const PREFIX: &str = "Invalid YML format > ";
+    const ENDS: [&str; 2] = ["\n- ", "\n\nSee the [documentation]"];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(PREFIX) {
+        let tail_start = at + PREFIX.len();
+        let tail = &rest[tail_start..];
+        out.push_str(&rest[..tail_start]);
+        rest = tail;
+        if let Some(len) = ENDS.iter().filter_map(|end| tail.find(end)).min() {
+            out.push_str(YAML_ERROR);
+            rest = &tail[len..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn format_date_space(observed: &mut Observed, _: &NormalizeCtx) {
+    /// Output of `toLocaleString('en-US', {dateStyle: 'medium', timeStyle: 'short'})`.
+    static FORMAT_DATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}, \d{1,2}:\d{2}\x{202F}(?:AM|PM)\b",
+        )
+        .expect("valid regex")
+    });
+    rewrite_texts(observed, |text| {
+        FORMAT_DATE
+            .replace_all(text, |captures: &regex::Captures<'_>| {
+                captures[0].replace('\u{202f}', " ")
+            })
+            .into_owned()
+    });
+}
+
+/// A check-run `PATCH` must follow the `POST` whose stub response created
+/// that check-run id in the same repository.
+fn check_run_ordering(requests: &[RecordedRequest]) -> Vec<OrderingConstraint> {
+    requests
+        .iter()
+        .enumerate()
+        .filter(|(_, request)| request.method == "PATCH")
+        .filter_map(|(after, update)| {
+            let (repo, id) = update.path.rsplit_once("/check-runs/")?;
+            let create_path = format!("{repo}/check-runs");
+            let before = requests.iter().position(|create| {
+                create.method == "POST"
+                    && create.path == create_path
+                    && create
+                        .response_body
+                        .as_ref()
+                        .is_some_and(|body| json_id(&body["id"]).as_deref() == Some(id))
+            })?;
+            Some(OrderingConstraint { before, after })
+        })
+        .collect()
+}
+
+fn json_id(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Number(id) => Some(id.to_string()),
+        serde_json::Value::String(id) => Some(id.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use rsa::PrivateKey;
+    use rsa::pkcs1v15::SigningKey;
+    use rsa::signature::{SignatureEncoding as _, Signer as _};
+    use serde_json::json;
+
+    use super::*;
+    use crate::compare::compare;
+    use crate::expected::{DeliveryResult, HttpRecord};
+    use crate::keys::test_private_key_pem;
+
+    const NOW: i64 = 1_704_067_200; // 2024-01-01T00:00:00Z
+
+    fn harness_key() -> PrivateKey {
+        PrivateKey::from_pkcs1_pem(test_private_key_pem().unwrap()).unwrap()
+    }
+
+    fn ctx() -> NormalizeCtx {
+        NormalizeCtx {
+            fake_bases: vec![
+                ("http://127.0.0.1:4001".into(), FAKE_GITHUB),
+                ("http://relay:8080".into(), FAKE_GITHUB),
+                ("http://127.0.0.1:4002".into(), FAKE_JIRA),
+                ("http://relay:8081".into(), FAKE_JIRA),
+                ("http://127.0.0.1:4003".into(), FAKE_WEB),
+                ("http://relay:8082".into(), FAKE_WEB),
+            ],
+            app_id: "1".into(),
+            app_key: harness_key().to_public_key(),
+            now: jiff::Timestamp::from_second(NOW).unwrap(),
+        }
+    }
+
+    fn jwt(key: &PrivateKey, claims: &serde_json::Value) -> String {
+        let encode = |value: &serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
+        let input = format!(
+            "{}.{}",
+            encode(&json!({"alg": "RS256", "typ": "JWT"})),
+            encode(claims)
+        );
+        let signature = SigningKey::<Sha256>::new(key.clone()).sign(input.as_bytes());
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    }
+
+    fn request(method: &str, path: &str) -> RecordedRequest {
+        RecordedRequest {
+            method: method.into(),
+            path: path.into(),
+            api_prefix: true,
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: None,
+            class: TrafficClass::Behaviour,
+            response_body: None,
+        }
+    }
+
+    fn with_header(mut request: RecordedRequest, name: &str, value: &str) -> RecordedRequest {
+        request.headers.insert(name.into(), value.into());
+        request
+    }
+
+    fn with_body(mut request: RecordedRequest, body: serde_json::Value) -> RecordedRequest {
+        request.body = Some(body);
+        request
+    }
+
+    fn github(requests: Vec<RecordedRequest>) -> Observed {
+        Observed {
+            requests,
+            ..Observed::default()
+        }
+    }
+
+    fn auth_of(observed: Observed) -> Option<String> {
+        normalize(observed, &ctx()).requests[0]
+            .headers
+            .get("authorization")
+            .cloned()
+    }
+
+    fn github_auth(value: &str) -> Option<String> {
+        auth_of(github(vec![with_header(
+            request("GET", "/x"),
+            "authorization",
+            value,
+        )]))
+    }
+
+    fn text_after_normalize(text: &str) -> String {
+        let observed = github(vec![with_body(
+            request("POST", "/repos/o/r/check-runs"),
+            json!({"output": {"text": text}}),
+        )]);
+        let normalized = normalize(observed, &ctx());
+        normalized.requests[0].body.as_ref().unwrap()["output"]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn only_accept_content_type_authorization_headers_kept() {
+        let mut recorded = request("GET", "/x");
+        for (name, value) in [
+            ("accept", "application/vnd.github.v3+json"),
+            ("content-type", "application/json"),
+            ("authorization", "token x"),
+            ("user-agent", "octokit-rest.js/18"),
+            ("x-github-request-id", "abc"),
+            ("x-octokit-version", "1"),
+        ] {
+            recorded = with_header(recorded, name, value);
+        }
+        let headers = &normalize(github(vec![recorded]), &ctx()).requests[0].headers;
+        assert_eq!(
+            headers.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["accept", "authorization", "content-type"]
+        );
+    }
+
+    #[test]
+    fn auth_traffic_is_dropped() {
+        let mut token = request("POST", "/app/installations/1/access_tokens");
+        token.class = TrafficClass::Auth;
+        let normalized = normalize(github(vec![token, request("GET", "/x")]), &ctx());
+        assert_eq!(normalized.requests.len(), 1);
+        assert_eq!(normalized.requests[0].path, "/x");
+    }
+
+    #[test]
+    fn github_installation_token_placeholdered_other_auth_kept() {
+        assert_eq!(
+            github_auth("token harness-installation-token-12").as_deref(),
+            Some("token <installation-token:12>")
+        );
+        assert_eq!(
+            github_auth("Bearer harness-installation-token-3").as_deref(),
+            Some("Bearer <installation-token:3>")
+        );
+        for kept in [
+            "token some-other-token",
+            "token harness-installation-token-",
+            "basic dXNlcjpwYXNz",
+        ] {
+            assert_eq!(github_auth(kept).as_deref(), Some(kept));
+        }
+    }
+
+    #[test]
+    fn installation_tokens_of_different_installations_differ() {
+        let one = normalize(
+            github(vec![with_header(
+                request("GET", "/x"),
+                "authorization",
+                "token harness-installation-token-1",
+            )]),
+            &ctx(),
+        );
+        let two = normalize(
+            github(vec![with_header(
+                request("GET", "/x"),
+                "authorization",
+                "token harness-installation-token-2",
+            )]),
+            &ctx(),
+        );
+        assert!(compare(&one, &two).is_err());
+    }
+
+    #[test]
+    fn valid_app_jwt_placeholdered_foreign_jwt_kept() {
+        let claims = json!({"iat": NOW - 30, "exp": NOW + 570, "iss": "1"});
+        let valid = jwt(&harness_key(), &claims);
+        assert_eq!(
+            github_auth(&format!("bearer {valid}")).as_deref(),
+            Some("bearer <app-jwt>")
+        );
+        let numeric_iss = jwt(
+            &harness_key(),
+            &json!({"iat": NOW - 60, "exp": NOW + 540, "iss": 1}),
+        );
+        assert_eq!(
+            github_auth(&format!("Bearer {numeric_iss}")).as_deref(),
+            Some("Bearer <app-jwt>")
+        );
+
+        let foreign_key = PrivateKey::new(&mut rand::rng(), 1024).unwrap();
+        let kept = [
+            jwt(&foreign_key, &claims),
+            jwt(
+                &harness_key(),
+                &json!({"iat": NOW - 30, "exp": NOW + 570, "iss": "2"}),
+            ),
+            jwt(
+                &harness_key(),
+                &json!({"iat": NOW - 700, "exp": NOW - 100, "iss": "1"}),
+            ),
+            jwt(
+                &harness_key(),
+                &json!({"iat": NOW + 10, "exp": NOW + 570, "iss": "1"}),
+            ),
+            jwt(
+                &harness_key(),
+                &json!({"iat": NOW - 30, "exp": NOW + 601, "iss": "1"}),
+            ),
+            format!("{valid}x"),
+            "not.a.jwt".to_owned(),
+        ];
+        for token in kept {
+            let value = format!("bearer {token}");
+            assert_eq!(github_auth(&value), Some(value));
+        }
+    }
+
+    #[test]
+    fn jira_basic_auth_kept_verbatim() {
+        let observed = Observed {
+            jira_requests: vec![
+                with_header(
+                    request("GET", "/rest/api/2/issue/A-1"),
+                    "authorization",
+                    "Basic dXNlcjpwYXNz",
+                ),
+                with_header(
+                    request("GET", "/rest/api/2/issue/A-2"),
+                    "authorization",
+                    "token harness-installation-token-1",
+                ),
+                request("GET", "/rest/api/2/issue/A-3"),
+            ],
+            ..Observed::default()
+        };
+        let normalized = normalize(observed, &ctx());
+        let auth: Vec<_> = normalized
+            .jira_requests
+            .iter()
+            .map(|request| request.headers.get("authorization").map(String::as_str))
+            .collect();
+        assert_eq!(
+            auth,
+            [
+                Some("Basic dXNlcjpwYXNz"),
+                Some("token harness-installation-token-1"),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_api_prefix_is_marked_in_the_path() {
+        let mut outside = request("GET", "/repos/o/r");
+        outside.api_prefix = false;
+        let normalized = normalize(github(vec![outside, request("GET", "/repos/o/r")]), &ctx());
+        assert_eq!(normalized.requests[0].path, "<no-api-prefix>/repos/o/r");
+        assert_eq!(normalized.requests[1].path, "/repos/o/r");
+    }
+
+    #[test]
+    fn repeated_query_values_are_kept() {
+        let mut recorded = request("GET", "/x");
+        recorded
+            .query
+            .insert("a".into(), vec!["1".into(), "2".into()]);
+        let normalized = normalize(github(vec![recorded]), &ctx());
+        assert_eq!(normalized.requests[0].query["a"], ["1", "2"]);
+    }
+
+    #[test]
+    fn fake_host_is_placeholdered() {
+        let text = "gh http://127.0.0.1:4001/a http://relay:8080/b \
+                    jira http://127.0.0.1:4002/c http://relay:8081/d \
+                    web http://127.0.0.1:4003/e http://relay:8082/f \
+                    other http://127.0.0.1:40011/g http://example.com:4001/h";
+        assert_eq!(
+            text_after_normalize(text),
+            "gh {{fake_github}}/a {{fake_github}}/b \
+             jira {{fake_jira}}/c {{fake_jira}}/d \
+             web {{fake_web}}/e {{fake_web}}/f \
+             other http://127.0.0.1:40011/g http://example.com:4001/h"
+        );
+    }
+
+    #[test]
+    fn fake_host_is_placeholdered_in_query_and_responses() {
+        let mut recorded = request("GET", "/x");
+        recorded
+            .query
+            .insert("u".into(), vec!["http://relay:8082/a.diff".into()]);
+        let observed = Observed {
+            requests: vec![recorded],
+            deliveries: vec![DeliveryResult {
+                status: 200,
+                body: "see http://127.0.0.1:4001".into(),
+            }],
+            http: vec![HttpRecord {
+                method: "GET".into(),
+                path: "/metrics".into(),
+                status: 200,
+                body: "http://relay:8081".into(),
+            }],
+            ..Observed::default()
+        };
+        let normalized = normalize(observed, &ctx());
+        assert_eq!(normalized.requests[0].query["u"], ["{{fake_web}}/a.diff"]);
+        assert_eq!(normalized.deliveries[0].body, "see {{fake_github}}");
+        assert_eq!(normalized.http[0].body, "{{fake_jira}}");
+    }
+
+    #[test]
+    fn js_error_placeholder_replaces_only_message() {
+        let text = " * :heavy_exclamation_mark: ***TypeError***\n\
+                    \x20      Input : x\n\
+                    \x20      Error : TypeError: Cannot read properties of undefined (reading 'map')\n";
+        assert_eq!(
+            text_after_normalize(text),
+            " * :heavy_exclamation_mark: ***<js-error>***\n\
+             \x20      Input : x\n\
+             \x20      Error : <js-error>\n"
+        );
+    }
+
+    #[test]
+    fn bold_description_masked_only_at_error_status_icon() {
+        let text = " * :x: ***Cannot read properties of undefined (reading 'x')***\n\
+                    ***foo is not defined***";
+        assert_eq!(text_after_normalize(text), text);
+    }
+
+    #[test]
+    fn v8_error_text_placeholdered() {
+        for message in [
+            "Cannot read properties of undefined (reading 'length')",
+            "Invalid regular expression: /(/: Unterminated group",
+            "settings.map is not a function",
+            "items is not iterable",
+            "foo is not defined",
+        ] {
+            assert_eq!(
+                text_after_normalize(&format!(
+                    " * :heavy_exclamation_mark: ***{message}***\nnext"
+                )),
+                " * :heavy_exclamation_mark: ***<js-error>***\nnext",
+                "{message}"
+            );
+            assert_eq!(
+                text_after_normalize(&format!("Error : {message}")),
+                "Error : <js-error>",
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn v8_error_class_name_at_error_site_placeholdered() {
+        for name in [
+            "TypeError",
+            "RangeError",
+            "SyntaxError",
+            "ReferenceError",
+            "URIError",
+            "EvalError",
+        ] {
+            assert_eq!(
+                text_after_normalize(&format!(
+                    " * :heavy_exclamation_mark: ***{name}***\n  Error : {name}\n"
+                )),
+                " * :heavy_exclamation_mark: ***<js-error>***\n  Error : <js-error>\n",
+                "{name}"
+            );
+        }
+        let kept = " * :heavy_exclamation_mark: ***Error***\n * :x: ***TypeError***\nTypeError\n";
+        assert_eq!(text_after_normalize(kept), kept);
+    }
+
+    const STACK_OPEN: &str = "       Error : This is a mergeable bug, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new\n\nFENCE\n";
+
+    fn internal_error(stack: &str) -> String {
+        let open = STACK_OPEN.replace("FENCE", "```");
+        format!(" * :heavy_exclamation_mark: ***Internal error!***\n{open}{stack}\n```\n\n\n")
+    }
+
+    #[test]
+    fn internal_error_stack_placeholdered() {
+        let v8 = "TypeError: Cannot read properties of undefined (reading 'x')\n    at validate (/app/lib/validators/title.js:12:3)\n    at async Promise.all (index 0)";
+        assert_eq!(
+            text_after_normalize(&internal_error(v8)),
+            internal_error("<js-error><js-stack>")
+        );
+        let authored =
+            "Error: Validators have thrown x\n    at register (/app/lib/register.js:56:15)";
+        assert_eq!(
+            text_after_normalize(&internal_error(authored)),
+            internal_error("Error: Validators have thrown x<js-stack>")
+        );
+        let without_frames = internal_error("TypeError: x is not a function");
+        assert_eq!(text_after_normalize(&without_frames), without_frames);
+    }
+
+    #[test]
+    fn mergeable_authored_error_wrapping_v8_text_kept() {
+        let wrapped = "Validators have thrown TypeError: x is not a function";
+        let text =
+            format!(" * :heavy_exclamation_mark: ***{wrapped}***\n  Error : Error: {wrapped}\n");
+        assert_eq!(text_after_normalize(&text), text);
+        assert_eq!(
+            text_after_normalize(&internal_error(&format!(
+                "Error: {wrapped}\n    at register (/app/lib/register.js:56:15)"
+            ))),
+            internal_error(&format!("Error: {wrapped}<js-stack>"))
+        );
+    }
+
+    #[test]
+    fn stack_without_frames_shape_is_kept() {
+        let text = internal_error("TypeError: x is not a function\nnot a frame");
+        assert_eq!(text_after_normalize(&text), text);
+        let outside = "    at validate (/app/lib/validators/title.js:12:3)\n";
+        assert_eq!(text_after_normalize(outside), outside);
+    }
+
+    #[test]
+    fn mergeable_authored_error_text_kept() {
+        let text = " * :heavy_exclamation_mark: ***The 'foo' option is not supported for 'title' validator, please see README for all available options***\n\
+                    Cannot read properties of undefined (reading 'x') outside a known site\n\
+                    Error : something mergeable said\n";
+        assert_eq!(text_after_normalize(text), text);
+    }
+
+    #[test]
+    fn yaml_error_tail_placeholdered() {
+        let summary = "Errors were found in the configuration (.github/mergeable.yml):\n\
+                       - Invalid YML format > bad indentation of a mapping entry at line 3, column 5:\n\
+                       \x20       - do: title\n\
+                       \x20       ^\n\
+                       - second error\n\n\
+                       See the [documentation](https://github.com/mergeability/mergeable) for details on configuration.";
+        assert_eq!(
+            text_after_normalize(summary),
+            "Errors were found in the configuration (.github/mergeable.yml):\n\
+             - Invalid YML format > <yaml-error>\n\
+             - second error\n\n\
+             See the [documentation](https://github.com/mergeability/mergeable) for details on configuration."
+        );
+        assert_eq!(
+            text_after_normalize("- Invalid YML format > bad\n\nSee the [documentation]"),
+            "- Invalid YML format > <yaml-error>\n\nSee the [documentation]"
+        );
+    }
+
+    #[test]
+    fn yaml_error_without_end_marker_is_kept() {
+        let text = "- Invalid YML format > end of the stream";
+        assert_eq!(text_after_normalize(text), text);
+    }
+
+    #[test]
+    fn format_date_narrow_space_normalized() {
+        assert_eq!(
+            text_after_normalize(
+                "due Jan 5, 2024, 3:04\u{202f}PM and Dec 31, 2023, 11:59\u{202f}AM"
+            ),
+            "due Jan 5, 2024, 3:04 PM and Dec 31, 2023, 11:59 AM"
+        );
+        let kept = "3:04\u{202f}PM alone, a\u{202f}b";
+        assert_eq!(text_after_normalize(kept), kept);
+    }
+
+    #[test]
+    fn timestamps_are_not_normalized() {
+        let text = "completed_at 2024-01-01T00:00:00.000Z";
+        assert_eq!(text_after_normalize(text), text);
+    }
+
+    #[test]
+    fn check_run_patch_is_ordered_after_its_create() {
+        let mut create = request("POST", "/repos/o/r/check-runs");
+        create.response_body = Some(json!({"id": 7}));
+        let mut other = request("POST", "/repos/o/r/check-runs");
+        other.response_body = Some(json!({"id": 8}));
+        let normalized = normalize(
+            github(vec![
+                other,
+                create,
+                request("GET", "/x"),
+                request("PATCH", "/repos/o/r/check-runs/7"),
+                request("PATCH", "/repos/o/other/check-runs/8"),
+            ]),
+            &ctx(),
+        );
+        assert_eq!(
+            normalized.ordering,
+            [OrderingConstraint {
+                before: 1,
+                after: 3
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn ctx_covers_both_host_views_of_every_fake() {
+        let fakes = Fakes::start(&crate::observe::scenario_from_yaml("{}")).await;
+        let ctx = NormalizeCtx::new(&fakes, jiff::Timestamp::from_second(NOW).unwrap()).unwrap();
+        let expected: Vec<(String, &str)> = [HostView::Container, HostView::Local]
+            .into_iter()
+            .flat_map(|view| {
+                [
+                    (fakes.github.base(view), FAKE_GITHUB),
+                    (fakes.jira.base(view), FAKE_JIRA),
+                    (fakes.web.base(view), FAKE_WEB),
+                ]
+            })
+            .collect();
+        assert_eq!(ctx.fake_bases, expected);
+        assert_eq!(ctx.fake_bases[0].0, "http://relay:8080");
+        assert_eq!(ctx.app_id, "1");
+        assert_eq!(ctx.app_key, harness_key().to_public_key());
+    }
+
+    #[test]
+    fn rules_have_unique_identifier_names_and_one_line_reasons() {
+        let mut names: Vec<_> = RULES.iter().map(|rule| rule.name).collect();
+        for rule in RULES {
+            assert!(
+                rule.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+                "{}",
+                rule.name
+            );
+            assert!(
+                !rule.reason.is_empty() && !rule.reason.contains('\n'),
+                "{}",
+                rule.name
+            );
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), RULES.len());
+    }
+}

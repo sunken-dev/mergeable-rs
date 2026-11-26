@@ -1,0 +1,649 @@
+//! Mutation self-tests of normalization and comparison (design section 5.7):
+//! deliberately broken runs must be detected, and no rule may mask a near miss.
+
+use std::collections::BTreeMap;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use harness::compare::{Host, Mismatch, compare};
+use harness::expected::{DeliveryResult, Expected, ExpectedRequest, HttpRecord};
+use harness::keys::test_private_key_pem;
+use harness::normalize::{
+    FAKE_GITHUB, FAKE_JIRA, FAKE_WEB, NormalizeCtx, RULES, Rule, normalize, normalize_with,
+};
+use harness::observe::{Observed, RecordedRequest, TrafficClass};
+use rsa::PrivateKey;
+use rsa::pkcs1::DecodeRsaPrivateKey as _;
+use rsa::pkcs1v15::SigningKey;
+use rsa::signature::{SignatureEncoding as _, Signer as _};
+use serde_json::json;
+use sha2::Sha256;
+
+const NOW: i64 = 1_704_067_200; // 2024-01-01T00:00:00Z
+const PATCH_INDEX: usize = 4;
+
+fn harness_key() -> PrivateKey {
+    PrivateKey::from_pkcs1_pem(test_private_key_pem().unwrap()).unwrap()
+}
+
+fn ctx() -> NormalizeCtx {
+    NormalizeCtx {
+        fake_bases: vec![
+            ("http://127.0.0.1:4001".into(), FAKE_GITHUB),
+            ("http://relay:8080".into(), FAKE_GITHUB),
+            ("http://127.0.0.1:4002".into(), FAKE_JIRA),
+            ("http://relay:8081".into(), FAKE_JIRA),
+            ("http://127.0.0.1:4003".into(), FAKE_WEB),
+            ("http://relay:8082".into(), FAKE_WEB),
+        ],
+        app_id: "1".into(),
+        app_key: harness_key().to_public_key(),
+        now: jiff::Timestamp::from_second(NOW).unwrap(),
+    }
+}
+
+fn app_jwt(key: &PrivateKey) -> String {
+    let encode = |value: serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
+    let input = format!(
+        "{}.{}",
+        encode(json!({"alg": "RS256", "typ": "JWT"})),
+        encode(json!({"iat": NOW - 30, "exp": NOW + 570, "iss": "1"}))
+    );
+    let signature = SigningKey::<Sha256>::new(key.clone()).sign(input.as_bytes());
+    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+}
+
+fn request(method: &str, path: &str, auth: &str) -> RecordedRequest {
+    RecordedRequest {
+        method: method.into(),
+        path: path.into(),
+        api_prefix: true,
+        query: BTreeMap::new(),
+        headers: BTreeMap::from([
+            ("accept".into(), "application/vnd.github.v3+json".into()),
+            ("authorization".into(), auth.into()),
+            ("user-agent".into(), "probot/12 octokit-core.js/3".into()),
+            ("x-github-request-id".into(), "1234".into()),
+        ]),
+        body: None,
+        class: TrafficClass::Behaviour,
+        response_body: None,
+    }
+}
+
+const TOKEN: &str = "token harness-installation-token-1";
+
+fn check_run_text(text: &str) -> serde_json::Value {
+    json!({
+        "status": "completed",
+        "conclusion": "success",
+        "completed_at": "2024-01-01T00:00:00.000Z",
+        "output": {"title": "Mergeable Run has been Completed!", "summary": "1 validations were run", "text": text},
+    })
+}
+
+/// A realistic pull-request run: token exchange, config fetch, check-run
+/// create and update, a comment, a Jira lookup and a diff fetch.
+fn observed() -> Observed {
+    let mut token = request("POST", "/app/installations/1/access_tokens", "bearer x");
+    token.class = TrafficClass::Auth;
+    let mut config = request(
+        "GET",
+        "/repos/octo/repo/contents/.github%2Fmergeable.yml",
+        TOKEN,
+    );
+    config.query.insert("ref".into(), vec!["main".into()]);
+    let mut create = request("POST", "/repos/octo/repo/check-runs", TOKEN);
+    create.body = Some(json!({"name": "Mergeable", "head_sha": "abc", "status": "in_progress"}));
+    create.response_body = Some(json!({"id": 7}));
+    let mut update = request("PATCH", "/repos/octo/repo/check-runs/7", TOKEN);
+    update.body = Some(check_run_text(
+        " * :heavy_exclamation_mark: ***Cannot read properties of undefined (reading 'x')***\n\
+         \x20* :heavy_exclamation_mark: ***The 'foo' option is not supported for 'title' validator, please see README for all available options***\n",
+    ));
+    let mut comment = request("POST", "/repos/octo/repo/issues/1/comments", TOKEN);
+    comment.body = Some(json!({"body": "diff at http://relay:8082/octo/repo/pull/1.diff"}));
+    let mut jira = request("GET", "/rest/api/2/issue/ABC-1", "Basic dXNlcjpwYXNz");
+    jira.headers.remove("accept");
+    let mut diff = request("GET", "/octo/repo/pull/1.diff", "");
+    diff.headers.clear();
+    Observed {
+        requests: vec![
+            token,
+            request(
+                "GET",
+                "/app/installations",
+                &format!("bearer {}", app_jwt(&harness_key())),
+            ),
+            config,
+            create,
+            update,
+            comment,
+        ],
+        jira_requests: vec![jira],
+        web_requests: vec![diff],
+        deliveries: vec![DeliveryResult {
+            status: 200,
+            body: "ok".into(),
+        }],
+        http: vec![HttpRecord {
+            method: "GET".into(),
+            path: "/metrics".into(),
+            status: 200,
+            body: "mergeable_events_total 1".into(),
+        }],
+        sut_exited: None,
+    }
+}
+
+fn golden() -> Expected {
+    normalize(observed(), &ctx())
+}
+
+/// Index of the check-run update in the normalized (auth-free) requests.
+fn update_index() -> usize {
+    PATCH_INDEX - 1
+}
+
+fn mismatches(expected: &Expected, actual: &Expected) -> Vec<Mismatch> {
+    compare(expected, actual).expect_err("the difference was not detected")
+}
+
+fn find_body_diff(found: &[Mismatch]) -> &str {
+    found
+        .iter()
+        .find_map(|mismatch| match mismatch {
+            Mismatch::BodyDiff { diff, .. } => Some(diff.as_str()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no BodyDiff in {found:?}"))
+}
+
+/// Normalizes the realistic run and a copy changed by `change`; the change must
+/// show up as a mismatch.
+fn near_miss(change: impl FnOnce(&mut Observed)) -> (Expected, Vec<Mismatch>) {
+    let mut changed = observed();
+    change(&mut changed);
+    let actual = normalize(changed, &ctx());
+    let found = mismatches(&golden(), &actual);
+    (actual, found)
+}
+
+/// Like [`near_miss`] for two check-run texts; returns the normalized second text.
+fn text_near_miss(base: &str, changed: &str) -> String {
+    let with_text = |text: &str| {
+        let mut run = observed();
+        run.requests[PATCH_INDEX].body = Some(check_run_text(text));
+        normalize(run, &ctx())
+    };
+    let actual = with_text(changed);
+    find_body_diff(&mismatches(&with_text(base), &actual));
+    actual.requests[update_index()].body.as_ref().unwrap()["output"]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn golden_is_stable_and_compares_equal() {
+    assert_eq!(golden(), golden());
+    assert_eq!(compare(&golden(), &golden()), Ok(()));
+    assert_eq!(golden().ordering.len(), 1);
+}
+
+#[test]
+fn detects_missing_request() {
+    let mut actual = golden();
+    let removed = actual.requests.remove(update_index());
+    let found = mismatches(&golden(), &actual);
+    assert!(
+        found.contains(&Mismatch::Missing {
+            host: Host::Github,
+            request: removed
+        }),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn detects_extra_request() {
+    let mut actual = golden();
+    let extra = ExpectedRequest {
+        method: "DELETE".into(),
+        path: "/repos/octo/repo/issues/1/labels/wip".into(),
+        query: BTreeMap::new(),
+        headers: BTreeMap::new(),
+        body: None,
+    };
+    actual.requests.push(extra.clone());
+    assert_eq!(
+        mismatches(&golden(), &actual),
+        [Mismatch::Extra {
+            host: Host::Github,
+            request: extra
+        }]
+    );
+}
+
+#[test]
+fn detects_changed_body() {
+    let mut actual = golden();
+    actual.requests[update_index()].body.as_mut().unwrap()["output"]["title"] = json!("changed");
+    let found = mismatches(&golden(), &actual);
+    assert!(
+        find_body_diff(&found).contains("body/output/title"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn detects_duplicate_request() {
+    let mut actual = golden();
+    let duplicate = actual.web_requests[0].clone();
+    actual.web_requests.push(duplicate.clone());
+    assert_eq!(
+        mismatches(&golden(), &actual),
+        [Mismatch::Extra {
+            host: Host::Web,
+            request: duplicate
+        }]
+    );
+}
+
+#[test]
+fn detects_changed_delivery_status() {
+    let mut actual = golden();
+    actual.deliveries[0].status = 500;
+    assert_eq!(
+        mismatches(&golden(), &actual),
+        [Mismatch::Delivery {
+            index: 0,
+            expected: golden().deliveries[0].clone(),
+            actual: actual.deliveries[0].clone(),
+        }]
+    );
+}
+
+/// Two runs differing only in the check-run conclusion, normalized with `rules`.
+fn canary(rules: &[Rule]) -> Result<(), Vec<Mismatch>> {
+    let mut failed = observed();
+    failed.requests[PATCH_INDEX].body.as_mut().unwrap()["conclusion"] = json!("failure");
+    compare(
+        &normalize_with(observed(), &ctx(), rules),
+        &normalize_with(failed, &ctx(), rules),
+    )
+}
+
+#[test]
+fn canary_detects_conclusion_change() {
+    let found = canary(RULES).expect_err("RULES mask the conclusion change");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        find_body_diff(&found).contains("body/conclusion"),
+        "{found:?}"
+    );
+}
+
+fn blank_all_strings(observed: &mut Observed, _: &NormalizeCtx) {
+    fn blank(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) => text.clear(),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(blank),
+            serde_json::Value::Object(map) => map.values_mut().for_each(blank),
+            _ => {}
+        }
+    }
+    for request in &mut observed.requests {
+        request.body.iter_mut().for_each(blank);
+    }
+}
+
+#[test]
+fn over_broad_rule_fails_canary() {
+    let mut rules = RULES.to_vec();
+    rules.push(Rule {
+        name: "blank_all_strings",
+        reason: "test-only rule that masks every body string",
+        apply: blank_all_strings,
+    });
+    assert_eq!(
+        canary(&rules),
+        Ok(()),
+        "the canary must expose masking rules"
+    );
+}
+
+#[test]
+fn every_rule_has_a_near_miss_test() {
+    let source = include_str!("self_test.rs");
+    let missing: Vec<_> = RULES
+        .iter()
+        .filter(|rule| !source.contains(&format!("fn rule_{}_near_miss_kept()", rule.name)))
+        .map(|rule| rule.name)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "rules without a near-miss test: {missing:?}"
+    );
+}
+
+#[test]
+fn rule_drop_auth_traffic_near_miss_kept() {
+    let (_, found) = near_miss(|run| {
+        let mut token = request("POST", "/app/installations/1/access_tokens", TOKEN);
+        token.class = TrafficClass::Behaviour;
+        run.requests.push(token);
+    });
+    assert!(
+        matches!(&found[..], [Mismatch::Extra { host: Host::Github, request }] if request.path == "/app/installations/1/access_tokens"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn rule_keep_behaviour_headers_near_miss_kept() {
+    let (_, found) = near_miss(|run| {
+        run.requests[2]
+            .headers
+            .insert("accept".into(), "application/vnd.github.v3.raw".into());
+        run.requests[3]
+            .headers
+            .insert("content-type".into(), "text/plain".into());
+    });
+    assert_eq!(found.len(), 2, "{found:?}");
+    let diffs: String = found
+        .iter()
+        .map(|mismatch| find_body_diff(std::slice::from_ref(mismatch)))
+        .collect();
+    assert!(
+        diffs.contains("header accept") && diffs.contains("header content-type"),
+        "{diffs}"
+    );
+}
+
+#[test]
+fn rule_installation_token_near_miss_kept() {
+    for (token, normalized) in [
+        (
+            "token harness-installation-token-2",
+            "token <installation-token:2>",
+        ),
+        (
+            "token harness-installation-token-",
+            "token harness-installation-token-",
+        ),
+        ("token ghs_realtoken", "token ghs_realtoken"),
+    ] {
+        let (actual, found) = near_miss(|run| {
+            run.requests[PATCH_INDEX]
+                .headers
+                .insert("authorization".into(), token.into());
+        });
+        assert!(
+            find_body_diff(&found).contains("header authorization"),
+            "{found:?}"
+        );
+        assert_eq!(
+            actual.requests[update_index()].headers["authorization"],
+            normalized
+        );
+    }
+}
+
+#[test]
+fn rule_app_jwt_near_miss_kept() {
+    let foreign = format!(
+        "bearer {}",
+        app_jwt(&PrivateKey::new(&mut rand::rng(), 1024).unwrap())
+    );
+    let (actual, found) = near_miss(|run| {
+        run.requests[1]
+            .headers
+            .insert("authorization".into(), foreign.clone());
+    });
+    assert!(
+        find_body_diff(&found).contains("header authorization"),
+        "{found:?}"
+    );
+    assert_eq!(actual.requests[0].headers["authorization"], foreign);
+}
+
+#[test]
+fn rule_api_prefix_near_miss_kept() {
+    let (_, found) = near_miss(|run| run.requests[PATCH_INDEX].api_prefix = false);
+    assert!(
+        found.iter().any(|mismatch| matches!(mismatch, Mismatch::Extra { request, .. } if request.path == "<no-api-prefix>/repos/octo/repo/check-runs/7")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn percent_encoded_and_raw_paths_differ() {
+    let (_, found) = near_miss(|run| {
+        run.requests[2].path = "/repos/octo/repo/contents/.github/mergeable.yml".into();
+    });
+    assert!(
+        found.iter().any(|mismatch| matches!(mismatch, Mismatch::Extra { request, .. } if request.path == "/repos/octo/repo/contents/.github/mergeable.yml")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|mismatch| matches!(mismatch, Mismatch::Missing { request, .. } if request.path == "/repos/octo/repo/contents/.github%2Fmergeable.yml")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn rule_fake_host_near_miss_kept() {
+    let text = text_near_miss(
+        "see http://127.0.0.1:40011/a and http://example.com:4001/a",
+        "see http://127.0.0.1:40012/a and http://example.com:4001/b",
+    );
+    assert_eq!(
+        text,
+        "see http://127.0.0.1:40012/a and http://example.com:4001/b"
+    );
+}
+
+#[test]
+fn rule_js_error_near_miss_kept() {
+    let base = " * :heavy_exclamation_mark: ***Cannot read properties of undefined (reading 'x')***\n\
+                \x20* :heavy_exclamation_mark: ***The 'a' option is not supported for 'title' validator***\n\
+                \x20* :x: ***a.map is not a function***\n\
+                note: a.map is not a function\n";
+    let changed = " * :heavy_exclamation_mark: ***Cannot read properties of undefined (reading 'x')***\n\
+                   \x20* :heavy_exclamation_mark: ***The 'b' option is not supported for 'title' validator***\n\
+                   \x20* :x: ***b.map is not a function***\n\
+                   note: b.map is not a function\n";
+    assert_eq!(
+        text_near_miss(base, changed),
+        " * :heavy_exclamation_mark: ***<js-error>***\n\
+         \x20* :heavy_exclamation_mark: ***The 'b' option is not supported for 'title' validator***\n\
+         \x20* :x: ***b.map is not a function***\n\
+         note: b.map is not a function\n"
+    );
+}
+
+/// The golden check-run text of a run whose JS validator threw a V8 error,
+/// compared with the same run where the error site holds `site`.
+fn compare_error_site(site: &str) -> Result<(), Vec<Mismatch>> {
+    let text = |description: &str, error: &str| {
+        format!(
+            " * :heavy_exclamation_mark: ***{description}***\n\
+             \x20      Input : x\n\
+             \x20      Error : {error}\n"
+        )
+    };
+    let with_text = |text: String| {
+        let mut run = observed();
+        run.requests[PATCH_INDEX].body = Some(check_run_text(&text));
+        normalize(run, &ctx())
+    };
+    let golden = with_text(text(
+        "Cannot read properties of undefined (reading 'x')",
+        "TypeError: Cannot read properties of undefined (reading 'x')",
+    ));
+    compare(&golden, &with_text(site.to_owned()))
+}
+
+#[test]
+fn js_error_golden_matches_any_message_at_the_error_sites() {
+    let rust = " * :heavy_exclamation_mark: ***no field `x` on undefined value***\n\
+                \x20      Input : x\n\
+                \x20      Error : validator panicked: missing field x\n";
+    assert_eq!(compare_error_site(rust), Ok(()));
+}
+
+#[test]
+fn js_error_golden_rejects_mergeable_authored_text_at_the_site() {
+    for description in [
+        "Input type invalid, expected string as input",
+        "The 'foo' option is not supported for 'title' validator, please see README for all available options",
+        "Failed to run the test because 'regex' is not provided for 'must_include' option. Please check README for more information about configuration",
+    ] {
+        let site = format!(
+            " * :heavy_exclamation_mark: ***{description}***\n\
+             \x20      Input : x\n\
+             \x20      Error : some error\n"
+        );
+        find_body_diff(&compare_error_site(&site).expect_err(description));
+    }
+    for description in ["UnSupportedSettingError", "TeamNotFoundError"] {
+        let site = format!(
+            " * :heavy_exclamation_mark: ***{description}***\n\
+             \x20      Input : x\n\
+             \x20      Error : some error\n"
+        );
+        find_body_diff(&compare_error_site(&site).expect_err(description));
+    }
+    // reference lib/validators/validator.js:86,92, lib/filters/filter.js:67,73,
+    // lib/github/api.js:252, lib/register.js:56 (rendered by err.toString()).
+    for error in [
+        "UnSupportedSettingError: validator/title: foo option is not supported",
+        "UnSupportedSettingError: filter/payload: pull_request.title is expected to be of type: object",
+        "UnSupportedSettingError: validator/title: begins_with.match is expected to be of type: string,array",
+        "TeamNotFoundError: org/team",
+        "Error: Validators have thrown TypeError: x is not a function",
+    ] {
+        let site = format!(
+            " * :heavy_exclamation_mark: ***validator panicked***\n\
+             \x20      Input : x\n\
+             \x20      Error : {error}\n"
+        );
+        find_body_diff(&compare_error_site(&site).expect_err(error));
+    }
+    let success = " * :heavy_check_mark: ***title does not begin with wip***\n\
+                   \x20      Input : x\n\
+                   \x20      Error : some error\n";
+    find_body_diff(&compare_error_site(success).expect_err("success description matched"));
+}
+
+#[test]
+fn js_error_golden_rejects_a_missing_or_multi_line_error() {
+    for site in [
+        " * :heavy_exclamation_mark: ******\n       Input : x\n       Error : e\n",
+        " * :heavy_exclamation_mark: ***a\nb***\n       Input : x\n       Error : e\n",
+        " * :heavy_exclamation_mark: ***e***\n       Input : x\n",
+    ] {
+        find_body_diff(&compare_error_site(site).expect_err(site));
+    }
+}
+
+#[test]
+fn golden_without_error_rejects_an_error_at_that_place() {
+    let mut run = observed();
+    run.requests[PATCH_INDEX].body = Some(check_run_text(" * :heavy_check_mark: ***title ok***\n"));
+    let golden = normalize(run.clone(), &ctx());
+    run.requests[PATCH_INDEX].body = Some(check_run_text(
+        " * :heavy_exclamation_mark: ***Cannot read properties of undefined (reading 'x')***\n",
+    ));
+    find_body_diff(&mismatches(&golden, &normalize(run, &ctx())));
+}
+
+#[test]
+fn rule_js_error_name_near_miss_kept() {
+    let base =
+        " * :heavy_exclamation_mark: ***Error***\nnote: TypeError\n * :x: ***RangeError***\n";
+    let changed =
+        " * :heavy_exclamation_mark: ***Error***\nnote: RangeError\n * :x: ***TypeError***\n";
+    assert_eq!(text_near_miss(base, changed), changed);
+}
+
+/// The check-run text of mergeable's internal-error path (reference
+/// lib/flex/lib/processWorkflow.js) with the fenced §stack§.
+fn internal_error_text(stack: &str) -> String {
+    format!(
+        " * :heavy_exclamation_mark: ***Internal error!***\n\
+         \x20      Error : This is a mergeable bug, please report it on our issue tracker: https://github.com/mergeability/mergeable/issues/new\n\n\
+         FENCE\n{stack}\nFENCE\n\n\n"
+    )
+    .replace("FENCE", "```")
+}
+
+#[test]
+fn rule_js_stack_near_miss_kept() {
+    let frame =
+        |line: u32| format!("note:\n    at validate (/app/lib/validators/title.js:{line}:3)\n");
+    assert_eq!(text_near_miss(&frame(1), &frame(2)), frame(2));
+    let changed = internal_error_text("TypeError: x is not a function\n    at a (b.js:1:1)")
+        .replace("issues/new", "issues/old");
+    text_near_miss(
+        &internal_error_text("TypeError: x is not a function\n    at a (b.js:1:1)"),
+        &changed,
+    );
+}
+
+fn compare_internal_error(actual_stack: &str) -> Result<(), Vec<Mismatch>> {
+    let with_text = |text: String| {
+        let mut run = observed();
+        run.requests[PATCH_INDEX].body = Some(check_run_text(&text));
+        normalize(run, &ctx())
+    };
+    compare(
+        &with_text(internal_error_text(
+            "TypeError: Cannot read properties of undefined (reading 'x')\n    at validate (/app/lib/validators/title.js:12:3)",
+        )),
+        &with_text(internal_error_text(actual_stack)),
+    )
+}
+
+#[test]
+fn js_stack_golden_matches_any_rust_error_and_stack() {
+    assert_eq!(compare_internal_error("validator crashed"), Ok(()));
+    assert_eq!(
+        compare_internal_error("validator crashed\nbacktrace:\n  0: mergeable::run"),
+        Ok(())
+    );
+}
+
+#[test]
+fn js_stack_golden_rejects_mergeable_authored_header() {
+    find_body_diff(
+        &compare_internal_error("Validators have thrown x").expect_err("mergeable text matched"),
+    );
+}
+
+#[test]
+fn rule_yaml_error_near_miss_kept() {
+    let changed =
+        "- Invalid YML format > bad\n- Invalid Configuration B\nInvalid YML format: other";
+    assert_eq!(
+        text_near_miss(
+            "- Invalid YML format > bad\n- Invalid Configuration A\nInvalid YML format: other",
+            changed
+        ),
+        "- Invalid YML format > <yaml-error>\n- Invalid Configuration B\nInvalid YML format: other"
+    );
+    assert_eq!(
+        text_near_miss("Invalid YML format: one", "Invalid YML format: two"),
+        "Invalid YML format: two"
+    );
+}
+
+#[test]
+fn rule_format_date_space_near_miss_kept() {
+    let changed = "at 3:04\u{202f}PM, Jan 5, 2024, 3:04\u{202f}XM";
+    assert_eq!(
+        text_near_miss("at 3:04 PM, Jan 5, 2024, 3:04 XM", changed),
+        changed
+    );
+}

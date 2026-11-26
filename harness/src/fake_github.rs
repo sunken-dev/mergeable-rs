@@ -267,7 +267,7 @@ files:
         assert!(recorded[0].api_prefix);
         assert!(!recorded[1].api_prefix);
         assert_eq!(recorded[0].method, "POST");
-        assert_eq!(recorded[0].query["b"], "2");
+        assert_eq!(recorded[0].query["b"], ["2"]);
         assert_eq!(
             recorded[0].body,
             Some(serde_json::json!({"k": [1], "extra": true}))
@@ -348,6 +348,47 @@ stubs:
         let scenario =
             scenario_from_yaml("stubs: [{request: {method: GET, path: /x}, responses: []}]");
         FakeGithub::start(&scenario).await;
+    }
+
+    #[tokio::test]
+    async fn records_every_value_of_a_repeated_query_name() {
+        let scenario = scenario_from_yaml(
+            "stubs: [{request: {method: GET, path: /x, query: {a: '2'}}, responses: [{status: 200}]}]",
+        );
+        let fake = FakeGithub::start(&scenario).await;
+        let url = format!("{}/api/v3/x?a=1&a=2", fake.base(HostView::Local));
+        assert_eq!(get(&url, None).await.0, 200);
+        assert_eq!(fake.recorded().await[0].query["a"], ["1", "2"]);
+    }
+
+    #[tokio::test]
+    async fn records_the_served_stub_body() {
+        let scenario = scenario_from_yaml(
+            "
+stubs:
+  - request: {method: POST, path: /repos/octo/repo/check-runs}
+    responses: [{status: 201, body: {id: 7}}]
+  - request: {method: GET, path: /empty}
+    responses: [{status: 204}]
+",
+        );
+        let fake = FakeGithub::start(&scenario).await;
+        let base = fake.base(HostView::Local);
+        let client = reqwest::Client::new();
+        client
+            .post(format!("{base}/api/v3/repos/octo/repo/check-runs"))
+            .send()
+            .await
+            .unwrap();
+        get(&format!("{base}/api/v3/empty"), None).await;
+        get(&format!("{base}/api/v3/unstubbed"), None).await;
+        let recorded = fake.recorded().await;
+        assert_eq!(
+            recorded[0].response_body,
+            Some(serde_json::json!({"id": 7}))
+        );
+        assert_eq!(recorded[1].response_body, None);
+        assert_eq!(recorded[2].response_body, None);
     }
 
     #[tokio::test]

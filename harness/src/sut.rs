@@ -16,6 +16,9 @@ use crate::keys::test_private_key_pem;
 use crate::observe::{Fakes, HostView};
 use crate::webhook::WEBHOOK_SECRET;
 
+/// GitHub App id the SUT is configured with (`APP_ID`).
+pub const APP_ID: &str = "1";
+
 /// Default time without a new request after which the SUT counts as quiet.
 pub const DEFAULT_SETTLE: Duration = Duration::from_millis(300);
 /// Default longest wait for quiescence.
@@ -47,7 +50,7 @@ impl SutEnv {
     /// Fails when the test private key cannot be produced or a fake's port is unknown.
     pub fn for_js(fakes: &Fakes, now: &str) -> anyhow::Result<Self> {
         let vars = [
-            ("APP_ID", "1"),
+            ("APP_ID", APP_ID),
             ("PRIVATE_KEY", test_private_key_pem()?),
             ("WEBHOOK_SECRET", WEBHOOK_SECRET),
             ("GHE_HOST", &format!("relay:{RELAY_GITHUB_PORT}")),
