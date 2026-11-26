@@ -1,0 +1,106 @@
+source:
+  - "js:__tests__/unit/validators/lastComment.test.js::mergeable is true if single comment got edited, disregarding whether its the last comment"
+notes: "Delivered as issue_comment: only the edited comment is validated, the comment list is not fetched; the check run takes its head from GET pulls/49. The delivery follows GitHub's issue_comment payload (issue and comment objects, changes.body.from, no pull_request or number key)."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: issue_comment.edited
+          validate:
+            - do: lastComment
+              must_include:
+                regex: xyz
+              must_exclude:
+                regex: ignore
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49
+    responses:
+      - status: 200
+        body_fixture: pulls.get
+events:
+  - event: issue_comment
+    fixture: pr.payload
+    patch: {"action":"edited","number":null,"pull_request":null,"changes":{"body":{"from":"abc"}},"issue":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49","repository_url":"https://api.github.com/repos/shine2lay/MergeableTest","labels_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/labels{/name}","comments_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/comments","events_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/events","html_url":"https://github.com/shine2lay/MergeableTest/pull/49","id":275944099,"node_id":"MDExOlB1bGxSZXF1ZXN0MzI2OTYyOTAw","number":49,"title":"[WIP] Test3","user":{"login":"shine2lay","id":5243508,"node_id":"MDQ6VXNlcjUyNDM1MDg=","avatar_url":"https://avatars1.githubusercontent.com/u/5243508?v=4","gravatar_id":"","url":"https://api.github.com/users/shine2lay","html_url":"https://github.com/shine2lay","followers_url":"https://api.github.com/users/shine2lay/followers","following_url":"https://api.github.com/users/shine2lay/following{/other_user}","gists_url":"https://api.github.com/users/shine2lay/gists{/gist_id}","starred_url":"https://api.github.com/users/shine2lay/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/shine2lay/subscriptions","organizations_url":"https://api.github.com/users/shine2lay/orgs","repos_url":"https://api.github.com/users/shine2lay/repos","events_url":"https://api.github.com/users/shine2lay/events{/privacy}","received_events_url":"https://api.github.com/users/shine2lay/received_events","type":"User","site_admin":false},"labels":[],"state":"open","locked":false,"assignee":null,"assignees":[],"milestone":null,"comments":1,"created_at":"2019-05-04T19:46:32Z","updated_at":"2019-12-27T20:10:09Z","closed_at":null,"author_association":"OWNER","active_lock_reason":null,"pull_request":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/pulls/49","html_url":"https://github.com/shine2lay/MergeableTest/pull/49","diff_url":"https://github.com/shine2lay/MergeableTest/pull/49.diff","patch_url":"https://github.com/shine2lay/MergeableTest/pull/49.patch","merged_at":null},"body":"wwwsk","reactions":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/reactions","total_count":0,"+1":0,"-1":0,"laugh":0,"hooray":0,"confused":0,"heart":0,"rocket":0,"eyes":0},"timeline_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49/timeline","performed_via_github_app":null,"state_reason":null},"comment":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/comments/1180731533","html_url":"https://github.com/shine2lay/MergeableTest/pull/49#issuecomment-1180731533","issue_url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/49","id":1180731533,"node_id":"MDEyOklzc3VlQ29tbWVudDExODA3MzE1MzM=","user":{"login":"shine2lay","id":5243508,"node_id":"MDQ6VXNlcjUyNDM1MDg=","avatar_url":"https://avatars1.githubusercontent.com/u/5243508?v=4","gravatar_id":"","url":"https://api.github.com/users/shine2lay","html_url":"https://github.com/shine2lay","followers_url":"https://api.github.com/users/shine2lay/followers","following_url":"https://api.github.com/users/shine2lay/following{/other_user}","gists_url":"https://api.github.com/users/shine2lay/gists{/gist_id}","starred_url":"https://api.github.com/users/shine2lay/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/shine2lay/subscriptions","organizations_url":"https://api.github.com/users/shine2lay/orgs","repos_url":"https://api.github.com/users/shine2lay/repos","events_url":"https://api.github.com/users/shine2lay/events{/privacy}","received_events_url":"https://api.github.com/users/shine2lay/received_events","type":"User","site_admin":false},"created_at":"2019-12-27T20:10:09Z","updated_at":"2019-12-27T20:12:00Z","author_association":"OWNER","body":"xyz","reactions":{"url":"https://api.github.com/repos/shine2lay/MergeableTest/issues/comments/1180731533/reactions","total_count":0,"+1":0,"-1":0,"laugh":0,"hooray":0,"confused":0,"heart":0,"rocket":0,"eyes":0},"performed_via_github_app":null}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 4

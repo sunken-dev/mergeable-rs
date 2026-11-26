@@ -190,3 +190,76 @@ Scenarios of the options processors `owners`, `teams` and `assignees` live under
 | validators/options_processor/teams.test.js::teams members are extracted properly | validators/author/one_of_two_teams_pass |
 | validators/options_processor/teams.test.js::throws teamNotFound error if at least one team is not found | validators/author/one_of_team_not_found_other_team_pass, validators/author/one_of_team_not_found_fail |
 | validators/options_processor/assignees.test.js::that assignees are correctly retrieved | validators/approvals/required_assignees_true_fail |
+| validators/age.test.js::checks that days is validated properly | validators/age/created_at_one_hour_fail, validators/age/created_at_two_days_pass, validators/age/created_at_exactly_one_day_pass, validators/age/created_at_one_minute_short_of_one_day_fail, validators/age/created_at_crossing_midnight_fail |
+| validators/age.test.js::that updated_at option is working | validators/age/updated_at_one_hour_fail, validators/age/updated_at_two_days_pass |
+| validators/age.test.js::that message option works properly | validators/age/created_at_message_fail |
+| validators/stale.test.js::will set the issues and pulls appropriately when both types are specified | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set the issues and pulls appropriately when no type is set | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set label matches and ignores correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set label matches correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set label ignores correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will not add any label queries when no label is specified in match settings | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set the issues and pulls even when unsupported type is set | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set the issues and pulls correctly when type is issue only | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set the issues and pulls correctly when type is pull_request only | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::time_zone option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::days_of_week option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::hours_between option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/lastComment.test.js::validate returns correctly | validators/lastComment/must_exclude_last_comment_match_fail, validators/lastComment/must_exclude_other_comments_pass |
+| validators/lastComment.test.js::validate applies user exclusions correctly | validators/lastComment/none_of_excluded_author_pass, validators/lastComment/none_of_excluded_bot_pass, validators/lastComment/none_of_no_match_pass, validators/lastComment/none_of_other_author_fail |
+| validators/lastComment.test.js::validate applies bot exclusions correctly | validators/lastComment/no_bots_true_bot_comment_pass, validators/lastComment/no_bots_true_human_comment_fail, validators/lastComment/no_bots_true_no_match_pass |
+| validators/lastComment.test.js::validate applies bot exclusions correctly | validators/lastComment/no_bots_false_excluded_bot_pass, validators/lastComment/no_bots_false_human_comment_fail, validators/lastComment/no_bots_false_no_match_pass, validators/lastComment/no_bots_false_other_bot_fail |
+| validators/lastComment.test.js::validate applies @author exclusions correctly | validators/lastComment/none_of_at_author_excluded_pass, validators/lastComment/none_of_at_author_other_commenter_fail |
+| validators/lastComment.test.js::validate applies @author inclusions correctly | validators/lastComment/comment_author_kept_across_cached_deliveries_pass, validators/lastComment/one_of_at_author_comment_by_author_fail, validators/lastComment/one_of_at_author_last_comment_by_other_pass (see BUG-009: the JS test asserts fail for the second case only because of the settings mutation) |
+| validators/lastComment.test.js::fail gracefully if invalid regex | validators/lastComment/invalid_regex_pass |
+| validators/lastComment.test.js::description is correct | validators/lastComment/description_must_exclude_fail, validators/lastComment/description_must_exclude_pass (the pass-case description "lastComment must exclude 'Work in Progress'" is not in the check run of a passing run) |
+| validators/lastComment.test.js::mergeable is true if must_include is the last comment | validators/lastComment/must_include_last_comment_pass, validators/lastComment/must_include_not_last_comment_fail |
+| validators/lastComment.test.js::mergeable is false if must_exclude is one of the lastComment | validators/lastComment/must_exclude_last_of_three_fail, validators/lastComment/must_exclude_not_last_comment_pass |
+| validators/lastComment.test.js::mergeable is true if single comment got edited, disregarding whether its the last comment | validators/lastComment/issue_comment_edited_single_comment_pass |
+| validators/lastComment.test.js::complex Logic test | validators/lastComment/complex_excluded_commenter_fail, validators/lastComment/complex_language_only_fail, validators/lastComment/complex_release_note_no_pass, validators/lastComment/complex_release_note_yes_without_language_fail (see BUG-009 for the last case) |
+| validators/commit.test.js::validate returns correctly | validators/commit/message_regex_all_commits_match_pass, validators/commit/message_regex_one_commit_fails_fail |
+| validators/commit.test.js::oldest_only sub option | validators/commit/oldest_only_oldest_fails_fail, validators/commit/oldest_only_oldest_matches_pass |
+| validators/commit.test.js::newest_only sub option | validators/commit/newest_only_newest_fails_fail, validators/commit/newest_only_newest_matches_pass |
+| validators/commit.test.js::skip_merge sub option | validators/commit/skip_merge_false_merge_commit_fails_fail, validators/commit/skip_merge_true_merge_commit_skipped_pass |
+| validators/commit.test.js::single_commit_only sub option | validators/commit/single_commit_only_one_commit_fails_fail, validators/commit/single_commit_only_two_commits_skipped_pass (the description of the skipped pass case is not in the check run of a passing run) |
+| validators/commit.test.js::author_email option should be used | validators/commit/author_email_all_match_pass |
+| validators/commit.test.js::author_email option should match the regex | validators/commit/author_email_no_match_fail |
+| validators/commit.test.js::committer_email option should be used | validators/commit/committer_email_all_match_pass |
+| validators/commit.test.js::committer_email option should match the regex | validators/commit/committer_email_no_match_fail |
+| validators/contents.test.js::files pr_diff option works correctly | validators/contents/pr_diff_content_clean_pass, validators/contents/pr_diff_content_matches_exclude_fail |
+| validators/contents.test.js::files ignore option works correctly | validators/contents/default_ignore_skips_mergeable_yml_fail, validators/contents/ignore_option_skips_file_pass |
+| validators/contents.test.js::fail gracefully if content is not found | validators/contents/content_not_found_fail |
+| validators/changeset.test.js::validate returns correctly | validators/changeset/must_exclude_matching_file_fail, validators/changeset/must_exclude_other_file_pass |
+| validators/changeset.test.js::supports arrays | validators/changeset/must_include_array_first_pass, validators/changeset/must_include_array_none_fail, validators/changeset/must_include_array_second_pass |
+| validators/changeset.test.js::fail gracefully if invalid regex | validators/changeset/invalid_regex_fail |
+| validators/changeset.test.js::mergeable is true if must_include is one of the label | validators/changeset/must_include_one_of_files_pass |
+| validators/changeset.test.js::mergeable is false if must_exclude is one of the label | validators/changeset/must_exclude_lock_file_fail |
+| validators/changeset.test.js::that it validates ends_with correctly | validators/changeset/ends_with_lock_pass |
+| validators/changeset.test.js::that it validates must_include with all:true correctly | validators/changeset/must_include_all_md_files_pass, validators/changeset/must_include_all_not_md_file_fail |
+| validators/changeset.test.js::that it validates must_exclude with all:true correctly | validators/changeset/must_exclude_all_no_md_files_pass, validators/changeset/must_exclude_all_one_md_file_fail |
+| validators/changeset.test.js::correct files are considered based on file status setting | validators/changeset/files_status_filter_pass, validators/changeset/files_status_filter_must_exclude_fail |
+| validators/project.test.js::that mergeable is true when PR number is in Project | validators/project/pr_in_project_pass |
+| validators/project.test.js::that mergeable is false when PR number is not in Project | validators/project/pr_not_in_project_fail |
+| validators/project.test.js::test description is correct | validators/project/pr_not_in_project_fail |
+| validators/project.test.js::test deep validation works | validators/project/closed_issue_in_project_pass |
+| validators/dependent.test.js::changed file exists and files found | validators/dependent/changed_file_all_dependents_present_pass, validators/dependent/changed_file_one_dependent_present_pass |
+| validators/dependent.test.js::changed file exist and file(s) not found | validators/dependent/changed_file_dependent_missing_fail |
+| validators/dependent.test.js::modified does not exist and file(s) not found | validators/dependent/changed_file_dependent_missing_fail |
+| validators/dependent.test.js::required sub option works as alias for files | validators/dependent/changed_required_alias_no_change_pass |
+| validators/dependent.test.js::error when "file" sub option is missing | validators/dependent/changed_file_option_missing_error |
+| validators/dependent.test.js::glob works with changed file option | validators/dependent/changed_glob_nested_with_dependent_pass, validators/dependent/changed_glob_nested_without_dependent_fail, validators/dependent/changed_glob_without_dependent_fail |
+| validators/dependent.test.js::that mergeable is true if none of the dependent file is modified | validators/dependent/files_none_modified_pass |
+| validators/dependent.test.js::that mergeable is true if all of the dependent file is modified | validators/dependent/files_all_modified_pass |
+| validators/dependent.test.js::that mergeable is true if one of the dependent file is added | validators/dependent/files_one_added_one_modified_pass |
+| validators/dependent.test.js::that mergeable is false when only one of the dependent file is added | validators/dependent/files_only_one_added_fail |
+| validators/dependent.test.js::that mergeable is false when only some of the dependent files are modified | validators/dependent/files_only_some_modified_fail |
+| validators/dependent.test.js::test description is correct | validators/dependent/files_default_description_fail |
+| validators/dependent.test.js::test that custom message is correct | validators/dependent/files_custom_message_fail |

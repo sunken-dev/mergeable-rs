@@ -120,3 +120,11 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task review: needs fixes — owners scenarios used compare-commits filenames with a leading slash, which GitHub never sends; fixed with repo-relative paths (conclusions unchanged). The controller found that JS paginates reviews, so the "more than 30 reviews" scenario serves two pages with a `Link` header (harness support in 41a666e). Re-review: approved.
 - Pair reviewer: BLOCKING — the two BUG-007 goldens recorded raw V8 text in the action-error comment; resolved by the error site in 41a666e and re-recording those two scenarios (one line each). Minor: later slices must paginate list stubs above 30 items.
 - REVIEW-LOOP: REQUIRED — 89 goldens; the task reviewer confirms the final staged set including this entry.
+
+## Checkpoint 21 — Task 10.4: age, stale, comment, commit, contents, changeset, project and dependent (fixtures commit + scenarios commit)
+- Fixtures commit: `pulls.get`, `pulls.list-commits` and classic Projects fixtures; `cargo xtask github-schemas` can take an operation from a specific description, and the classic Projects schemas come from GHES 3.16 (operation ids `projects-classic/*`, design §6.3 target GHES < 3.17). Verified to pass `cargo xtask ci` on its own.
+- Scenarios commit: 90 scenarios; BUG-009 (lastComment, contents and changeset delete `comment_author`/`files` from the settings object, so the check run's Settings line omits them); BUG-004 extended; age boundary scenarios pin the duration-based threshold (exactly 24 h passes, 23 h 59 m fails, across midnight fails).
+- stale's 13 tests (20 cases with `test.each`) are deferred to Task 14: the validator only runs on `schedule.repository` (controller ruling; plan item follows).
+- Task review: needs fixes (stale ownership and `test.each` rows, BUG-009 changeset scenario, a missing traceability link, stale doc comments) — all fixed, approved after four rounds.
+- Pair reviewer: 0 BLOCKING, 1 MAJOR (the classic Projects schemas were wrongly declared absent; they exist under renamed ids in GHES 3.16) — fixed; minors fixed.
+- REVIEW-LOOP: REQUIRED for both commits — the task reviewer confirms the complete staged set including this entry.
