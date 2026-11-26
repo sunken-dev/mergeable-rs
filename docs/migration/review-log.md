@@ -55,3 +55,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Divergence gatekeeper, decision 3 (racy reads): the `removeErrorComments` read races with the exit, so crashing scenarios declare such reads (`racy_reads`, GET/HEAD to GitHub, min/max, code reference) and comparison checks the range; inferring races from run variance was rejected.
 - Fixed in this commit: crash marker, refusal of triggers after a crash, five-run recording, `racy_reads`, `undefined: true` comparison (no exit, no GitHub non-GET/HEAD, no Jira/web writes), panic detection in SUT logs, a guard against multi-response stubs served concurrently within one trigger, and `--with-js` no longer repeats `record --check` through the test runner. Known gap: crashing scenarios with the scheduler enabled are refused.
 - REVIEW-LOOP: REQUIRED — the recorder and runner decide every golden; the task reviewer re-reviews the complete staged set including this entry; result in commit body. Decisions 2–3 are written into the design and `divergence-decisions.md` in a separate commit.
+
+## Checkpoint 10 — gatekeeper decisions 1–3 recorded in the design and decisions log
+- Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR; fixed: one definition of `undefined: true` in §5.4, "identical apart from declared `racy_reads`", the optional racy-read query stated (the gatekeeper confirms it at the first crash golden). The gatekeeper brief file follows in Task 9.
+- REVIEW-LOOP: NOT REQUIRED — documentation only, recording decisions already made about reviewed code.

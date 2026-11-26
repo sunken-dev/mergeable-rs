@@ -109,8 +109,16 @@ into the check-run text). Policy:
 - Error *text* that originates from the JS runtime/V8 (`Cannot read properties of undefined…`, `Invalid regular expression: …`)
   is replaced in goldens by a typed placeholder (`<js-error>`); the Rust app must produce an error at the same place, with its own message.
 - Error text that mergeable itself authors (e.g. `… option is not supported`, `Invalid Configuration` summaries) must match exactly.
-- Scenarios where JS crashes without producing any outbound behaviour are marked `undefined: true`: the Rust app must not panic
-  and must not perform any GitHub write; otherwise behaviour is free. Each such case gets a bug-ledger entry.
+- Scenarios where JS crashes without producing any outbound behaviour are marked `undefined: true` (safety-only comparison,
+  defined in the next bullet). Each such case gets a bug-ledger entry.
+- Scenarios where the JS process crashes after producing outbound behaviour (e.g. an unhandled promise rejection) follow
+  gatekeeper decision 2 (`docs/migration/divergence-decisions.md`): the Rust app makes exactly the outbound requests JS made
+  before the crash, does not finish the remaining work of that delivery, and does not exit or panic. The delivery result of
+  the crashing trigger is recorded as `<sut-exited>` and matches any Rust response; nothing may follow the crashing trigger;
+  a crashing scenario names its bug-ledger id and records identically five times, apart from declared `racy_reads`
+  (decision 3). `undefined: true` means: no exit, no panic,
+  no non-GET/HEAD request to GitHub and no write to Jira or the web host; everything else is free. The differences chapter
+  describes the crash difference (restart and cold cache in JS, lost in-flight deliveries, the Rust webhook response).
 
 ### 5.5 Sources of scenarios (completeness)
 1. **Every existing JS test** (68 files under `__tests__/` plus `scheduler/test.js`) is translated to ≥1 scenario. A traceability table
