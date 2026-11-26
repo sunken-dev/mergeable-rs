@@ -411,7 +411,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/checks.test.js::that checks is called for pull_request events | actions/checks/completed_pull_request_pass |
 | actions/checks.test.js::that checks is called for pull_request_review events | actions/checks/completed_pull_request_review_pass |
 | actions/checks.test.js::that checks is called for issue_comment events | actions/checks/completed_issue_comment_pass |
-| actions/checks.test.js::that run calls create api | actions/checks/run_no_config_file_check_run |
+| actions/checks.test.js::that run calls create api | actions/checks/run_no_config_file_check_run, actions/checks/unknown_validator_check_run, actions/checks/unknown_filter_check_run, actions/checks/unknown_action_check_run |
 | actions/checks.test.js::that checks created when doPostAction is called with proper parameter | actions/checks/default_checks_created_and_completed_pass |
 | actions/checks.test.js::that beforeValidate stores the name correctly | actions/checks/named_rule_check_run_name_pass |
 | actions/checks.test.js::that `conclusion` and `completed_at` fields are not set when `settings.state` is not `completed` | actions/checks/state_in_progress_no_conclusion_fail |

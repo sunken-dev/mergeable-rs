@@ -1,6 +1,6 @@
 source:
   - "js:__tests__/unit/actions/checks.test.js::that run calls create api"
-notes: "Checks.run is called by logAndProcessConfigErrors when the repository has no .github/mergeable.yml: one completed check run (conclusion success, title 'No Config file found') is created without an in_progress one and never updated. The unknown validator/filter path (processWorkflow.js:19-35, 45-60) is not covered yet: its summary holds Node module-resolution text; a normalizer extension follows (design §5.4)."
+notes: "Checks.run is called by logAndProcessConfigErrors when the repository has no .github/mergeable.yml: one completed check run (conclusion success, title 'No Config file found') is created without an in_progress one and never updated. The unknown validator/filter/action path (processWorkflow.js:19-35) is covered by actions/checks/unknown_validator_check_run, actions/checks/unknown_filter_check_run and actions/checks/unknown_action_check_run."
 files:
   - repo: shine2lay/.github
     path: .github/mergeable.settings.yml
