@@ -119,18 +119,18 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/baseRef.test.js::checks that it passes when include regex is in baseRef | validators/baseRef/include_feat_pass |
 | validators/baseRef.test.js::checks that advance setting of must_include works | validators/baseRef/include_message_fail, validators/baseRef/include_message_feat_wip_fail |
 | validators/baseRef.test.js::processOptions called for non-check-suite non-status events | validators/baseRef/pull_request_no_options |
-| validators/baseRef.test.js::validateCheckSuite called for check_suite events | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::validateStatus called for status events | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when exclude regex is in baseRef of single check_suite pull request | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple check_suite pull requests | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple check_suite pull requests | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when include regex exists and there are no pull requests in check_suite | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when exclude regex is in baseRef of single pull request related to status | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple pull requests related to status | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple pull requests related to status | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail when include regex exists and there are no pull requests related to status | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::pass when exclude regex is only in baseRef of a closed pull request related to status | deferred: observable via merge action — Task 12 |
-| validators/baseRef.test.js::fail with mediaType when exclude regex is in baseRef of single pull request related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::validateCheckSuite called for check_suite events | validators/baseRef/check_suite_exclude_foo_pass (the JS test mocks validateCheckSuite; the unmocked check_suite path is observed through the merge action) |
+| validators/baseRef.test.js::validateStatus called for status events | validators/baseRef/status_exclude_foo_pass (the JS test mocks validateStatus; the unmocked status path is observed through the merge action) |
+| validators/baseRef.test.js::fail when exclude regex is in baseRef of single check_suite pull request | validators/baseRef/check_suite_exclude_wip_single_fail |
+| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple check_suite pull requests | validators/baseRef/check_suite_exclude_wip_in_one_of_three_fail |
+| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple check_suite pull requests | validators/baseRef/check_suite_exclude_wip_in_none_of_three_pass |
+| validators/baseRef.test.js::fail when include regex exists and there are no pull requests in check_suite | not observable: no pull request in the check suite, so pass and fail have no external effect (smoke scenario validators/baseRef/check_suite_without_pull_requests_smoke) |
+| validators/baseRef.test.js::fail when exclude regex is in baseRef of single pull request related to status | validators/baseRef/status_exclude_wip_single_fail |
+| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple pull requests related to status | validators/baseRef/status_exclude_wip_in_one_of_three_fail |
+| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple pull requests related to status | validators/baseRef/status_exclude_wip_in_none_of_three_pass |
+| validators/baseRef.test.js::fail when include regex exists and there are no pull requests related to status | validators/baseRef/status_include_without_pull_requests_fail |
+| validators/baseRef.test.js::pass when exclude regex is only in baseRef of a closed pull request related to status | validators/baseRef/status_exclude_wip_closed_pull_request_pass |
+| validators/baseRef.test.js::fail with mediaType when exclude regex is in baseRef of single pull request related to status | validators/baseRef/status_media_type_exclude_wip_fail (BUG-014: the mediaType previews the test asserts on are not sent) |
 | validators/author.test.js::should fail with unexpected author | validators/author/must_include_other_fail |
 | validators/author.test.js::should fail with unexpected one_of author | validators/author/one_of_other_fail |
 | validators/author.test.js::should pass with expected author | validators/author/must_include_pass |
@@ -475,3 +475,13 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/request_review.test.js::that non collaborator is not requested reviews | actions/request_review/non_collaborator_not_requested_pass, actions/request_review/non_collaborator_requested_with_collaborator_pass (BUG-013) |
 | actions/request_review.test.js::that requested teams are not requested again | actions/request_review/requested_team_not_requested_again_pass |
 | actions/request_review.test.js::that requested team reviewers are added | actions/request_review/team_reviewers_added_pass (BUG-013) |
+| actions/merge.test.js::check that merge is called for status events | actions/merge/status_event_pass |
+| actions/merge.test.js::check that merge is called for %s events | actions/merge/pull_request_review_event_pass, actions/merge/check_suite_event_pass, actions/merge/issue_comment_event_pass (pull_request_review, check_suite, issue_comment), actions/merge/pull_request_event_pass (the default pull_request event of the JS helper); undefined: not observable: a delivered webhook always has an event name |
+| actions/merge.test.js::check that merge is not called if PR is in a blocked state | actions/merge/blocked_state_not_merged_pass |
+| actions/merge.test.js::check that merge is not called if PR is closed | actions/merge/closed_pull_request_not_merged_pass |
+| actions/merge.test.js::check that merge is not called if PR has not been merged | actions/merge/already_merged_not_merged_pass |
+| actions/merge.test.js::check that merge_method option works correctly | actions/merge/merge_method_squash_pass |
+| actions/merge.test.js::check that commit_title and commit_message options work correctly | actions/merge/commit_title_and_message_pass |
+| actions/merge.test.js::check that commit_title and commit_message options support templating | actions/merge/commit_title_and_message_templated_pass |
+| actions/merge.test.js::check that commit_title and commit_message options support empty string | actions/merge/empty_commit_title_and_message_pass |
+| actions/merge.test.js::check that commit_title and commit_message options do not escape html | actions/merge/commit_message_not_html_escaped_pass |

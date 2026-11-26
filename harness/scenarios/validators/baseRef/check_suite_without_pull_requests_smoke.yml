@@ -1,0 +1,56 @@
+source:
+  - "js:__tests__/unit/validators/baseRef.test.js::fail when include regex exists and there are no pull requests in check_suite"
+notes: "Smoke run: a check_suite delivery without pull requests (forked head branch) with a baseRef must_include rule. The validator fails (JS test), but with nothing to merge pass and fail have no external effect: only the settings and config reads are recorded. The result itself is not observable."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: check_suite.completed
+          validate:
+            - do: baseRef
+              must_include:
+                regex: 'foo'
+          pass:
+            - do: merge
+              merge_method: squash
+          fail:
+            - do: merge
+              merge_method: rebase
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+stubs:
+  []
+events:
+  - event: check_suite
+    fixture: check_suite.payload
+    patch: {"check_suite":{"pull_requests":[]}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

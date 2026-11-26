@@ -186,3 +186,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 27a — webhook payload fixtures and schema tooling (Task 12.3 fixtures)
 - `cargo xtask github-schemas` also vendors webhook payload schemas (`x-webhooks`); `check_suite` and `status` payload fixtures validate against them and stay consistent with `pr.payload.json` (repo, PR, head sha); `pr.payload.json` (the reference fixture, unchanged) fails the current schema only in four documented fields, asserted by a test. REST fixtures `pulls.merge`, `repos.list-pull-requests-associated-with-commit`, `search.issues-and-pull-requests`; a nullable enum already listing null keeps it once.
 - Task review approved; pair reviewer: REVIEW-LOOP REQUIRED (schema tooling). Verified to pass `cargo xtask ci` on its own.
+
+## Checkpoint 27 — Task 12.3: merge action and check_suite/status baseRef scenarios
+- 28 scenarios (fixtures in b6999b3): the merge action, and the 12 baseRef `check_suite`/`status` tests deferred from Task 10.2, observed through the merge action (pass merges with `squash`, fail with `rebase`); the no-PR `check_suite` fail is not observable (smoke scenario only).
+- BUG-014 (`mediaType.previews` never reaches GitHub; the port must not send `groot-preview` before the tag). BUG-015 (operational): `merge.js:69-81` runs merges unawaited, so a merge GitHub refuses (other than a "required status check" 405/409) or a failing merged-check ends the JS process.
+- Decision 2 C6, pair reviewer's code reading: `actions/merge/not_mergeable_crash` — the only write is the failing `PUT …/pulls/49/merge` (405), no comment action on `status`, so no racy read; `actions/merge/check_if_merged_error_crash` — no write at all, the crash follows the failing `GET …/merge` (500), so the port must stop the delivery there without exiting.
+- Task review: approved; minors fixed (not-observable row, `pr.payload.json` schema error set, table order). Carried to Task 13: the `api.test.js` rows for "mergePR/checkIfMerged that error are re-thrown" map to these scenarios.
+- REVIEW-LOOP: REQUIRED — 28 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.

@@ -121,3 +121,21 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): the collaborators are fetched and intersected with the wanted reviewers, but the review request carries every wanted reviewer that is not yet requested. With `reviewers: [shineTest, otherreviewer]` and only shineTest a collaborator, both are requested; with a team to request and no collaborator among the reviewers, the non-collaborator reviewer is requested too. A non-collaborator is dropped only when nothing else is to be requested (unit test `that non collaborator is not requested reviews`).
 - Expected per docs: `docs/actions/request_review.rst` only says "request specific reviews from specific reviewers, teams, or both"; that non-collaborators must not be requested is inferred from the code's own filter and the unit test, not documented.
 - Status: preserved (phase 2)
+
+## BUG-014: baseRef `mediaType.previews` never reaches GitHub
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/baseRef.js:56-67 (the previews go to `context.octokit.request` for `GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls`); the dependency `@octokit/endpoint` 9.0.4 (dist-node/index.js:322-330) only turns `mediaType.previews` into an accept header for URLs ending in `/graphql`
+- Scenario(s): validators/baseRef/status_media_type_exclude_wip_fail
+- Behaviour (JS 2.17.3): with `mediaType: {previews: [groot]}` the request for the pull requests of a commit still carries `accept: application/vnd.github.v3+json`; no `groot-preview` media type is sent. The unit test (`fail with mediaType when exclude regex is in baseRef of single pull request related to status`) only checks that the option is passed on to `octokit.request`, which the wire does not show.
+- Expected per docs: `docs/validators/baseRef.rst:15` ("Required by status.* events to enable the groot preview on some Github Enterprise servers"): the preview should be enabled for the request.
+- Status: preserved (phase 2)
+
+## BUG-015: merge action does not await its merge chain, so any merge request failure ends the process
+
+- Kind: operational
+- Found in: reference/mergeable/lib/actions/merge.js:69-81 (the `relatedPullRequests.map` callback has a block body without `return`, so `mergePR` is neither returned nor awaited); reference/mergeable/lib/github/api.js:377-398 (`mergePR` swallows only a 405/409 whose message contains "required status check", logs other 405/409 and rethrows everything), api.js:401-417 (`checkIfMerged` returns false on 404 and rethrows other errors), api.js:419-429 (`getPR` returns the promise without `await`, so its catch never runs)
+- Scenario(s): actions/merge/not_mergeable_crash (PUT merge answers 405 "Pull Request is not mergeable"), actions/merge/check_if_merged_error_crash (GET pulls/49/merge answers 500); actions/merge/required_status_check_refused_skipped_pass shows the one swallowed refusal
+- Behaviour (JS 2.17.3): `afterValidate` passes `Promise.all` an array of `undefined`, so a rejection from `checkIfMerged`, `getPR` or `mergePR` is an unhandled rejection and ends the Node 20 process (as BUG-003 and BUG-012); no error comment is posted and the processWorkflow catch never runs. Ordinary refusals such as "Pull Request is not mergeable" (405) or a merge conflict (409) therefore take the whole app down, except a refusal that mentions a required status check. Status events do not support the comment action, so no removeErrorComments read follows the crash.
+- Expected per docs: `docs/changelog.rst:110` (an action failure is reported with an error comment); `docs/actions/merge.rst` does not describe failure handling.
+- Status: preserved (phase 2)
