@@ -1,0 +1,1274 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "properties": {
+    "after": {
+      "description": "The SHA of the most recent commit on `ref` after the push.",
+      "type": "string"
+    },
+    "base_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "before": {
+      "description": "The SHA of the most recent commit on `ref` before the push.",
+      "type": "string"
+    },
+    "commits": {
+      "description": "An array of commit objects describing the pushed commits. (Pushed commits are all commits that are included in the `compare` between the `before` commit and the `after` commit.) The array includes a maximum of 2048 commits. If necessary, you can use the [Commits API](https://docs.github.com/enterprise-server@3.23/rest/commits) to fetch additional commits.",
+      "items": {
+        "properties": {
+          "added": {
+            "description": "An array of files added in the commit. A maximum of 3000 changed files will be reported per commit.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "author": {
+            "description": "Metaproperties for Git author/committer information.",
+            "properties": {
+              "date": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "email": {
+                "format": "email",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The git author's name.",
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email",
+              "name"
+            ],
+            "title": "Committer",
+            "type": "object"
+          },
+          "committer": {
+            "description": "Metaproperties for Git author/committer information.",
+            "properties": {
+              "date": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "email": {
+                "format": "email",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "The git author's name.",
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email",
+              "name"
+            ],
+            "title": "Committer",
+            "type": "object"
+          },
+          "distinct": {
+            "description": "Whether this commit is distinct from any that have been pushed before.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "description": "The commit message.",
+            "type": "string"
+          },
+          "modified": {
+            "description": "An array of files modified by the commit. A maximum of 3000 changed files will be reported per commit.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "description": "An array of files removed in the commit. A maximum of 3000 changed files will be reported per commit.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timestamp": {
+            "description": "The ISO 8601 timestamp of the commit.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tree_id": {
+            "type": "string"
+          },
+          "url": {
+            "description": "URL that points to the commit API resource.",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tree_id",
+          "distinct",
+          "message",
+          "timestamp",
+          "url",
+          "author",
+          "committer"
+        ],
+        "title": "Commit",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "compare": {
+      "description": "URL that shows the changes in this `ref` update, from the `before` commit to the `after` commit. For a newly created `ref` that is directly based on the default branch, this is the comparison between the head of the default branch and the `after` commit. Otherwise, this shows all commits until the `after` commit.",
+      "type": "string"
+    },
+    "created": {
+      "description": "Whether this push created the `ref`.",
+      "type": "boolean"
+    },
+    "deleted": {
+      "description": "Whether this push deleted the `ref`.",
+      "type": "boolean"
+    },
+    "enterprise": {
+      "description": "An enterprise on GitHub. Webhook payloads contain the `enterprise` property when the webhook is configured\non an enterprise account or an organization that's part of an enterprise account. For more information,\nsee \"[About enterprise accounts](https://docs.github.com/enterprise-server@3.23/admin/overview/about-enterprise-accounts).\"",
+      "properties": {
+        "avatar_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "created_at": {
+          "example": "2019-01-26T19:01:12Z",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "description": "A short description of the enterprise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html_url": {
+          "example": "https://github.com/enterprises/octo-business",
+          "format": "uri",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique identifier of the enterprise",
+          "example": 42,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The name of the enterprise.",
+          "example": "Octo Business",
+          "type": "string"
+        },
+        "node_id": {
+          "example": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+          "type": "string"
+        },
+        "slug": {
+          "description": "The slug url identifier for the enterprise.",
+          "example": "octo-business",
+          "type": "string"
+        },
+        "updated_at": {
+          "example": "2019-01-26T19:14:43Z",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "website_url": {
+          "description": "The enterprise's website URL.",
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "node_id",
+        "name",
+        "slug",
+        "html_url",
+        "created_at",
+        "updated_at",
+        "avatar_url"
+      ],
+      "title": "Enterprise",
+      "type": "object"
+    },
+    "forced": {
+      "description": "Whether this push was a force push of the `ref`.",
+      "type": "boolean"
+    },
+    "head_commit": {
+      "properties": {
+        "added": {
+          "description": "An array of files added in the commit.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "author": {
+          "description": "Metaproperties for Git author/committer information.",
+          "properties": {
+            "date": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "email": {
+              "format": "email",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The git author's name.",
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email",
+            "name"
+          ],
+          "title": "Committer",
+          "type": "object"
+        },
+        "committer": {
+          "description": "Metaproperties for Git author/committer information.",
+          "properties": {
+            "date": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "email": {
+              "format": "email",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The git author's name.",
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email",
+            "name"
+          ],
+          "title": "Committer",
+          "type": "object"
+        },
+        "distinct": {
+          "description": "Whether this commit is distinct from any that have been pushed before.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "description": "The commit message.",
+          "type": "string"
+        },
+        "modified": {
+          "description": "An array of files modified by the commit.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "removed": {
+          "description": "An array of files removed in the commit.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timestamp": {
+          "description": "The ISO 8601 timestamp of the commit.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "tree_id": {
+          "type": "string"
+        },
+        "url": {
+          "description": "URL that points to the commit API resource.",
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tree_id",
+        "distinct",
+        "message",
+        "timestamp",
+        "url",
+        "author",
+        "committer"
+      ],
+      "title": "Commit",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "installation": {
+      "description": "The GitHub App installation. Webhook payloads contain the `installation` property when the event is configured\nfor and sent to a GitHub App. For more information,\nsee \"[Using webhooks with GitHub Apps](https://docs.github.com/enterprise-server@3.23/apps/creating-github-apps/registering-a-github-app/using-webhooks-with-github-apps).\"",
+      "properties": {
+        "id": {
+          "description": "The ID of the installation.",
+          "example": 1,
+          "type": "integer"
+        },
+        "node_id": {
+          "description": "The global node ID of the installation.",
+          "example": "MDQ6VXNlcjU4MzIzMQ==",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "node_id"
+      ],
+      "title": "Simple Installation",
+      "type": "object"
+    },
+    "organization": {
+      "description": "A GitHub organization. Webhook payloads contain the `organization` property when the webhook is configured for an\norganization, or when the event occurs from activity in a repository owned by an organization.",
+      "properties": {
+        "avatar_url": {
+          "example": "https://github.com/images/error/octocat_happy.gif",
+          "type": "string"
+        },
+        "description": {
+          "example": "A great organization",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "events_url": {
+          "example": "https://api.github.com/orgs/github/events",
+          "format": "uri",
+          "type": "string"
+        },
+        "hooks_url": {
+          "example": "https://api.github.com/orgs/github/hooks",
+          "type": "string"
+        },
+        "id": {
+          "example": 1,
+          "type": "integer"
+        },
+        "issues_url": {
+          "example": "https://api.github.com/orgs/github/issues",
+          "type": "string"
+        },
+        "login": {
+          "example": "github",
+          "type": "string"
+        },
+        "members_url": {
+          "example": "https://api.github.com/orgs/github/members{/member}",
+          "type": "string"
+        },
+        "node_id": {
+          "example": "MDEyOk9yZ2FuaXphdGlvbjE=",
+          "type": "string"
+        },
+        "public_members_url": {
+          "example": "https://api.github.com/orgs/github/public_members{/member}",
+          "type": "string"
+        },
+        "repos_url": {
+          "example": "https://api.github.com/orgs/github/repos",
+          "format": "uri",
+          "type": "string"
+        },
+        "url": {
+          "example": "https://api.github.com/orgs/github",
+          "format": "uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "login",
+        "url",
+        "id",
+        "node_id",
+        "repos_url",
+        "events_url",
+        "hooks_url",
+        "issues_url",
+        "members_url",
+        "public_members_url",
+        "avatar_url",
+        "description"
+      ],
+      "title": "Organization Simple",
+      "type": "object"
+    },
+    "pusher": {
+      "description": "Metaproperties for Git author/committer information.",
+      "properties": {
+        "date": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "email": {
+          "format": "email",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The git author's name.",
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Committer",
+      "type": "object"
+    },
+    "ref": {
+      "description": "The full git ref that was pushed. Example: `refs/heads/main` or `refs/tags/v3.14.1`.",
+      "type": "string"
+    },
+    "repository": {
+      "description": "A git repository",
+      "properties": {
+        "allow_auto_merge": {
+          "default": false,
+          "description": "Whether to allow auto-merge for pull requests.",
+          "type": "boolean"
+        },
+        "allow_forking": {
+          "description": "Whether to allow private forks",
+          "type": "boolean"
+        },
+        "allow_merge_commit": {
+          "default": true,
+          "description": "Whether to allow merge commits for pull requests.",
+          "type": "boolean"
+        },
+        "allow_rebase_merge": {
+          "default": true,
+          "description": "Whether to allow rebase merges for pull requests.",
+          "type": "boolean"
+        },
+        "allow_squash_merge": {
+          "default": true,
+          "description": "Whether to allow squash merges for pull requests.",
+          "type": "boolean"
+        },
+        "allow_update_branch": {
+          "type": "boolean"
+        },
+        "archive_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "archived": {
+          "default": false,
+          "description": "Whether the repository is archived.",
+          "type": "boolean"
+        },
+        "assignees_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "blobs_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "branches_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "clone_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "collaborators_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "comments_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "commits_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "compare_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "contents_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "contributors_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "created_at": {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "format": "date-time",
+              "type": "string"
+            }
+          ]
+        },
+        "custom_properties": {
+          "additionalProperties": true,
+          "description": "The custom properties that were defined for the repository. The keys are the custom property names, and the values are the corresponding custom property values.",
+          "type": "object"
+        },
+        "default_branch": {
+          "description": "The default branch of the repository.",
+          "type": "string"
+        },
+        "delete_branch_on_merge": {
+          "default": false,
+          "description": "Whether to delete head branches when pull requests are merged",
+          "type": "boolean"
+        },
+        "deployments_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "description": "Returns whether or not this repository is disabled.",
+          "type": "boolean"
+        },
+        "downloads_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "events_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "fork": {
+          "type": "boolean"
+        },
+        "forks": {
+          "type": "integer"
+        },
+        "forks_count": {
+          "type": "integer"
+        },
+        "forks_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "git_commits_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "git_refs_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "git_tags_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "git_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "has_discussions": {
+          "default": false,
+          "description": "Whether discussions are enabled.",
+          "type": "boolean"
+        },
+        "has_downloads": {
+          "default": true,
+          "description": "Whether downloads are enabled.",
+          "type": "boolean"
+        },
+        "has_issues": {
+          "default": true,
+          "description": "Whether issues are enabled.",
+          "type": "boolean"
+        },
+        "has_pages": {
+          "type": "boolean"
+        },
+        "has_projects": {
+          "default": true,
+          "description": "Whether projects are enabled.",
+          "type": "boolean"
+        },
+        "has_pull_requests": {
+          "default": true,
+          "description": "Whether pull requests are enabled.",
+          "type": "boolean"
+        },
+        "has_wiki": {
+          "default": true,
+          "description": "Whether the wiki is enabled.",
+          "type": "boolean"
+        },
+        "homepage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hooks_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "html_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique identifier of the repository",
+          "format": "int64",
+          "type": "integer"
+        },
+        "is_template": {
+          "type": "boolean"
+        },
+        "issue_comment_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "issue_events_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "issues_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "keys_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "labels_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "languages_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "license": {
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "spdx_id": {
+              "type": "string"
+            },
+            "url": {
+              "format": "uri",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "key",
+            "name",
+            "spdx_id",
+            "url",
+            "node_id"
+          ],
+          "title": "License",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "master_branch": {
+          "type": "string"
+        },
+        "merges_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "milestones_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "mirror_url": {
+          "format": "uri",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The name of the repository.",
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "notifications_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "open_issues": {
+          "type": "integer"
+        },
+        "open_issues_count": {
+          "type": "integer"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "owner": {
+          "properties": {
+            "avatar_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "deleted": {
+              "type": "boolean"
+            },
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "events_url": {
+              "format": "uri-template",
+              "type": "string"
+            },
+            "followers_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "following_url": {
+              "format": "uri-template",
+              "type": "string"
+            },
+            "gists_url": {
+              "format": "uri-template",
+              "type": "string"
+            },
+            "gravatar_id": {
+              "type": "string"
+            },
+            "html_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "id": {
+              "type": "integer"
+            },
+            "login": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "node_id": {
+              "type": "string"
+            },
+            "organizations_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "received_events_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "repos_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "site_admin": {
+              "type": "boolean"
+            },
+            "starred_url": {
+              "format": "uri-template",
+              "type": "string"
+            },
+            "subscriptions_url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "Bot",
+                "User",
+                "Organization"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "format": "uri",
+              "type": "string"
+            },
+            "user_view_type": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "login",
+            "id"
+          ],
+          "title": "User",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "permissions": {
+          "properties": {
+            "admin": {
+              "type": "boolean"
+            },
+            "maintain": {
+              "type": "boolean"
+            },
+            "pull": {
+              "type": "boolean"
+            },
+            "push": {
+              "type": "boolean"
+            },
+            "triage": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pull",
+            "push",
+            "admin"
+          ],
+          "type": "object"
+        },
+        "private": {
+          "description": "Whether the repository is private or public.",
+          "type": "boolean"
+        },
+        "public": {
+          "type": "boolean"
+        },
+        "pull_request_creation_policy": {
+          "description": "The policy controlling who can create pull requests: all or collaborators_only.",
+          "enum": [
+            "all",
+            "collaborators_only"
+          ],
+          "type": "string"
+        },
+        "pulls_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "pushed_at": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "releases_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "role_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "type": "integer"
+        },
+        "ssh_url": {
+          "type": "string"
+        },
+        "stargazers": {
+          "type": "integer"
+        },
+        "stargazers_count": {
+          "type": "integer"
+        },
+        "stargazers_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "statuses_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "subscribers_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "subscription_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "svn_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "tags_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "teams_url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "topics": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "trees_url": {
+          "format": "uri-template",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "url": {
+          "format": "uri",
+          "type": "string"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "private",
+            "internal"
+          ],
+          "type": "string"
+        },
+        "watchers": {
+          "type": "integer"
+        },
+        "watchers_count": {
+          "type": "integer"
+        },
+        "web_commit_signoff_required": {
+          "description": "Whether to require contributors to sign off on web-based commits",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "node_id",
+        "name",
+        "full_name",
+        "private",
+        "owner",
+        "html_url",
+        "description",
+        "fork",
+        "url",
+        "forks_url",
+        "keys_url",
+        "collaborators_url",
+        "teams_url",
+        "hooks_url",
+        "issue_events_url",
+        "events_url",
+        "assignees_url",
+        "branches_url",
+        "tags_url",
+        "blobs_url",
+        "git_tags_url",
+        "git_refs_url",
+        "trees_url",
+        "statuses_url",
+        "languages_url",
+        "stargazers_url",
+        "contributors_url",
+        "subscribers_url",
+        "subscription_url",
+        "commits_url",
+        "git_commits_url",
+        "comments_url",
+        "issue_comment_url",
+        "contents_url",
+        "compare_url",
+        "merges_url",
+        "archive_url",
+        "downloads_url",
+        "issues_url",
+        "pulls_url",
+        "milestones_url",
+        "notifications_url",
+        "labels_url",
+        "releases_url",
+        "deployments_url",
+        "created_at",
+        "updated_at",
+        "pushed_at",
+        "git_url",
+        "ssh_url",
+        "clone_url",
+        "svn_url",
+        "homepage",
+        "size",
+        "stargazers_count",
+        "watchers_count",
+        "language",
+        "has_issues",
+        "has_projects",
+        "has_downloads",
+        "has_wiki",
+        "has_pages",
+        "has_discussions",
+        "forks_count",
+        "mirror_url",
+        "archived",
+        "open_issues_count",
+        "license",
+        "forks",
+        "open_issues",
+        "watchers",
+        "default_branch",
+        "topics",
+        "visibility"
+      ],
+      "title": "Repository",
+      "type": "object"
+    },
+    "sender": {
+      "description": "A GitHub user.",
+      "properties": {
+        "avatar_url": {
+          "example": "https://github.com/images/error/octocat_happy.gif",
+          "format": "uri",
+          "type": "string"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "events_url": {
+          "example": "https://api.github.com/users/octocat/events{/privacy}",
+          "type": "string"
+        },
+        "followers_url": {
+          "example": "https://api.github.com/users/octocat/followers",
+          "format": "uri",
+          "type": "string"
+        },
+        "following_url": {
+          "example": "https://api.github.com/users/octocat/following{/other_user}",
+          "type": "string"
+        },
+        "gists_url": {
+          "example": "https://api.github.com/users/octocat/gists{/gist_id}",
+          "type": "string"
+        },
+        "gravatar_id": {
+          "example": "41d064eb2195891e12d0413f63227ea7",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html_url": {
+          "example": "https://github.com/octocat",
+          "format": "uri",
+          "type": "string"
+        },
+        "id": {
+          "example": 1,
+          "format": "int64",
+          "type": "integer"
+        },
+        "login": {
+          "example": "octocat",
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "example": "MDQ6VXNlcjE=",
+          "type": "string"
+        },
+        "organizations_url": {
+          "example": "https://api.github.com/users/octocat/orgs",
+          "format": "uri",
+          "type": "string"
+        },
+        "received_events_url": {
+          "example": "https://api.github.com/users/octocat/received_events",
+          "format": "uri",
+          "type": "string"
+        },
+        "repos_url": {
+          "example": "https://api.github.com/users/octocat/repos",
+          "format": "uri",
+          "type": "string"
+        },
+        "site_admin": {
+          "type": "boolean"
+        },
+        "starred_at": {
+          "example": "\"2020-07-09T00:17:55Z\"",
+          "type": "string"
+        },
+        "starred_url": {
+          "example": "https://api.github.com/users/octocat/starred{/owner}{/repo}",
+          "type": "string"
+        },
+        "subscriptions_url": {
+          "example": "https://api.github.com/users/octocat/subscriptions",
+          "format": "uri",
+          "type": "string"
+        },
+        "type": {
+          "example": "User",
+          "type": "string"
+        },
+        "url": {
+          "example": "https://api.github.com/users/octocat",
+          "format": "uri",
+          "type": "string"
+        },
+        "user_view_type": {
+          "example": "public",
+          "type": "string"
+        }
+      },
+      "required": [
+        "avatar_url",
+        "events_url",
+        "followers_url",
+        "following_url",
+        "gists_url",
+        "gravatar_id",
+        "html_url",
+        "id",
+        "node_id",
+        "login",
+        "organizations_url",
+        "received_events_url",
+        "repos_url",
+        "site_admin",
+        "starred_url",
+        "subscriptions_url",
+        "type",
+        "url"
+      ],
+      "title": "Simple User",
+      "type": "object"
+    }
+  },
+  "required": [
+    "ref",
+    "before",
+    "after",
+    "created",
+    "deleted",
+    "forced",
+    "base_ref",
+    "compare",
+    "commits",
+    "head_commit",
+    "repository",
+    "pusher"
+  ],
+  "title": "push event",
+  "type": "object"
+}

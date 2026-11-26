@@ -78,9 +78,12 @@ pub const SCHEMAS: [(&str, &str, &str); 21] = [
 
 /// Schema name and key in the `x-webhooks` section of each webhook the payload
 /// fixtures stand for.
-pub const WEBHOOK_SCHEMAS: [(&str, &str); 3] = [
+pub const WEBHOOK_SCHEMAS: [(&str, &str); 6] = [
+    ("webhooks.check-run-rerequested", "check-run-rerequested"),
     ("webhooks.check-suite-completed", "check-suite-completed"),
+    ("webhooks.issues-opened", "issues-opened"),
     ("webhooks.pull-request-edited", "pull-request-edited"),
+    ("webhooks.push", "push"),
     ("webhooks.status", "status"),
 ];
 

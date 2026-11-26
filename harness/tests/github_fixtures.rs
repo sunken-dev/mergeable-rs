@@ -128,8 +128,11 @@ fn scenarios() -> Vec<Scenario> {
 }
 
 /// Payload fixture name and the schema of the webhook it stands for.
-const PAYLOAD_SCHEMAS: [(&str, &str); 2] = [
+const PAYLOAD_SCHEMAS: [(&str, &str); 5] = [
+    ("check_run.payload", "webhooks.check-run-rerequested"),
     ("check_suite.payload", "webhooks.check-suite-completed"),
+    ("issues.payload", "webhooks.issues-opened"),
+    ("push.payload", "webhooks.push"),
     ("status.payload", "webhooks.status"),
 ];
 
@@ -213,6 +216,31 @@ fn check_suite_and_status_payloads_describe_the_pull_request_of_pr_payload() {
         assert_eq!(payload["repository"], pr["repository"]);
         assert_eq!(payload["installation"], pr["installation"]);
     }
+}
+
+#[test]
+fn issues_and_check_run_payloads_describe_the_pull_request_of_pr_payload() {
+    let pr = read_json(&fixture_dir().join("pr.payload.json"));
+    let issues = read_json(&fixture_dir().join("issues.payload.json"));
+    let check_run = read_json(&fixture_dir().join("check_run.payload.json"));
+    let head_sha = &pr["pull_request"]["head"]["sha"];
+    assert_eq!(issues["issue"]["number"], pr["pull_request"]["number"]);
+    assert_eq!(&check_run["check_run"]["head_sha"], head_sha);
+    assert_eq!(
+        check_run["check_run"]["pull_requests"][0]["number"],
+        pr["pull_request"]["number"]
+    );
+    for payload in [&issues, &check_run] {
+        assert_eq!(payload["repository"], pr["repository"]);
+        assert_eq!(payload["installation"], pr["installation"]);
+    }
+    let push = read_json(&fixture_dir().join("push.payload.json"));
+    assert_eq!(push["installation"], pr["installation"]);
+    assert_eq!(push["after"], *head_sha);
+    assert_eq!(
+        push["repository"]["full_name"],
+        pr["repository"]["full_name"]
+    );
 }
 
 #[test]
