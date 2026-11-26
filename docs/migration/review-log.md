@@ -97,3 +97,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Task 6 reviewer: approved; minor: "Error occurred: " added to the mergeable-authored list.
 - Pair reviewer: 0 BLOCKING, 1 MAJOR (`missing_module` still had the pre-fixture stubs); fixed with the preset, and the loader now rejects a successful check-run create/update stub without `body_fixture`.
 - REVIEW-LOOP: REQUIRED — normalization and comparison logic plus a new golden; the Task 6 reviewer confirms the staged set including this entry.
+
+## Checkpoint 18 — Task 10.2: title, description, label, milestone, assignee and ref validator scenarios
+- 72 scenarios with an `issues.get` fixture (schemas for GHES 3.23 and api.github.com); no new JS bugs.
+- Task review: needs fixes — 12 baseRef `check_suite`/`status` tests were marked "not observable" although the merge action shows their result; the gatekeeper's path-encoding condition (decision 1) is not met by label listings. Rulings: the 12 tests are deferred to Task 12 (merge action with `check_suite`/`status` payloads); the path-encoding condition is owned by Task 12 (labels action request paths such as `DELETE …/labels/{name}`) and Task 13 (`CONFIG_PATH` with special characters). Misleading names fixed. Re-review: approved.
+- Pair reviewer: 0 BLOCKING, 0 MAJOR, 4 MINOR — the open items become plan checklist items for Tasks 12, 13 and 18 (`deferred:` rows count as incomplete at the phase-1 exit); user-object boilerplate and recorder brace filters are follow-ups.
+- REVIEW-LOOP: REQUIRED — 72 new goldens; the task reviewer confirms the staged set including this entry.

@@ -63,3 +63,59 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 | validators/options_processor/options/lib/consolidateResults.test.js::returns pass status if no fail or error status exists | validators/options/consolidate_pass |
 | validators/options_processor/options/lib/consolidateResults.test.js::returns fail status if fail status exists but no error status exists | validators/options/consolidate_fail |
 | validators/options_processor/options/lib/consolidateResults.test.js::returns error status if error status exists | validators/options/consolidate_error |
+| validators/title.test.js::validate returns false | validators/title/include_exclude_wip_fail, validators/title/include_exclude_feat_pass |
+| validators/title.test.js::fail gracefully if invalid regex | validators/title/invalid_regex_pass |
+| validators/title.test.js::checks that it fail when exclude regex is in title | validators/title/exclude_wip_upper_fail, validators/title/exclude_feat_wip_fail |
+| validators/title.test.js::checks that it fail when include regex is in title | validators/title/exclude_feat_wip_fail, validators/title/include_default_message_fail |
+| validators/title.test.js::checks that advance setting of must_include works | validators/title/include_message_fail, validators/title/include_message_feat_wip_fail |
+| validators/title.test.js::begins_with checks that it fail when begins_with is not in title | validators/title/begins_with_string_fail, validators/title/begins_with_string_pass |
+| validators/title.test.js::begins_with with match as arrays | validators/title/begins_with_array_fail, validators/title/begins_with_array_first_pass, validators/title/begins_with_array_second_pass |
+| validators/title.test.js::ends_with checks that it fail when ends_with is not in title | validators/title/ends_with_string_fail, validators/title/ends_with_string_pass |
+| validators/title.test.js::ends_with with array | validators/title/ends_with_array_fail, validators/title/ends_with_array_first_pass, validators/title/ends_with_array_second_pass |
+| validators/description.test.js::isMergeable is true if the PR body is not empty | validators/description/no_empty_pass |
+| validators/description.test.js::isMergeable is false if the PR body is empty | validators/description/no_empty_pass, validators/description/no_empty_empty_string_fail, validators/description/no_empty_body_absent_fail |
+| validators/description.test.js::description is correct | validators/description/no_empty_empty_string_fail, validators/description/no_empty_pass_listed_with_failing_must_include |
+| validators/description.test.js::must_include works | validators/description/must_include_pass, validators/description/must_include_fail_message |
+| validators/description.test.js::must_exclude works | validators/description/must_exclude_fail_message, validators/description/must_exclude_pass |
+| validators/label.test.js::validate returns correctly | validators/label/exclude_wip_fail, validators/label/exclude_wip_pass |
+| validators/label.test.js::fail gracefully if invalid regex | validators/label/invalid_regex_pass |
+| validators/label.test.js::mergeable is false if regex found or true if not when there is only one label | validators/label/include_single_label_fail, validators/label/include_single_label_pass |
+| validators/label.test.js::mergeable is false if regex found or true if not when there are multiple labels | validators/label/include_456_multiple_fail, validators/label/include_456_multiple_pass |
+| validators/label.test.js::description is correct | validators/label/exclude_description_fail, validators/label/must_exclude_pass_listed_with_failing_must_include |
+| validators/label.test.js::mergeable is true if must_include is one of the label | validators/label/include_abc_pass, validators/label/include_abc_fail |
+| validators/label.test.js::mergeable is false if must_exclude is one of the label | validators/label/exclude_xyz_fail, validators/label/exclude_xyz_pass |
+| validators/label.test.js::that it validates ends_with correctly | validators/label/ends_with_fail, validators/label/ends_with_pass |
+| validators/label.test.js::complex Logic test | validators/label/complex_release_note_no_pass, validators/label/complex_missing_language_fail, validators/label/complex_missing_release_note_fail, validators/label/complex_yes_and_language_pass, validators/label/complex_special_characters_pass, validators/label/special_characters_listed |
+| validators/milestone.test.js::should be false when a different milestone is specified | validators/milestone/different_milestone_fail |
+| validators/milestone.test.js::shoud be false when milestone is set in settings but null in PR | validators/milestone/null_milestone_fail |
+| validators/milestone.test.js::description should be correct | validators/milestone/null_milestone_fail |
+| validators/milestone.test.js::checks that deep validation works if it closes an issue with milestone requirement | validators/milestone/deep_closes_issue_pass |
+| validators/milestone.test.js::checks that deep validation return false if it does not closes an issue with milestone requirement | validators/milestone/deep_closes_issue_other_milestone_fail |
+| validators/assignee.test.js::that mergeable is false when less than minimum | validators/assignee/min_below_fail |
+| validators/assignee.test.js::that mergeable is true when the same as minimum | validators/assignee/min_equal_pass |
+| validators/assignee.test.js::that mergeable is true when greater than minimum | validators/assignee/min_above_pass |
+| validators/assignee.test.js::that description is dynamic based on minimum | validators/assignee/min5_below_description |
+| validators/assignee.test.js::checks that max is working | validators/assignee/max_over_fail, validators/assignee/max_equal_pass |
+| validators/assignee.test.js::checks that advance_setting message is working | validators/assignee/max_message_over_fail, validators/assignee/max_message_equal_pass |
+| validators/assignee.test.js::that description is correct when mergeable | validators/assignee/min5_pass_listed_with_failing_max |
+| validators/headRef.test.js::fail gracefully if invalid regex | validators/headRef/invalid_regex_pass |
+| validators/headRef.test.js::checks that it fail when exclude regex is in headRef | validators/headRef/exclude_wip_upper_fail, validators/headRef/exclude_feat_wip_fail |
+| validators/headRef.test.js::checks that advance setting of must_include works | validators/headRef/include_message_fail, validators/headRef/include_message_feat_wip_fail |
+| validators/baseRef.test.js::fail gracefully if invalid regex | validators/baseRef/invalid_regex_pass |
+| validators/baseRef.test.js::checks that it fail when exclude regex is in baseRef | validators/baseRef/exclude_wip_upper_fail, validators/baseRef/exclude_feat_wip_fail |
+| validators/baseRef.test.js::checks that it passes when exclude regex is not in baseRef | validators/baseRef/exclude_foo_pass |
+| validators/baseRef.test.js::checks that it passes when include regex is in baseRef | validators/baseRef/include_feat_pass |
+| validators/baseRef.test.js::checks that advance setting of must_include works | validators/baseRef/include_message_fail, validators/baseRef/include_message_feat_wip_fail |
+| validators/baseRef.test.js::processOptions called for non-check-suite non-status events | validators/baseRef/pull_request_no_options |
+| validators/baseRef.test.js::validateCheckSuite called for check_suite events | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::validateStatus called for status events | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when exclude regex is in baseRef of single check_suite pull request | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple check_suite pull requests | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple check_suite pull requests | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when include regex exists and there are no pull requests in check_suite | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when exclude regex is in baseRef of single pull request related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when exclude regex is in one baseRef of multiple pull requests related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::pass when exclude regex is not in any baseRef of multiple pull requests related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail when include regex exists and there are no pull requests related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::pass when exclude regex is only in baseRef of a closed pull request related to status | deferred: observable via merge action — Task 12 |
+| validators/baseRef.test.js::fail with mediaType when exclude regex is in baseRef of single pull request related to status | deferred: observable via merge action — Task 12 |
