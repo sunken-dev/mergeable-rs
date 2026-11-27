@@ -544,3 +544,12 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): INFERENCE from the recorded requests (the merge happens inside Probot): with `USE_ORG_AS_DEFAULT_CONFIG=true` (or the setting) and a repository without `.github/mergeable.yml`, the organisation file is both the fallback file and the default that is merged in, so its single rule is executed twice and two check runs are created.
 - Expected per docs: configuration.rst describes the organisation file as the default used when the repository has none; it does not describe duplicate rules.
 - Status: preserved (phase 2)
+
+## BUG-061: the same configuration file resolves scalars differently on the default branch and in a pull request
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/configuration.js:149 (pull request head config, `yaml.safeLoad` of the reference's js-yaml 3.14.1; also :175 organisation config and lib/settings/settings.js:113) versus :178 (`context.probotContext.config`, which reads the default-branch config through @probot/octokit-plugin-config 2.0.1 `dist-node/index.js` `getConfigFile`, `load` of its own js-yaml 4.1.0)
+- Scenario(s): configuration/yaml_dialect/pull_request_head_config_resolves_yaml11_scalars_fail and configuration/yaml_dialect/default_branch_config_resolves_yaml12_scalars_fail (same file, regexes `0755` and `1:30` unquoted); corpora harness/corpora/yaml (js-yaml 3) and harness/corpora/yaml-probot (js-yaml 4) list every difference found, 8 cases: `0755`, `0o755`, `0789`, sexagesimal `1:30` and `1:30.5`, tab indentation (accepted by js-yaml 3, an error in js-yaml 4), a `__proto__` key, and `!!binary` (a Buffer in js-yaml 3, a plain Uint8Array in js-yaml 4; their JSON.stringify differs)
+- Behaviour (JS 2.17.3): when a pull request modifies `.github/mergeable.yml`, the regexes become the numbers 493 (YAML 1.1 octal) and 90 (sexagesimal): the check run says `title does not include "493, 90"` with Settings `{"must_include":{"regex":[493,90]}}`. When the same file is read from the default branch they are 755 and the string "1:30": `title does not include "755, 1:30"`, Settings `{"must_include":{"regex":[755,"1:30"]}}`. A configuration can therefore validate differently in the pull request that changes it than after it is merged.
+- Expected per docs: docs/configuration.rst describes one configuration format; it does not say that the file is parsed with different YAML dialects depending on where it is read from.
+- Status: preserved (phase 2)
