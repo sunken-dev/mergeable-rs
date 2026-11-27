@@ -301,3 +301,7 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Phase-2 items: extend the grammar beyond the pull_request world (issues, check_suite, status, schedule; Jira, teams, CODEOWNERS), compare the port with `Side::Port`.
 - Task review: needs fixes (harness errors counted as refusals with exit 0) — fixed. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — new harness module, xtask driver, proptest dependency and scenario serialization; the task reviewer confirms the harness set including this entry, then the crash-scenario set (pair reviewer gives the C6 reading).
+
+## Checkpoint 41b — BUG-015 template trigger scenario
+- `actions/merge/invalid_commit_title_template_crash`: decision 2 C6, pair reviewer's code reading — on a `status` event the merge chain runs unawaited; Handlebars compiles lazily, so `{{unclosed` throws when the template is first rendered after `GET pulls/49` and before any PUT; Node exits. The delivery makes reads only, no write and no racy read; the port must make the same reads, stop that delivery before the merge request, and keep running.
+- REVIEW-LOOP: REQUIRED — the task reviewer confirms this set including this entry.
