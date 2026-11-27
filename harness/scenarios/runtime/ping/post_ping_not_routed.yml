@@ -1,0 +1,30 @@
+source:
+  - "code:probot#GET /ping"
+notes: "Only GET /ping is routed."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /ping
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /ping
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot POST /ping</pre>
+      </body>
+      </html>
+  ordering: []

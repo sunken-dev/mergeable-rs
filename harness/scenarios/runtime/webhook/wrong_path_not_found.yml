@@ -1,0 +1,33 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "POST to a path other than the webhook path."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /webhooks
+    headers: {"content-type":"application/json","x-github-event":"ping","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "{\"zen\":\"Keep it logically awesome.\",\"hook_id\":1}"
+    sign: true
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /webhooks
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot POST /webhooks</pre>
+      </body>
+      </html>
+  ordering: []

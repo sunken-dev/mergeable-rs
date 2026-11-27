@@ -1,0 +1,20 @@
+source:
+  - "code:probot#GET /ping"
+notes: "Probot answers GET /ping itself; the harness has no stubs because the app makes no request."
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /ping
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /ping
+    status: 200
+    body: PONG
+  ordering: []

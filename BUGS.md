@@ -274,3 +274,21 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): the memory store is created with `max: process.env.CACHE_MEMORY_MAX`, a string. cache-manager hands it to lru-cache, which throws `TypeError: max must be a non-negative number` at `new LRUCache` while `lib/configuration/configuration.js` is loaded, so the process exits before it serves a webhook. The documented limit of objects in the cache (`.env.template:33`) therefore cannot be set to a number; only leaving it unset works. INFERENCE (not run): the same holds for the default and `memory` branches alike, as both pass the string. The startup exit is not recordable (a process exit before /ping is a harness error). Until the parity tag the Rust port must start normally with a numeric CACHE_MEMORY_MAX and never copy the process exit (divergence decision 2 reasoning); to be noted in the differences chapter.
 - Expected per docs: `.env.template:32` documents `CACHE_MEMORY_MAX` as the number of objects kept in the cache before older ones are garbage collected.
 - Status: preserved (phase 2)
+
+## BUG-031: rate-limit gauges become NaN when a response has no x-ratelimit headers
+
+- Kind: operational
+- Found in: reference/mergeable/lib/mergeable.js:54-64 (`statEventReceived`)
+- Scenario(s): runtime/metrics/rate_limit_headers_absent_gauges_nan (with headers: runtime/metrics/rate_limit_headers_set_gauges_by_installation)
+- Behaviour (JS 2.17.3): the `request` hook sets `github_ratelimit_remaining_total` and `github_ratelimit_limit_total` to `Number(response.headers['x-ratelimit-remaining'])` / `...-limit` after every successful response. A response without these headers (for example GHES with rate limiting disabled) sets the gauges to `Number(undefined)`, NaN, and the last response wins. prom-client 13.2.0 prints NaN as `Nan` (lib/util.js:5), so `/metrics` shows `github_ratelimit_remaining_total{installationId="176535"} Nan`. The Rust encoder must reproduce `Nan` exactly while parity holds.
+- Expected per docs: none; the gauges are documented only by their help text ("The total amount of Rate Limit requests remaining"), which a NaN does not satisfy.
+- Status: preserved (phase 2)
+
+## BUG-032: the rate-limit endpoint answers HTTP 200 with a JSON string on every error
+
+- Kind: operational
+- Found in: reference/mergeable/lib/utils/githubRateLimitEndpoint.js:5-8, :12-15 and :19-21
+- Scenario(s): runtime/ratelimit/enabled_true_endpoint_error_returns_installation_error, runtime/ratelimit/enabled_true_token_error_returns_installation_error
+- Behaviour (JS 2.17.3): every failure is reported with `res.json(<string>)`, so the status is 200 and the body a JSON string. The `.catch` at line 19-21 labels any failure of `octokit.rateLimit.get()` as `installation error: <message>`, including a failed GET /rate_limit and, because probot.auth mints the installation token lazily, a failed installation token request. The two earlier branches (`missing parameter`, `invalid parameter`) cannot be reached (see docs/migration/coverage-justifications.md).
+- Expected per docs: none (the endpoint is not documented); an error status would be the usual contract.
+- Status: preserved (phase 2)

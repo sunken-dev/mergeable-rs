@@ -1,0 +1,39 @@
+source:
+  - "code:index.js#ENABLE_METRICS_ENDPOINT"
+notes: "Mounted by router.use(prometheusMiddleware()) at the default metrics path; no request was made yet, so only the gauges (none set) and the request metrics (none: the scrape path itself is not counted) are present."
+env:
+  ENABLE_METRICS_ENDPOINT: "true"
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /metrics
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /metrics
+    status: 200
+    body: |
+      # HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining
+      # TYPE github_ratelimit_remaining_total gauge
+
+      # HELP github_ratelimit_limit_total The total amount of Rate Limit requests limit
+      # TYPE github_ratelimit_limit_total gauge
+
+      # HELP http_request_duration_seconds Duration of HTTP requests in seconds
+      # TYPE http_request_duration_seconds histogram
+
+      # HELP http_requests_total Counter for total requests received
+      # TYPE http_requests_total counter
+
+      # HELP http_request_length_bytes Content-Length of HTTP request
+      # TYPE http_request_length_bytes histogram
+
+      # HELP http_response_length_bytes Content-Length of HTTP response
+      # TYPE http_response_length_bytes histogram
+  ordering: []

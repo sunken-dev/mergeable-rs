@@ -1,0 +1,30 @@
+source:
+  - "code:index.js#ENABLE_METRICS_ENDPOINT"
+notes: "Without the env var the middleware is not mounted: /metrics is an unknown path."
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /metrics
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /metrics
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot GET /metrics</pre>
+      </body>
+      </html>
+  ordering: []

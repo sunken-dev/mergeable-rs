@@ -1,0 +1,23 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "A signed body with content-type text/plain: the webhook route answers 415."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /api/github/webhooks
+    headers: {"content-type":"text/plain","x-github-event":"ping","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "{\"zen\":\"Keep it logically awesome.\",\"hook_id\":1}"
+    sign: true
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /api/github/webhooks
+    status: 415
+    body: "{\"error\":\"Unsupported \\\"Content-Type\\\" header value. Must be \\\"application/json\\\"\"}"
+  ordering: []

@@ -32,3 +32,5 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - scheduler/index.js:91 (branch) — `options.filter` for installations: no caller passes a `filter` option (lib/mergeable.js passes only `interval`)
 - scheduler/index.js:108 (branch) — `options.filter` for repositories: no caller passes a `filter` option
 - scheduler/index.js:117-120 — `stop`: the scheduler returns it, but lib/mergeable.js discards the return value of `createScheduler`, so nothing calls it
+- lib/utils/githubRateLimitEndpoint.js:6-7 — the empty-installationId guard: Express never matches the route `/github-ratelimit/:installationId` with an empty segment (runtime/ratelimit/enabled_true_missing_installation_id_not_found answers 404), so `req.params.installationId` is never ''
+- lib/utils/githubRateLimitEndpoint.js:13-14 — the catch of `probot.auth`: it only builds an Octokit whose installation token is minted lazily on the first request, so it does not throw here; a failing token request surfaces in `rateLimit.get` (runtime/ratelimit/enabled_true_token_error_returns_installation_error)

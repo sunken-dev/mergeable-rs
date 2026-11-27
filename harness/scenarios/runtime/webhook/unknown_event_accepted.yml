@@ -1,0 +1,24 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "A signed event no handler subscribes to."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /api/github/webhooks
+    headers: {"content-type":"application/json","x-github-event":"star","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "{\"action\":\"created\"}"
+    sign: true
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /api/github/webhooks
+    status: 200
+    body: |
+      ok
+  ordering: []

@@ -1,0 +1,20 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "Only POST is routed."
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /api/github/webhooks
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /api/github/webhooks
+    status: 404
+    body: "{\"error\":\"Unknown route: GET /api/github/webhooks\"}"
+  ordering: []

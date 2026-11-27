@@ -1,0 +1,30 @@
+source:
+  - "code:probot#GET /ping"
+notes: "A path no route serves."
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /nope
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /nope
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot GET /nope</pre>
+      </body>
+      </html>
+  ordering: []

@@ -256,3 +256,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - BUG-030: a non-empty `CACHE_MEMORY_MAX` crashes JS at startup (lru-cache gets a string); not recordable; until the tag the port starts normally with a numeric value (decision 2 reasoning), noted for the differences chapter. Redis server-side expiry and key inspection are not covered.
 - Task review: approved; minors fixed (BUG-001 wording, BUG-030 title, scenario name). Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 9 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 35 — Task 14.4: metrics, rate-limit, webhook endpoint and ping scenarios
+- Fixture committed separately (data only). 34 scenarios: `/ping`, `/metrics` and `/github-ratelimit/:id` (enabled only by the exact value `true`), and the webhook endpoint's rejections (signature, headers, body, content type, path, method), whose Probot and `@octokit/webhooks` status codes and bodies are in scope exactly (design §6.1).
+- BUG-031: rate-limit gauges become NaN when responses lack `x-ratelimit-*` headers; prom-client prints `Nan`, which the port must reproduce. BUG-032: the rate-limit endpoint answers 200 with a JSON string on every error. Unreachable endpoint branches have coverage justifications (not yet confirmed by the gate, which runs in CI from Task 18).
+- Task review: needs fixes (a scenario name contradicting its golden, unexplained unreachable branches) — fixed. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 34 goldens; the task reviewer confirms the staged set including this entry.

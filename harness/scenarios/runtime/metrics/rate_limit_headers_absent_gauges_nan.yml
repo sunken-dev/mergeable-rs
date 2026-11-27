@@ -1,0 +1,144 @@
+source:
+  - "code:lib/mergeable.js#statEventReceived"
+notes: "Responses without x-ratelimit-* headers set the gauges to Number(undefined), NaN, which prom-client prints as Nan (JS behaviour, recorded as is)."
+bugs:
+  - BUG-031
+env:
+  ENABLE_METRICS_ENDPOINT: "true"
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.*
+          validate:
+            - do: title
+              must_include:
+                regex: 'cached-regex'
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    responses:
+      - status: 404
+        body: {"message": "Not Found"}
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.settings.yml
+    responses:
+      - status: 404
+        body: {"message": "Not Found"}
+steps:
+  - delivery: {event: pull_request, fixture: pr.payload}
+  - http: {method: GET, path: /metrics}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: failure
+      name: Mergeable
+      output:
+        summary: |-
+          ### Status: FAIL
+
+                  Here are some stats of the run:
+                  1 validations were run.
+                  0 PASSED
+                  1 FAILED
+                
+        text: |-
+          #### :x: Validator: TITLE
+           * :x: ***title does not include "cached-regex"***
+                 Input : [WIP] Test3
+                 Settings : ```{"must_include":{"regex":"cached-regex"}}```
+          <!-- #mergeable-data {"id":4,"eventName":"pull_request","action":"edited"} #mergeable-data -->
+        title: "1/1 Fail(s):  TITLE"
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http:
+  - method: GET
+    path: /metrics
+    status: 200
+    body: |
+      # HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining
+      # TYPE github_ratelimit_remaining_total gauge
+      github_ratelimit_remaining_total{installationId="176535"} Nan
+
+      # HELP github_ratelimit_limit_total The total amount of Rate Limit requests limit
+      # TYPE github_ratelimit_limit_total gauge
+      github_ratelimit_limit_total{installationId="176535"} Nan
+
+      # HELP http_request_duration_seconds Duration of HTTP requests in seconds
+      # TYPE http_request_duration_seconds histogram
+
+      # HELP http_requests_total Counter for total requests received
+      # TYPE http_requests_total counter
+
+      # HELP http_request_length_bytes Content-Length of HTTP request
+      # TYPE http_request_length_bytes histogram
+
+      # HELP http_response_length_bytes Content-Length of HTTP response
+      # TYPE http_response_length_bytes histogram
+  ordering:
+  - before: 4
+    after: 5

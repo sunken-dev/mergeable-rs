@@ -1,0 +1,30 @@
+source:
+  - "code:index.js#ENABLE_GITHUB_RATELIMIT_ENDPOINT"
+notes: "Without the env var the route is not registered."
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /github-ratelimit/176535
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/176535
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot GET /github-ratelimit/176535</pre>
+      </body>
+      </html>
+  ordering: []

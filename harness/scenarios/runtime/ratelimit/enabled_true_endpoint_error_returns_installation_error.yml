@@ -1,0 +1,36 @@
+source:
+  - "code:index.js#ENABLE_GITHUB_RATELIMIT_ENDPOINT"
+notes: "GET /rate_limit fails (404): the endpoint answers 200 with the JSON string \"installation error: Not Found\", the same text as a failed token request."
+bugs:
+  - BUG-032
+env:
+  ENABLE_GITHUB_RATELIMIT_ENDPOINT: "true"
+presets: []
+stubs:
+  - request:
+      method: GET
+      path: /rate_limit
+    responses:
+      - status: 404
+        body: {"message": "Not Found"}
+http:
+  - method: GET
+    path: /github-ratelimit/176535
+
+expected:
+  requests:
+  - method: GET
+    path: /rate_limit
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/176535
+    status: 200
+    body: "\"installation error: Not Found\""
+  ordering: []

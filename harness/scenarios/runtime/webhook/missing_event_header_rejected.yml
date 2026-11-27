@@ -1,0 +1,23 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "Signed, without x-github-event."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /api/github/webhooks
+    headers: {"content-type":"application/json","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "{\"zen\":\"Keep it logically awesome.\",\"hook_id\":1}"
+    sign: true
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /api/github/webhooks
+    status: 400
+    body: "{\"error\":\"Required headers missing: x-github-event\"}"
+  ordering: []

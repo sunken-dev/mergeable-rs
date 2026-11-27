@@ -1,0 +1,30 @@
+source:
+  - "code:index.js#ENABLE_GITHUB_RATELIMIT_ENDPOINT"
+notes: "probot.auth mints the installation token lazily (on the first request), so the failing token request (404) surfaces in rateLimit.get, not in auth: the endpoint answers 200 with the JSON string \"installation error: Not Found\"."
+bugs:
+  - BUG-032
+env:
+  ENABLE_GITHUB_RATELIMIT_ENDPOINT: "true"
+presets: []
+stubs:
+  - request:
+      method: POST
+      path: /app/installations/9/access_tokens
+    responses:
+      - status: 404
+        body: {"message": "Not Found"}
+http:
+  - method: GET
+    path: /github-ratelimit/9
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/9
+    status: 200
+    body: "\"installation error: Not Found\""
+  ordering: []

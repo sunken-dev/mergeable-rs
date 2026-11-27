@@ -1,0 +1,32 @@
+source:
+  - "code:index.js#ENABLE_METRICS_ENDPOINT"
+notes: "Only the exact string \"true\" enables the endpoint; \"True\" does not."
+env:
+  ENABLE_METRICS_ENDPOINT: "True"
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /metrics
+
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /metrics
+    status: 404
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Cannot GET /metrics</pre>
+      </body>
+      </html>
+  ordering: []
