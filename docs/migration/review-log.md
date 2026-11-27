@@ -305,3 +305,11 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 ## Checkpoint 41b — BUG-015 template trigger scenario
 - `actions/merge/invalid_commit_title_template_crash`: decision 2 C6, pair reviewer's code reading — on a `status` event the merge chain runs unawaited; Handlebars compiles lazily, so `{{unclosed` throws when the template is first rendered after `GET pulls/49` and before any PUT; Node exits. The delivery makes reads only, no write and no racy read; the port must make the same reads, stop that delivery before the merge request, and keep running.
 - REVIEW-LOOP: REQUIRED — the task reviewer confirms this set including this entry.
+
+## Checkpoint 42 — Task 18a: exit-verification infrastructure (seven commits)
+- Coverage report: V8 files are cut down to the app's own scripts before `c8 report` (the 2 GB Docker VM OOM-killed the full merge; `--merge-async` was rejected because it changes branch maps); byte-identical on a subset; the report step now runs in seconds (6.8 s over 810 files), the full gate takes about 20 minutes, mostly recording.
+- `ci --with-js` runs `record --check` twice with `--jobs`; `actions/checkout` v7; `cargo xtask traceability` checks one row per Jest test case (643, matched against a real Jest run) and the 52 doc pages, and rejects `deferred:`/`pending:` items; `{{fake_server}}` without a Host header fails; the approvals justification is split to the uncovered lines.
+- The gates now run to completion and report real gaps: 169 coverage items and 42 traceability problems, closed in Task 18 before the coverage CI job and the traceability check are wired into CI.
+- Process note: an implementer rebuilt the missing JS image with the user's npm credentials (BuildKit secret, in memory); the question whether agents may do so went to the user. A full `record --check` afterwards: 1006 scenarios, 0 failed.
+- Task review: needs fixes (the coverage CI job would be red) — ruled: it lands with the coverage closure. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — gate logic; the task reviewer confirms all seven commits; this entry goes into the last one.
