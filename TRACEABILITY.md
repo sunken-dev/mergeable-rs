@@ -4,7 +4,7 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 
 Scenarios of the options processors `owners`, `teams` and `assignees` live under `validators/approvals/` (`owners_*`, `required_assignees_*`, `limit_*`) and `validators/author/` (`one_of_*team*`), because those processors are only reachable through the `approvals` and `author` validators.
 
-The row for `scheduler/test.js` carries its path relative to the reference root.
+The rows for `scheduler/test.js` and `__tests__/e2e/smoke.test.js` carry their paths relative to the reference root.
 
 Row labels in the second column:
 
@@ -207,14 +207,14 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/age.test.js::that message option works properly | validators/age/created_at_message_fail |
 | validators/stale.test.js::will set the issues and pulls appropriately when both types are specified | validators/stale/both_types_no_type_query_pass |
 | validators/stale.test.js::will set the issues and pulls appropriately when no type is set | validators/stale/no_type_or_label_set_pass |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: true) | validators/stale/metadata_drafts_true_milestones_true_projects_true_pass |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: true) | validators/stale/metadata_drafts_false_milestones_true_projects_true_pass |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: true) | validators/stale/metadata_drafts_true_milestones_false_projects_true_pass |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: false) | validators/stale/metadata_drafts_true_milestones_true_projects_false_pass |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: true) | validators/stale/metadata_drafts_false_milestones_false_projects_true_pass |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: false) | validators/stale/metadata_drafts_true_milestones_false_projects_false_pass |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: false) | validators/stale/metadata_drafts_false_milestones_true_projects_false_pass |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: false) | validators/stale/metadata_drafts_false_milestones_false_projects_false_pass |
+| validators/stale.test.js::metadata queries will set { draft: true, milestones: true, projects: true } correctly | validators/stale/metadata_drafts_true_milestones_true_projects_true_pass |
+| validators/stale.test.js::metadata queries will set { draft: false, milestones: true, projects: true } correctly | validators/stale/metadata_drafts_false_milestones_true_projects_true_pass |
+| validators/stale.test.js::metadata queries will set { draft: true, milestones: false, projects: true } correctly | validators/stale/metadata_drafts_true_milestones_false_projects_true_pass |
+| validators/stale.test.js::metadata queries will set { draft: true, milestones: true, projects: false } correctly | validators/stale/metadata_drafts_true_milestones_true_projects_false_pass |
+| validators/stale.test.js::metadata queries will set { draft: false, milestones: false, projects: true } correctly | validators/stale/metadata_drafts_false_milestones_false_projects_true_pass |
+| validators/stale.test.js::metadata queries will set { draft: true, milestones: false, projects: false } correctly | validators/stale/metadata_drafts_true_milestones_false_projects_false_pass |
+| validators/stale.test.js::metadata queries will set { draft: false, milestones: true, projects: false } correctly | validators/stale/metadata_drafts_false_milestones_true_projects_false_pass |
+| validators/stale.test.js::metadata queries will set { draft: false, milestones: false, projects: false } correctly | validators/stale/metadata_drafts_false_milestones_false_projects_false_pass |
 | validators/stale.test.js::will set label matches and ignores correctly | validators/stale/label_match_and_ignore_pass |
 | validators/stale.test.js::will set label matches correctly | validators/stale/label_match_pass |
 | validators/stale.test.js::will set label ignores correctly | validators/stale/label_ignore_pass |
@@ -327,6 +327,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/options_processor/options/jira.test.js::return pass if input meets the criteria | validators/jira/ticket_found_pass |
 | validators/options_processor/options/jira.test.js::return fail if input doesn't meet the regex criteria | validators/jira/regex_no_match_fail |
 | validators/options_processor/options/jira.test.js::return fail if JIRA Ticket ID couldn't be found | validators/jira/ticket_not_found_fail |
+| validators/options_processor/options/jira.test.js::return fail if JIRA Ticket ID couldn't be found | validators/jira/ticket_not_found_fail (the second test of this title is identical to the first) |
 | filters/and.test.js::should run subtasks | filters/and/subtask_fails_fail |
 | filters/and.test.js::should return output of second task if first fails | filters/and/second_task_passes_first_fails_fail |
 | filters/and.test.js::should return output of first task to pass when multiple are given | filters/and/all_tasks_pass |
@@ -450,7 +451,11 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the end of string works properly | actions/annotations/at_end_of_text_replaced |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::@@annotation is replaced, prepending @ remains | actions/annotations/double_at_prefix_kept |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::replaces special annotation anywhere in the text | actions/annotations/inside_word_replaced |
-| actions/labels.test.js::check that close is called for %s events | actions/labels/add_appends_to_existing_pass, actions/labels/add_issues_event_pass, actions/labels/add_issue_comment_event_pass (pull_request, issues, issue_comment); schedule: actions/labels/schedule_event_add_pass; undefined: not observable: a delivered webhook always has an event name |
+| actions/labels.test.js::check that close is called for undefined events | actions/labels/add_appends_to_existing_pass (the JS helper defaults the event to pull_request, so this case is the pull_request one) |
+| actions/labels.test.js::check that close is called for pull_request events | actions/labels/add_appends_to_existing_pass |
+| actions/labels.test.js::check that close is called for issues events | actions/labels/add_issues_event_pass |
+| actions/labels.test.js::check that close is called for issue_comment events | actions/labels/add_issue_comment_event_pass |
+| actions/labels.test.js::check that close is called for schedule events | actions/labels/schedule_event_add_pass |
 | actions/labels.test.js::check that replace replaces existing labels | actions/labels/replace_replaces_existing_pass |
 | actions/labels.test.js::check that add appends to existing labels | actions/labels/add_appends_to_existing_pass |
 | actions/labels.test.js::check that delete removes from existing labels | actions/labels/delete_removes_from_existing_pass, actions/labels/special_characters_in_names_pass |
@@ -464,11 +469,18 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/labels.test.js::check that issues from scheduler are labelled | actions/labels/schedule_issues_labeled_pass |
 | actions/labels.test.js::check that labels from scheduler are deleted | actions/labels/schedule_labels_deleted_pass |
 | actions/labels.test.js::check that labels from scheduler are set | actions/labels/schedule_labels_set_pass |
-| actions/assign.test.js::check that assign is called for %s events | actions/assign/empty_assignees_pull_request_pass, actions/assign/empty_assignees_issues_pass, actions/assign/empty_assignees_issue_comment_pass (pull_request, issues, issue_comment); undefined: not observable: a delivered webhook always has an event name |
+| actions/assign.test.js::check that assign is called for undefined events | actions/assign/empty_assignees_pull_request_pass (the JS helper defaults the event to pull_request, so this case is the pull_request one) |
+| actions/assign.test.js::check that assign is called for pull_request events | actions/assign/empty_assignees_pull_request_pass |
+| actions/assign.test.js::check that assign is called for issues events | actions/assign/empty_assignees_issues_pass |
+| actions/assign.test.js::check that assign is called for issue_comment events | actions/assign/empty_assignees_issue_comment_pass |
 | actions/assign.test.js::check that assignees are added when afterValidate is called with proper parameter | actions/assign/assignees_added_pass |
 | actions/assign.test.js::check that creator is added when assignee is @author or @sender or @bot | actions/assign/annotations_author_sender_bot_pass |
 | actions/assign.test.js::check only authorized users are added as assignee  | actions/assign/only_authorized_assignees_pass, actions/assign/no_authorized_assignees_pass, actions/assign/check_user_special_characters_encoded |
-| actions/close.test.js::check that close is called for %s events | actions/close/pull_request_closed_pass, actions/close/issues_event_closed_pass, actions/close/issue_comment_event_closed_pass (pull_request, issues, issue_comment); schedule: actions/close/schedule_event_closed_pass; undefined: not observable: a delivered webhook always has an event name |
+| actions/close.test.js::check that close is called for undefined events | actions/close/pull_request_closed_pass (the JS helper defaults the event to pull_request, so this case is the pull_request one) |
+| actions/close.test.js::check that close is called for pull_request events | actions/close/pull_request_closed_pass |
+| actions/close.test.js::check that close is called for issues events | actions/close/issues_event_closed_pass |
+| actions/close.test.js::check that close is called for issue_comment events | actions/close/issue_comment_event_closed_pass |
+| actions/close.test.js::check that close is called for schedule events | actions/close/schedule_event_closed_pass |
 | actions/close.test.js::check that issue is closed | actions/close/pull_request_closed_pass, actions/close/write_failure_crash (BUG-012) |
 | actions/close.test.js::check that issues from scheduler are closed | actions/close/schedule_three_issues_closed_pass |
 | actions/request_review.test.js::check that user is requested a review if user is an collaborator | actions/request_review/collaborator_requested_pass, actions/request_review/request_rejected_swallowed_pass |
@@ -478,7 +490,10 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/request_review.test.js::that requested teams are not requested again | actions/request_review/requested_team_not_requested_again_pass |
 | actions/request_review.test.js::that requested team reviewers are added | actions/request_review/team_reviewers_added_pass (BUG-013) |
 | actions/merge.test.js::check that merge is called for status events | actions/merge/status_event_pass |
-| actions/merge.test.js::check that merge is called for %s events | actions/merge/pull_request_review_event_pass, actions/merge/check_suite_event_pass, actions/merge/issue_comment_event_pass (pull_request_review, check_suite, issue_comment), actions/merge/pull_request_event_pass (the default pull_request event of the JS helper); undefined: not observable: a delivered webhook always has an event name |
+| actions/merge.test.js::check that merge is called for undefined events | actions/merge/pull_request_event_pass (the JS helper defaults the event to pull_request) |
+| actions/merge.test.js::check that merge is called for pull_request_review events | actions/merge/pull_request_review_event_pass |
+| actions/merge.test.js::check that merge is called for check_suite events | actions/merge/check_suite_event_pass |
+| actions/merge.test.js::check that merge is called for issue_comment events | actions/merge/issue_comment_event_pass |
 | actions/merge.test.js::check that merge is not called if PR is in a blocked state | actions/merge/blocked_state_not_merged_pass |
 | actions/merge.test.js::check that merge is not called if PR is closed | actions/merge/closed_pull_request_not_merged_pass |
 | actions/merge.test.js::check that merge is not called if PR has not been merged | actions/merge/already_merged_not_merged_pass |
@@ -645,5 +660,6 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | metaData.test.js::#serialize | the serialized meta data is the last line of every check run text: interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
 | metaData.test.js::#exists | not observable: MetaData.exists has no caller in lib/ |
 | scheduler/test.js::Schedules intervals for a repository gets a page of repositories | scheduler/installation_created_schedules_repositories_pass, scheduler/installations_paginated_repository_scheduled_once_pass, scheduler/repositories_paginated_each_scheduled_pass, scheduler/first_run_at_startup_disable_delay_true_pass, scheduler/installation_repositories_added_schedules_new_repository_pass |
+| __tests__/e2e/smoke.test.js::smoke tests that mergeable run properly for an PR | e2e/smoke_title |
 | (no JS test) lib/cache/cache.js provider selection, TTL, Redis connection | cache/* (see the rows of configuration.test.js::check config cache); CACHE_MEMORY_MAX: BUG-030, the app exits at startup, no scenario; the Redis expiry and refresh threshold are server time and not scenario-observable |
 | (no JS test) index.js ENABLE_METRICS_ENDPOINT / ENABLE_GITHUB_RATELIMIT_ENDPOINT, lib/utils/githubRateLimitEndpoint.js, lib/mergeable.js statEventReceived, Probot webhook endpoint and /ping | runtime/metrics/*, runtime/ratelimit/*, runtime/webhook/*, runtime/ping/* |
