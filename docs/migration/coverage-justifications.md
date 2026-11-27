@@ -42,3 +42,8 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/actions/handlebars/populateTemplate.js:24-25 — the catch around `new Date(str)` in the formatDate helper: the Date constructor does not throw for a string (an unparsable one gives an Invalid Date)
 - lib/actions/handlebars/populateTemplate.js:23 (branch) — the arm of that catch, same reason
 - lib/configuration/configuration.js:191-192 — `Configuration.getCache`: nothing calls it (the settings module uses its own getCache, lib/settings/settings.js:86 and 134)
+- lib/filters/filter.js:18-19 — the base `filter`: every registered filter (and, author, baseRef, not, or, payload, repository) overrides it
+- lib/filters/filter.js:23-24 — the missing-supportedSettings guard: every registered filter sets supportedSettings in its constructor (and, not, or and payload to `{}`, which is truthy)
+- lib/filters/filter.js:22 (branch) — the throwing arm of that guard, same reason
+- lib/filters/options_processor/options.js:40 — the unsupported-option error: only the and, not and or filters set supportedOptions, and they never call this processor (they use filters/lib/logicalConnectiveValidatorProcessor.js); the filters that do (author, baseRef and payload through Filter.processOptions, repository through topics.js and name.js) pass an undefined supportedOptions
+- lib/filters/options_processor/options.js:39 (branch) — the true arm of the same check, same reason
