@@ -1,0 +1,488 @@
+# Handlebars corpus: handlebars.compile(template)(context) with handlebars 4
+# and mergeable's helpers (lib/actions/handlebars/populateTemplate.js).
+# Output: the rendered string or {error: true}. formatDate without a string
+# uses the frozen clock (MERGEABLE_TEST_NOW, see xtask corpora).
+#
+# Edge cases first, then seeds: the default templates of
+# lib/configuration/lib/consts.js and every template of the scenarios and of
+# the reference's unit tests, rendered with one shared validation context.
+# The seeds are a snapshot taken by a one-off extraction (not committed);
+# maintain this file by hand.
+
+- id: "escape-all-special"
+  template: "{{v}}"
+  context: {"v":"&<>\"'`="}
+- id: "triple-stash-raw"
+  template: "{{{v}}}"
+  context: {"v":"&<>\"'`="}
+- id: "ampersand-raw"
+  template: "{{&v}}"
+  context: {"v":"<b>"}
+- id: "escape-number"
+  template: "{{v}}"
+  context: {"v":1.5}
+- id: "zero"
+  template: "{{v}}"
+  context: {"v":0}
+- id: "false"
+  template: "{{v}}"
+  context: {"v":false}
+- id: "null"
+  template: "[{{v}}]"
+  context: {"v":null}
+- id: "missing"
+  template: "[{{v}}]"
+  context: {}
+- id: "array-value"
+  template: "{{v}}"
+  context: {"v":["a","b"]}
+- id: "object-value"
+  template: "{{v}}"
+  context: {"v":{"a":1}}
+- id: "nested-path"
+  template: "{{a.b.c}}"
+  context: {"a":{"b":{"c":"x"}}}
+- id: "slash-path"
+  template: "{{a/b}}"
+  context: {"a":{"b":"x"}}
+- id: "missing-parent"
+  template: "[{{a.b.c}}]"
+  context: {}
+- id: "segment-literal"
+  template: "{{[weird key]}}"
+  context: {"weird key":"x"}
+- id: "array-index"
+  template: "{{a.[1]}}"
+  context: {"a":["x","y"]}
+- id: "array-length"
+  template: "{{a.length}}"
+  context: {"a":["x","y"]}
+- id: "string-length"
+  template: "{{a.length}}"
+  context: {"a":"abc"}
+- id: "this"
+  template: "{{#each a}}{{this}},{{/each}}"
+  context: {"a":[1,"b",true]}
+- id: "each-object"
+  template: "{{#each a}}{{@key}}={{this}};{{/each}}"
+  context: {"a":{"2":2,"x":1,"y":3}}
+- id: "each-index-first-last"
+  template: "{{#each a}}{{@index}}{{#if @first}}F{{/if}}{{#if @last}}L{{/if}} {{/each}}"
+  context: {"a":["x","y","z"]}
+- id: "each-empty-else"
+  template: "{{#each a}}x{{else}}empty{{/each}}"
+  context: {"a":[]}
+- id: "each-parent"
+  template: "{{#each a}}{{../p}}{{this}}{{/each}}"
+  context: {"a":[1,2],"p":"-"}
+- id: "if-zero"
+  template: "{{#if v}}t{{else}}f{{/if}}"
+  context: {"v":0}
+- id: "if-empty-array"
+  template: "{{#if v}}t{{else}}f{{/if}}"
+  context: {"v":[]}
+- id: "if-empty-object"
+  template: "{{#if v}}t{{else}}f{{/if}}"
+  context: {"v":{}}
+- id: "if-string"
+  template: "{{#if v}}t{{else}}f{{/if}}"
+  context: {"v":"0"}
+- id: "unless"
+  template: "{{#unless v}}u{{/unless}}"
+  context: {"v":false}
+- id: "with"
+  template: "{{#with a}}{{b}}{{/with}}"
+  context: {"a":{"b":"x"}}
+- id: "lookup-helper"
+  template: "{{lookup a 1}}"
+  context: {"a":["x","y"]}
+- id: "inverse-section"
+  template: "{{^v}}none{{/v}}"
+  context: {"v":[]}
+- id: "section-object"
+  template: "{{#v}}{{a}}{{/v}}"
+  context: {"v":{"a":"x"}}
+- id: "section-array"
+  template: "{{#v}}{{this}}{{/v}}"
+  context: {"v":[1,2]}
+- id: "last-inverse-in-each"
+  template: "{{#each a}}{{this}}{{^@last}}, {{/@last}}{{/each}}"
+  context: {"a":["x","y"]}
+- id: "whitespace-control"
+  template: "a {{~v~}} b"
+  context: {"v":"x"}
+- id: "comment"
+  template: "a{{! c }}b{{!-- {{x}} --}}c"
+  context: {}
+- id: "escaped-mustache"
+  template: "\\{{v}} {{v}}"
+  context: {"v":"x"}
+- id: "standalone-block-lines"
+  template: "a\n{{#if v}}\nb\n{{/if}}\nc"
+  context: {"v":true}
+- id: "crlf-standalone"
+  template: "a\r\n{{#if v}}\r\nb\r\n{{/if}}\r\nc"
+  context: {"v":true}
+- id: "unknown-helper-with-argument"
+  template: "{{nope v}}"
+  context: {"v":"x"}
+- id: "unknown-helper-without-argument"
+  template: "[{{nope}}]"
+  context: {}
+- id: "unknown-block-helper"
+  template: "[{{#nope}}x{{/nope}}]"
+  context: {}
+- id: "unknown-block-helper-with-value"
+  template: "{{#nope}}x{{/nope}}"
+  context: {"nope":true}
+- id: "unknown-block-helper-with-argument"
+  template: "{{#nope v}}x{{/nope}}"
+  context: {"v":1}
+- id: "missing-partial"
+  template: "{{> p}}"
+  context: {}
+- id: "raw-block-unknown"
+  template: "{{{{raw}}}}{{x}}{{{{/raw}}}}"
+  context: {}
+- id: "unclosed-block"
+  template: "{{#if v}}x"
+  context: {"v":true}
+- id: "mismatched-block"
+  template: "{{#if v}}x{{/each}}"
+  context: {"v":true}
+- id: "empty-mustache"
+  template: "{{}}"
+  context: {}
+- id: "unclosed-mustache"
+  template: "{{v"
+  context: {"v":"x"}
+- id: "prototype-constructor"
+  template: "[{{constructor}}]"
+  context: {}
+- id: "prototype-proto"
+  template: "[{{__proto__}}]"
+  context: {}
+- id: "prototype-to-string"
+  template: "[{{toString}}]"
+  context: {}
+- id: "own-constructor-property"
+  template: "{{constructor}}"
+  context: {"constructor":"x"}
+- id: "log-helper"
+  template: "a{{log \"x\"}}b"
+  context: {}
+- id: "string-literal-argument"
+  template: "{{toUpperCase \"abc\"}}"
+  context: {}
+- id: "number-literal-argument"
+  template: "{{#ifEquals 1 1}}eq{{else}}ne{{/ifEquals}}"
+  context: {}
+- id: "helper-hash-ignored"
+  template: "{{toUpperCase v x=1}}"
+  context: {"v":"a"}
+- id: "subexpression"
+  template: "{{statusIcon (toUpperCase v)}}"
+  context: {"v":"pass"}
+- id: "breaklines"
+  template: "{{breaklines v}}"
+  context: {"v":"a\nb\r\nc\rd\n\ne <b>"}
+- id: "breaklines-triple"
+  template: "{{{breaklines v}}}"
+  context: {"v":"a\n<b>"}
+- id: "breaklines-missing"
+  template: "[{{breaklines v}}]"
+  context: {}
+- id: "to-upper-case"
+  template: "{{toUpperCase v}}"
+  context: {"v":"straße ı"}
+- id: "to-upper-case-missing"
+  template: "{{toUpperCase v}}"
+  context: {}
+- id: "to-upper-case-number"
+  template: "{{toUpperCase v}}"
+  context: {"v":1}
+- id: "to-upper-case-escaped"
+  template: "{{toUpperCase v}}"
+  context: {"v":"<a>"}
+- id: "format-date-string"
+  template: "{{formatDate v}}"
+  context: {"v":"2024-01-01T13:05:59Z"}
+- id: "format-date-no-argument"
+  template: "{{formatDate}}"
+  context: {}
+- id: "format-date-missing"
+  template: "[{{formatDate v}}]"
+  context: {}
+- id: "format-date-number"
+  template: "{{formatDate v}}"
+  context: {"v":0}
+- id: "format-date-invalid"
+  template: "{{formatDate v}}"
+  context: {"v":"not a date"}
+- id: "format-date-object"
+  template: "{{formatDate v}}"
+  context: {"v":{}}
+- id: "display-settings"
+  template: "{{displaySettings v}}"
+  context: {"v":{"regex":"<a>&","n":[1,null]}}
+- id: "display-settings-raw"
+  template: "{{{displaySettings v}}}"
+  context: {"v":{"regex":"<a>&"}}
+- id: "display-settings-missing"
+  template: "[{{displaySettings v}}]"
+  context: {}
+- id: "display-settings-string"
+  template: "{{{displaySettings v}}}"
+  context: {"v":"x\"y"}
+- id: "if-equals-strings"
+  template: "{{#ifEquals v \"fail\"}}y{{else}}n{{/ifEquals}}"
+  context: {"v":"fail"}
+- id: "if-equals-loose-types"
+  template: "{{#ifEquals v \"1\"}}y{{else}}n{{/ifEquals}}"
+  context: {"v":1}
+- id: "if-equals-without-block"
+  template: "{{ifEquals v v}}"
+  context: {"v":1}
+- id: "status-icon-all"
+  template: "{{statusIcon \"pass\"}} {{statusIcon \"fail\"}} {{statusIcon \"error\"}} {{statusIcon \"info\"}}"
+  context: {}
+- id: "status-icon-unknown"
+  template: "{{statusIcon v}}"
+  context: {"v":"<x>"}
+- id: "status-icon-missing"
+  template: "{{statusIcon v}}"
+  context: {}
+- id: "unicode"
+  template: "{{v}} 日本"
+  context: {"v":"😀 é"}
+- id: "special-annotation-text-untouched"
+  template: "@author {{v}}"
+  context: {"v":"x"}
+
+# Seeds share one validation context (a validation result merged over a
+# pull request payload, as populateTemplate renders it).
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_PASS.summary)
+- id: "seed-001"
+  template: "All the validators have returned 'pass'! \n Here are some stats of the run: \n {{validationCount}} validations were run"
+  context: &validation {"title":"[WIP] Test3","body":"Closes #1\n<b>bold</b> & 'quoted'","number":49,"created_at":"2019-05-04T19:46:32Z","completed_at":"2024-06-15T19:14:00Z","status":"fail","name":"title","validationStatus":"fail","validationCount":3,"passCount":1,"failCount":1,"errorCount":1,"failures":[{"name":"title"},{"name":"label"}],"validationSuites":[{"name":"title","status":"fail","validations":[{"status":"fail","description":"title must exclude 'wip'","details":{"input":"[WIP] Test3","settings":{"must_exclude":{"regex":"wip"}}}}]},{"name":"label","status":"pass","validations":[{"status":"pass","description":"label does not include \"wip\"","details":{"input":["bug","ui"],"settings":{"must_exclude":{"regex":"wip"}}}}]},{"name":"size","status":"error","validations":[{"status":"error","description":"size <error>","details":{"input":null,"settings":{"max":{"count":1}},"error":"Failed to fetch & parse"}}]}]}
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_FAIL.title)
+- id: "seed-002"
+  template: "{{failCount}}/{{validationCount}} Fail(s): {{#each failures}} {{toUpperCase name}}{{^@last}}, {{/@last}}{{/each}}"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_FAIL.summary)
+- id: "seed-003"
+  template: "### Status: {{toUpperCase validationStatus}}\n\n        Here are some stats of the run:\n        {{validationCount}} validations were run.\n        {{passCount}} PASSED\n        {{failCount}} FAILED\n      "
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_FAIL.text)
+- id: "seed-004"
+  template: "{{#each validationSuites}}\n#### {{{statusIcon status}}} Validator: {{toUpperCase name}}\n{{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***\n       Input : {{{details.input}}}\n       Settings : {{{displaySettings details.settings}}}\n       {{/each}}\n{{/each}}"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_ERROR.summary)
+- id: "seed-005"
+  template: "### Status: {{toUpperCase validationStatus}}\n      Some or All of the validators have returned 'error' status, please check below for details\n      \n      Here are some stats of the run: \n      {{validationCount}} validations were run. \n      {{passCount}} ***PASSED***\n      {{failCount}} ***FAILED***\n      {{errorCount}} ***ERRORED***"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_ERROR.text)
+- id: "seed-006"
+  template: "{{#each validationSuites}}\n#### {{{statusIcon status}}} Validator: {{toUpperCase name}}\nStatus {{toUpperCase status}}\n{{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***\n       Input : {{{details.input}}}\n       Settings : {{{displaySettings details.settings}}}\n       {{#if details.error}}\n       Error : {{{details.error}}}\n       {{/if}}\n       {{/each}}\n{{/each}}"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_ISSUES_PASS.body)
+- id: "seed-007"
+  template: "All the validators have returned 'pass'! \n Here are some stats of the run: \n {{validationCount}} validations were run"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_ISSUES_FAIL.body)
+- id: "seed-008"
+  template: "### We found some failed validations in your Issue\n{{#each validationSuites}}\n{{#ifEquals status \"fail\"}}\n#### {{{statusIcon status}}} Validator: {{toUpperCase name}}\n{{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***\nInput : {{{details.input}}}\nSettings : {{{displaySettings details.settings}}}\n{{/each}}\n{{/ifEquals}}\n{{/each}}"
+  context: *validation
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_ISSUES_ERROR.body)
+- id: "seed-009"
+  template: "### We found some error in your mergeable configuration\n{{#each validationSuites}}\n{{#ifEquals status \"error\"}}\n#### {{{statusIcon status}}} Validator: {{toUpperCase name}}\n{{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***\nInput : {{{details.input}}}\nSettings : {{{displaySettings details.settings}}}\n{{#if details.error}}\nError : {{{details.error}}}\n{{/if}}\n{{/each}}\n{{/ifEquals}}\n{{/each}}\n        "
+  context: *validation
+
+# harness/scenarios/actions/action/comment_pull_request_review_unsupported_pass.yml
+- id: "seed-010"
+  template: "reviewed: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/action/comment_wildcard_pull_request_labeled_pass.yml
+- id: "seed-011"
+  template: "labeled: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/action/get_actionables_pull_request_comment_pass.yml
+- id: "seed-012"
+  template: "one comment: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/checks/fail_payload_text_metadata_fail.yml
+- id: "seed-013"
+  template: "Your run has returned the following status: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/checks/format_date_without_argument_uses_now_pass.yml
+- id: "seed-014"
+  template: "now {{formatDate}}"
+  context: *validation
+
+# harness/scenarios/actions/checks/format_date_without_argument_uses_now_pass.yml
+- id: "seed-015"
+  template: "missing [{{formatDate no_such_field}}]"
+  context: *validation
+
+# harness/scenarios/actions/checks/special_annotations_replaced_pass.yml
+- id: "seed-016"
+  template: "@author @sender @bot @repository @action {{formatDate created_at}} , completed!"
+  context: *validation
+
+# harness/scenarios/actions/checks/special_annotations_replaced_pass.yml
+- id: "seed-017"
+  template: "@author @sender @bot @repository @action {{formatDate created_at}} , summary"
+  context: *validation
+
+# harness/scenarios/actions/checks/special_annotations_replaced_pass.yml
+- id: "seed-018"
+  template: "@author @sender @bot @repository @action {{formatDate created_at}} , text"
+  context: *validation
+
+# harness/scenarios/actions/comment/app_name_env_changes_bot_login_pass.yml
+- id: "seed-019"
+  template: "@bot says: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/comment/error_comment_replaces_old_error_comment_fail.yml
+- id: "seed-020"
+  template: "Failing {{toUpperCase no_such_field}}"
+  context: *validation
+
+# harness/scenarios/actions/comment/schedule_event_skips_error_comment_cleanup_pass.yml
+- id: "seed-021"
+  template: "Stale: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/actions/comment/special_annotations_replaced_pass.yml
+- id: "seed-022"
+  template: "@author @sender @bot @repository @action {{formatDate created_at}} , do something!"
+  context: *validation
+
+# harness/scenarios/actions/merge/commit_message_not_html_escaped_pass.yml
+- id: "seed-023"
+  template: "{{{ body }}}"
+  context: *validation
+
+# harness/scenarios/actions/merge/commit_title_and_message_templated_pass.yml
+- id: "seed-024"
+  template: "{{{ title }}} (#{{{ number }}})"
+  context: *validation
+
+# harness/scenarios/docs/actions/checks/example_error.yml
+- id: "seed-025"
+  template: "### Status: {{toUpperCase validationStatus}}\nSome or All of the validators have returned 'error' status, please check below for details\nHere are some stats of the run: \\n {{validationCount}} validations were run.\n{{passCount}} ***PASSED***\n{{failCount}} ***FAILED***\n{{errorCount}} ***ERRORED***\n"
+  context: *validation
+
+# harness/scenarios/docs/actions/checks/example_error.yml
+- id: "seed-026"
+  template: "{{#each validationSuites}} #### {{{statusIcon status}}} Validator: {{toUpperCase name}} Status {{toUpperCase status}} {{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}*** Input : {{{details.input}}} Settings : {{{displaySettings details.settings}}} {{#if details.error}} Error : {{{details.error}}} {{/if}} {{/each}} {{/each}}"
+  context: *validation
+
+# harness/scenarios/docs/actions/checks/example_fail.yml
+- id: "seed-027"
+  template: "### Status: {{toUpperCase validationStatus}}\n     Here are some stats of the run:\n     {{validationCount}} validations were run.\n     {{passCount}} PASSED\n     {{failCount}} FAILED\n"
+  context: *validation
+
+# harness/scenarios/docs/actions/checks/example_fail.yml
+- id: "seed-028"
+  template: "{{#each validationSuites}}\n #### {{{statusIcon status}}} Validator: {{toUpperCase name}}\n {{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***\n Input : {{{details.input}}}\n Settings : {{{displaySettings details.settings}}}\n {{/each}}\n {{/each}}"
+  context: *validation
+
+# harness/scenarios/docs/actions/comment/example.yml
+- id: "seed-029"
+  template: "Your very long comment can go here. Annotations are replaced: - @author - @sender - @bot - @repository - @action - {{formatDate}} # today's date and time - {{formatDate created_at}} # PR/issue creation date and time - {{title}} # PR/issue title - {{body}} # PR/issue description\n"
+  context: *validation
+
+# harness/scenarios/validators/stale/days_of_week_option_pass.yml
+- id: "seed-030"
+  template: "Sunday: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/days_of_week_option_pass.yml
+- id: "seed-031"
+  template: "Monday: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/hours_between_option_pass.yml
+- id: "seed-032"
+  template: "7 to 17: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/hours_between_option_pass.yml
+- id: "seed-033"
+  template: "9 to 17: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/hours_between_option_pass.yml
+- id: "seed-034"
+  template: "1 to 7: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/time_zone_option_pass.yml
+- id: "seed-035"
+  template: "tz only: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/time_zone_option_pass.yml
+- id: "seed-036"
+  template: "tz and Sunday: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/time_zone_option_pass.yml
+- id: "seed-037"
+  template: "UTC and Sunday: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/type_issues_only_pass.yml
+- id: "seed-038"
+  template: "found: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/type_issues_only_pass.yml
+- id: "seed-039"
+  template: "none found: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/unsupported_types_ignored_pass.yml
+- id: "seed-040"
+  template: "junk types: {{validationStatus}}"
+  context: *validation
+
+# harness/scenarios/validators/stale/unsupported_types_ignored_pass.yml
+- id: "seed-041"
+  template: "junk and issues: {{validationStatus}}"
+  context: *validation
+
+# reference/mergeable/__tests__/unit/actions/checks.test.js
+- id: "seed-042"
+  template: "Your run has returned the following status: {{status}}"
+  context: *validation
+
+# reference/mergeable/__tests__/unit/actions/checks.test.js
+- id: "seed-043"
+  template: "@author @sender @bot @repository @action {{formatDate completed_at}} , completed!"
+  context: *validation
+
+# reference/mergeable/__tests__/unit/actions/checks.test.js
+- id: "seed-044"
+  template: "@author @sender @bot @repository @action {{formatDate completed_at}} , summary"
+  context: *validation
+
+# reference/mergeable/__tests__/unit/actions/checks.test.js
+- id: "seed-045"
+  template: "@author @sender @bot @repository @action {{formatDate completed_at}} , text"
+  context: *validation

@@ -1,0 +1,344 @@
+{"id":"lookbehind-positive","input":{"flags":"","input":"cost $42","pattern":"(?<=\\$)\\d+"},"output":{"matched":true,"groups":["42"]}}
+{"id":"lookbehind-negative-annotation","input":{"flags":"","input":"\\@author and @author","pattern":"(?<!\\\\)@author"},"output":{"matched":true,"groups":["@author"]}}
+{"id":"lookbehind-negative-only-escaped","input":{"flags":"","input":"only \\@author","pattern":"(?<!\\\\)@author"},"output":{"matched":false,"groups":[]}}
+{"id":"lookbehind-variable-length","input":{"flags":"","input":"aaab","pattern":"(?<=a+)b"},"output":{"matched":true,"groups":["b"]}}
+{"id":"named-groups","input":{"flags":"","input":"released 2024-01","pattern":"(?<year>\\d{4})-(?<month>\\d{2})"},"output":{"matched":true,"groups":["2024-01","2024","01"]}}
+{"id":"named-backreference","input":{"flags":"","input":"say \"hi' there\"","pattern":"(?<quote>['\"]).*?\\k<quote>"},"output":{"matched":true,"groups":["\"hi' there\"","\""]}}
+{"id":"duplicate-group-names","input":{"flags":"","input":"b","pattern":"(?<n>a)|(?<n>b)"},"output":{"error":true}}
+{"id":"k-escape-without-named-groups","input":{"flags":"","input":"k<x>","pattern":"\\k<x>"},"output":{"matched":true,"groups":["k<x>"]}}
+{"id":"k-escape-without-named-groups-u","input":{"flags":"u","input":"k<x>","pattern":"\\k<x>"},"output":{"error":true}}
+{"id":"backreference","input":{"flags":"","input":"hello","pattern":"(\\w)\\1"},"output":{"matched":true,"groups":["ll","l"]}}
+{"id":"backreference-to-unset-group","input":{"flags":"","input":"b","pattern":"(a)?b\\1"},"output":{"matched":true,"groups":["b",null]}}
+{"id":"forward-reference","input":{"flags":"","input":"aa","pattern":"\\1(a)"},"output":{"matched":true,"groups":["a","a"]}}
+{"id":"octal-escape-without-groups","input":{"flags":"","input":"\u0001","pattern":"\\1"},"output":{"matched":true,"groups":["\u0001"]}}
+{"id":"backreference-8-annex-b","input":{"flags":"","input":"8","pattern":"\\8"},"output":{"matched":true,"groups":["8"]}}
+{"id":"nonparticipating-alternative","input":{"flags":"","input":"b","pattern":"(a)|(b)"},"output":{"matched":true,"groups":["b",null,"b"]}}
+{"id":"empty-pattern","input":{"flags":"","input":"anything","pattern":""},"output":{"matched":true,"groups":[""]}}
+{"id":"flag-i-ascii","input":{"flags":"i","input":"[WIP] x","pattern":"wip"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"flag-none-case-sensitive","input":{"flags":"","input":"[WIP] x","pattern":"wip"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-i-long-s-without-u","input":{"flags":"i","input":"ſ","pattern":"s"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-iu-long-s","input":{"flags":"iu","input":"ſ","pattern":"s"},"output":{"matched":true,"groups":["ſ"]}}
+{"id":"flag-i-kelvin-without-u","input":{"flags":"i","input":"K","pattern":"k"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-iu-kelvin","input":{"flags":"iu","input":"K","pattern":"k"},"output":{"matched":true,"groups":["K"]}}
+{"id":"flag-i-sharp-s","input":{"flags":"i","input":"STRASSE","pattern":"straße"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-i-dotted-capital-i","input":{"flags":"i","input":"İ","pattern":"i"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-i-greek-sigma","input":{"flags":"i","input":"Σς","pattern":"σ"},"output":{"matched":true,"groups":["Σ"]}}
+{"id":"flag-iu-word-class-long-s","input":{"flags":"iu","input":"ſ","pattern":"^\\w$"},"output":{"matched":true,"groups":["ſ"]}}
+{"id":"flag-i-word-class-long-s","input":{"flags":"i","input":"ſ","pattern":"^\\w$"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-m-anchors","input":{"flags":"m","input":"a\nb\nc","pattern":"^b$"},"output":{"matched":true,"groups":["b"]}}
+{"id":"flag-none-anchors-multiline-input","input":{"flags":"","input":"a\nb\nc","pattern":"^b$"},"output":{"matched":false,"groups":[]}}
+{"id":"dollar-before-trailing-newline","input":{"flags":"","input":"a\n","pattern":"a$"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-m-crlf","input":{"flags":"m","input":"a\r\nb\r\nc","pattern":"^b$"},"output":{"matched":true,"groups":["b"]}}
+{"id":"flag-s-dot-newline","input":{"flags":"s","input":"a\nc","pattern":"a.c"},"output":{"matched":true,"groups":["a\nc"]}}
+{"id":"dot-excludes-newline","input":{"flags":"","input":"a\nc","pattern":"a.c"},"output":{"matched":false,"groups":[]}}
+{"id":"dot-excludes-line-separator","input":{"flags":"","input":"a c","pattern":"a.c"},"output":{"matched":false,"groups":[]}}
+{"id":"negated-empty-class-any","input":{"flags":"","input":"a\nc","pattern":"a[^]c"},"output":{"matched":true,"groups":["a\nc"]}}
+{"id":"empty-class-never","input":{"flags":"","input":"ac","pattern":"a[]c"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-u-astral-dot","input":{"flags":"u","input":"😀","pattern":"^.$"},"output":{"matched":true,"groups":["😀"]}}
+{"id":"astral-dot-without-u","input":{"flags":"","input":"😀","pattern":"^.$"},"output":{"matched":false,"groups":[]}}
+{"id":"astral-two-dots-without-u","input":{"flags":"","input":"😀","pattern":"^..$"},"output":{"matched":true,"groups":["😀"]}}
+{"id":"astral-class-without-u","input":{"flags":"","input":"😀","pattern":"^[😀]$"},"output":{"matched":false,"groups":[]}}
+{"id":"astral-class-u","input":{"flags":"u","input":"😀","pattern":"^[😀]$"},"output":{"matched":true,"groups":["😀"]}}
+{"id":"code-point-escape-u","input":{"flags":"u","input":"😀","pattern":"\\u{1F600}"},"output":{"matched":true,"groups":["😀"]}}
+{"id":"code-point-escape-without-u","input":{"flags":"","input":"uu","pattern":"\\u{2}"},"output":{"matched":true,"groups":["uu"]}}
+{"id":"property-escape-u","input":{"flags":"u","input":"日本語","pattern":"^\\p{L}+$"},"output":{"matched":true,"groups":["日本語"]}}
+{"id":"property-escape-script-u","input":{"flags":"u","input":"abc α","pattern":"\\p{Script=Greek}"},"output":{"matched":true,"groups":["α"]}}
+{"id":"property-escape-without-u","input":{"flags":"","input":"p{L}","pattern":"\\p{L}"},"output":{"matched":true,"groups":["p{L}"]}}
+{"id":"property-escape-unknown-u","input":{"flags":"u","input":"x","pattern":"\\p{Nope}"},"output":{"error":true}}
+{"id":"flag-v-set-difference","input":{"flags":"v","input":"ÄBC","pattern":"^[\\p{L}--[a-z]]+$"},"output":{"matched":true,"groups":["ÄBC"]}}
+{"id":"flag-v-and-u","input":{"flags":"uv","input":"a","pattern":"a"},"output":{"error":true}}
+{"id":"flag-g-exec-once","input":{"flags":"g","input":"foo","pattern":"o"},"output":{"matched":true,"groups":["o"]}}
+{"id":"flag-y-sticky","input":{"flags":"y","input":"foo","pattern":"o"},"output":{"matched":false,"groups":[]}}
+{"id":"flag-d-indices","input":{"flags":"d","input":"foo","pattern":"o"},"output":{"matched":true,"groups":["o"]}}
+{"id":"flag-unknown","input":{"flags":"x","input":"a","pattern":"a"},"output":{"error":true}}
+{"id":"flag-duplicate","input":{"flags":"ii","input":"a","pattern":"a"},"output":{"error":true}}
+{"id":"flag-uppercase","input":{"flags":"I","input":"a","pattern":"a"},"output":{"error":true}}
+{"id":"unicode-digit-not-in-d","input":{"flags":"","input":"٣","pattern":"^\\d$"},"output":{"matched":false,"groups":[]}}
+{"id":"unicode-space-in-s","input":{"flags":"","input":" ","pattern":"^\\s$"},"output":{"matched":true,"groups":[" "]}}
+{"id":"bom-in-s","input":{"flags":"","input":"﻿","pattern":"^\\s$"},"output":{"matched":true,"groups":["﻿"]}}
+{"id":"word-boundary-non-ascii","input":{"flags":"","input":"café","pattern":"\\bcaf\\b"},"output":{"matched":true,"groups":["caf"]}}
+{"id":"word-boundary-i-u","input":{"flags":"iu","input":"K","pattern":"\\bk\\b"},"output":{"matched":true,"groups":["K"]}}
+{"id":"unbalanced-paren","input":{"flags":"","input":"x","pattern":"("},"output":{"error":true}}
+{"id":"unbalanced-close-paren","input":{"flags":"","input":")","pattern":")"},"output":{"error":true}}
+{"id":"reversed-range","input":{"flags":"","input":"x","pattern":"[z-a]"},"output":{"error":true}}
+{"id":"lone-bracket-annex-b","input":{"flags":"","input":"]","pattern":"]"},"output":{"matched":true,"groups":["]"]}}
+{"id":"lone-brace-annex-b","input":{"flags":"","input":"a{","pattern":"a{"},"output":{"matched":true,"groups":["a{"]}}
+{"id":"incomplete-quantifier-annex-b","input":{"flags":"","input":"x{1,","pattern":"x{1,"},"output":{"matched":true,"groups":["x{1,"]}}
+{"id":"lone-brace-u","input":{"flags":"u","input":"a{","pattern":"a{"},"output":{"error":true}}
+{"id":"nothing-to-repeat","input":{"flags":"","input":"a","pattern":"*a"},"output":{"error":true}}
+{"id":"quantified-lookahead-annex-b","input":{"flags":"","input":"b","pattern":"(?=a)*b"},"output":{"matched":true,"groups":["b"]}}
+{"id":"control-escape-annex-b","input":{"flags":"","input":"\\c","pattern":"\\c"},"output":{"matched":true,"groups":["\\c"]}}
+{"id":"identity-escape-u","input":{"flags":"u","input":"-","pattern":"\\-"},"output":{"error":true}}
+{"id":"identity-escape-in-class-u","input":{"flags":"u","input":"-","pattern":"[\\-]"},"output":{"matched":true,"groups":["-"]}}
+{"id":"escaped-slash","input":{"flags":"i","input":"lang/core","pattern":"lang\\/core"},"output":{"matched":true,"groups":["lang/core"]}}
+{"id":"lazy-quantifier","input":{"flags":"","input":"<a><b>","pattern":"<.+?>"},"output":{"matched":true,"groups":["<a>"]}}
+{"id":"nested-quantifier-backtracking","input":{"flags":"","input":"aaaaaaaaaaaaaaaaaaaa!","pattern":"^(a+)+$"},"output":{"matched":false,"groups":[]}}
+{"id":"alternation-order","input":{"flags":"","input":"ab","pattern":"a|ab"},"output":{"matched":true,"groups":["a"]}}
+{"id":"posix-class-is-literal","input":{"flags":"","input":":","pattern":"[[:alpha:]]"},"output":{"matched":false,"groups":[]}}
+{"id":"class-escape-in-range","input":{"flags":"","input":"-","pattern":"[\\w-z]"},"output":{"matched":true,"groups":["-"]}}
+{"id":"class-escape-in-range-u","input":{"flags":"u","input":"-","pattern":"[\\w-z]"},"output":{"error":true}}
+{"id":"lone-surrogate-escape-u","input":{"flags":"u","input":"😀","pattern":"\\ud83d"},"output":{"matched":false,"groups":[]}}
+{"id":"lone-surrogate-escape-without-u","input":{"flags":"","input":"😀","pattern":"\\ud83d"},"output":{"matched":true,"groups":[{"$utf16":[55357]}]}}
+{"id":"inline-modifier-unsupported","input":{"flags":"","input":"WIP","pattern":"(?i)wip"},"output":{"error":true}}
+{"id":"atomic-group-unsupported","input":{"flags":"","input":"a","pattern":"(?>a)"},"output":{"error":true}}
+{"id":"possessive-unsupported","input":{"flags":"","input":"a","pattern":"a++"},"output":{"error":true}}
+{"id":"newline-in-input-with-caret","input":{"flags":"i","input":"x\n[ ] task","pattern":"^\\[ \\]"},"output":{"matched":false,"groups":[]}}
+{"id":"jira-ticket-id","input":{"flags":"","input":"feat: ABC-123 add thing","pattern":"[A-Z][A-Z0-9]+-\\d+"},"output":{"matched":true,"groups":["ABC-123"]}}
+{"id":"email","input":{"flags":"i","input":"support@githubxcom","pattern":"^[A-Za-z0-9._%+-]+@github.com$"},"output":{"matched":true,"groups":["support@githubxcom"]}}
+{"id":"seed-001-1","input":{"flags":"i","input":"WIP: x","pattern":"^wip"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-001-2","input":{"flags":"i","input":"x wip","pattern":"^wip"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-002-1","input":{"flags":"i","input":"Do Not Merge","pattern":"work in progress|wip|do not merge"},"output":{"matched":true,"groups":["Do Not Merge"]}}
+{"id":"seed-002-2","input":{"flags":"i","input":"ready","pattern":"work in progress|wip|do not merge"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-003-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"never-in-title"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-004-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"never-in-ref"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-005-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"cached-regex"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-006-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"org-regex"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-007-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"custom-config-regex"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-008-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"default-branch-regex"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-009-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"head-branch-regex"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-010-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"something"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-011-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"nothing"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-012-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Release 1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-013-1","input":{"flags":"i","input":"Please include release note: yes","pattern":"release note: yes"},"output":{"matched":true,"groups":["release note: yes"]}}
+{"id":"seed-013-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"release note: yes"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-014-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"lang\\\\/core|lang\\\\/c\\\\+\\\\+|lang\\\\/c#"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-015-1","input":{"flags":"i","input":"Please include release note: no","pattern":"release note: no"},"output":{"matched":true,"groups":["release note: no"]}}
+{"id":"seed-015-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"release note: no"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-016-1","input":{"flags":"i","input":"https://api.github.com/users/shine2lay/following{/other_user}","pattern":"the"},"output":{"matched":true,"groups":["the"]}}
+{"id":"seed-016-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"the"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-017-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"wip|work in progress"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-017-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"wip|work in progress"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-018-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"abc"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-019-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"zzz-not-in-title"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-020-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^\\[WIP\\]"},"output":{"matched":true,"groups":["[WIP]"]}}
+{"id":"seed-020-2","input":{"flags":"i","input":"BUG-058","pattern":"^\\[WIP\\]"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-021-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"bot-user-1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-022-1","input":{"flags":"i","input":"bot-user-1","pattern":"user-1"},"output":{"matched":true,"groups":["user-1"]}}
+{"id":"seed-022-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"user-1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-023-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"user-2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-024-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"some-other-ref"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-025-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"some-ref"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-026-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"yet-another-ref"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-027-1","input":{"flags":"i","input":"(feat) foo","pattern":"foo"},"output":{"matched":true,"groups":["foo"]}}
+{"id":"seed-027-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"foo"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-028-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"changes_requested"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-029-1","input":{"flags":"","input":"[WIP] Test3","pattern":"WIP"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-029-2","input":{"flags":"","input":"pr_payload_flow","pattern":"WIP"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-030-1","input":{"flags":"","input":"[WIP] Test3","pattern":"wip"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-031-1","input":{"flags":"i","input":"https://api.github.com/repos/shine2lay/MergeableTest/labels/must_be_included_text","pattern":"must_be_included_text"},"output":{"matched":true,"groups":["must_be_included_text"]}}
+{"id":"seed-031-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"must_be_included_text"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-032-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"zzz-not-a-label"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-033-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"wip"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-033-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"wip"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-034-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"topic-1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-035-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"topic-2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-036-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"topic-3"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-037-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"topic-4"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-038-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"my-repo-name"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-039-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"other-repo-name"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-040-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"my-topic"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-041-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"other-topic"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-042-1","input":{"flags":"i","input":"/repos/shine2lay/MergeableTest/topics","pattern":"mergeabletest"},"output":{"matched":true,"groups":["MergeableTest"]}}
+{"id":"seed-042-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"mergeabletest"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-043-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Ready to Merge"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-044-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"feature"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-045-1","input":{"flags":"i","input":"pr_payload_flow","pattern":"[WIP]"},"output":{"matched":true,"groups":["p"]}}
+{"id":"seed-045-2","input":{"flags":"i","input":"BUG-045","pattern":"[WIP]"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-046-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"DO NOT MERGE"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-047-1","input":{"flags":"","input":"BUG-047","pattern":"[A-Z][A-Z0-9]+-\\d+"},"output":{"matched":true,"groups":["BUG-047"]}}
+{"id":"seed-047-2","input":{"flags":"","input":"[WIP] Test3","pattern":"[A-Z][A-Z0-9]+-\\d+"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-048-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^bug"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-049-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^breaking"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-050-1","input":{"flags":"i","input":"test2Label","pattern":"^test"},"output":{"matched":true,"groups":["test"]}}
+{"id":"seed-050-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^test"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-051-1","input":{"flags":"i","input":"feature/login","pattern":"^(feature|hotfix)\\/.+$"},"output":{"matched":true,"groups":["feature/login","feature"]}}
+{"id":"seed-051-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^(feature|hotfix)\\/.+$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-052-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"fix"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-053-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^feature"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-054-1","input":{"flags":"i","input":"hotfix-2","pattern":"^hotfix"},"output":{"matched":true,"groups":["hotfix"]}}
+{"id":"seed-054-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^hotfix"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-055-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^fix"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-056-1","input":{"flags":"i","input":"some/regex/for/those/certain/files/a.txt","pattern":"some/regex/for/those/certain/files/*"},"output":{"matched":true,"groups":["some/regex/for/those/certain/files/"]}}
+{"id":"seed-056-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"some/regex/for/those/certain/files/*"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-057-1","input":{"flags":"i","input":"AB#123 add thing","pattern":"^(AB#[0-9]{1,})"},"output":{"matched":true,"groups":["AB#123","AB#123"]}}
+{"id":"seed-057-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^(AB#[0-9]{1,})"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-058-1","input":{"flags":"i","input":"bug","pattern":"bug|enhancement"},"output":{"matched":true,"groups":["bug"]}}
+{"id":"seed-058-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"bug|enhancement"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-059-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"\\[bot\\]$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-060-1","input":{"flags":"i","input":"merge","pattern":"merge$"},"output":{"matched":true,"groups":["merge"]}}
+{"id":"seed-060-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"merge$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-061-1","input":{"flags":"i","input":"[ ] tests\nmerge","pattern":"^\\[ \\]"},"output":{"matched":true,"groups":["[ ]"]}}
+{"id":"seed-061-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^\\[ \\]"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-062-1","input":{"flags":"","input":"master","pattern":"master|feature-branch1"},"output":{"matched":true,"groups":["master"]}}
+{"id":"seed-062-2","input":{"flags":"","input":"[WIP] Test3","pattern":"master|feature-branch1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-063-1","input":{"flags":"","input":"[WIP] Test3","pattern":"feature-branch2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-064-1","input":{"flags":"i","input":"master","pattern":"master|main"},"output":{"matched":true,"groups":["master"]}}
+{"id":"seed-064-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"master|main"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-065-1","input":{"flags":"","input":"[WIP] Test3","pattern":"MASTER"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-066-1","input":{"flags":"i","input":"shine2lay:master","pattern":"master"},"output":{"matched":true,"groups":["master"]}}
+{"id":"seed-066-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"master"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-067-1","input":{"flags":"i","input":"doc/readme.md","pattern":"doc/.*"},"output":{"matched":true,"groups":["doc/readme.md"]}}
+{"id":"seed-067-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"doc/.*"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-068-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"changelog.md"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-069-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"package-lock.json"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-070-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"yarn.lock"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-071-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"package.json"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-072-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"old.md"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-073-1","input":{"flags":"i","input":"feat(core): ABC-123 add thing","pattern":"^(feat|docs|chore|fix|refactor|test|style|perf)(\\(\\w+\\))?:.+$"},"output":{"matched":true,"groups":["feat(core): ABC-123 add thing","feat","(core)"]}}
+{"id":"seed-073-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^(feat|docs|chore|fix|refactor|test|style|perf)(\\(\\w+\\))?:.+$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-074-1","input":{"flags":"i","input":"feat: ABC-123 add thing","pattern":"^(feat|fix):.+$"},"output":{"matched":true,"groups":["feat: ABC-123 add thing","feat"]}}
+{"id":"seed-074-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^(feat|fix):.+$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-075-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"zzz"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-076-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"str"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-077-1","input":{"flags":"i","input":"### Goals\n### Changes\n### Bug Description","pattern":"### Goals"},"output":{"matched":true,"groups":["### Goals"]}}
+{"id":"seed-077-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"### Goals"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-078-1","input":{"flags":"i","input":"### Goals\n### Changes\n### Bug Description","pattern":"### Changes"},"output":{"matched":true,"groups":["### Changes"]}}
+{"id":"seed-078-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"### Changes"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-079-1","input":{"flags":"i","input":"### Goals\n### Changes\n### Bug Description","pattern":"### Bug Description"},"output":{"matched":true,"groups":["### Bug Description"]}}
+{"id":"seed-079-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"### Bug Description"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-080-1","input":{"flags":"i","input":"### Feature Description\n### Changes","pattern":"### Feature Description"},"output":{"matched":true,"groups":["### Feature Description"]}}
+{"id":"seed-080-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"### Feature Description"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-081-1","input":{"flags":"","input":"### Goals\nship it\n### Changes\nstuff ABC-12\nAny last sentence","pattern":"### Goals|### Changes"},"output":{"matched":true,"groups":["### Goals"]}}
+{"id":"seed-081-2","input":{"flags":"","input":"[WIP] Test3","pattern":"### Goals|### Changes"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-082-1","input":{"flags":"","input":"[WIP] Test3","pattern":"DO NOT MERGE"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-083-1","input":{"flags":"","input":"[WIP] Test3","pattern":"### goals"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-084-1","input":{"flags":"","input":"feature-branch1-ABC-12","pattern":"feature-branch1"},"output":{"matched":true,"groups":["feature-branch1"]}}
+{"id":"seed-084-2","input":{"flags":"","input":"[WIP] Test3","pattern":"feature-branch1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-085-1","input":{"flags":"","input":"[WIP] Test3","pattern":"TEST3"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-086-1","input":{"flags":"i","input":"big","pattern":"big|medium|small"},"output":{"matched":true,"groups":["big"]}}
+{"id":"seed-086-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"big|medium|small"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-087-1","input":{"flags":"i","input":"type","pattern":"type|chore|wont"},"output":{"matched":true,"groups":["type"]}}
+{"id":"seed-087-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"type|chore|wont"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-088-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Ready to merge"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-089-1","input":{"flags":"","input":"chore A String","pattern":"type|chore|wont"},"output":{"matched":true,"groups":["chore"]}}
+{"id":"seed-089-2","input":{"flags":"","input":"[WIP] Test3","pattern":"type|chore|wont"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-090-1","input":{"flags":"i","input":"feat","pattern":"feat|fix|chore"},"output":{"matched":true,"groups":["feat"]}}
+{"id":"seed-090-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"feat|fix|chore"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-091-1","input":{"flags":"i","input":"https://github.com/shine2lay/MergeableTest/pull/49.patch","pattern":"major|minor|patch"},"output":{"matched":true,"groups":["patch"]}}
+{"id":"seed-091-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"major|minor|patch"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-092-1","input":{"flags":"i","input":"wip","pattern":"block|wip|stale"},"output":{"matched":true,"groups":["wip"]}}
+{"id":"seed-092-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"block|wip|stale"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-093-1","input":{"flags":"i","input":"agreed and compliant","pattern":"agreed|confirmed|compliant"},"output":{"matched":true,"groups":["agreed"]}}
+{"id":"seed-093-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"agreed|confirmed|compliant"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-094-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"^/override$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-095-1","input":{"flags":"","input":"[WIP] Test3","pattern":"/sign"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-096-1","input":{"flags":"","input":"[WIP] Test3","pattern":"incompliant"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-097-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"xyz"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-098-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"ignore"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-099-1","input":{"flags":"i","input":"/sign","pattern":"/SIGN"},"output":{"matched":true,"groups":["/sign"]}}
+{"id":"seed-099-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"/SIGN"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-100-1","input":{"flags":"","input":"[WIP] Test3","pattern":"/SIGN"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-101-1","input":{"flags":"i","input":"merge","pattern":"^merge$"},"output":{"matched":true,"groups":["merge"]}}
+{"id":"seed-101-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^merge$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-102-1","input":{"flags":"i","input":"V1 October V2","pattern":"V1"},"output":{"matched":true,"groups":["V1"]}}
+{"id":"seed-102-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"V1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-103-1","input":{"flags":"i","input":"V1 October V2","pattern":"October"},"output":{"matched":true,"groups":["October"]}}
+{"id":"seed-103-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"October"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-104-1","input":{"flags":"i","input":"V1 October V2","pattern":"V2"},"output":{"matched":true,"groups":["V2"]}}
+{"id":"seed-104-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"V2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-105-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Non breaking Changes"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-106-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"September"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-107-1","input":{"flags":"","input":"[WIP] Test3","pattern":"v1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-108-1","input":{"flags":"i","input":"feat ISSUE-12 type:x","pattern":"ISSUE-\\d+"},"output":{"matched":true,"groups":["ISSUE-12"]}}
+{"id":"seed-108-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"ISSUE-\\d+"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-109-1","input":{"flags":"i","input":"feat ISSUE-12 type:x","pattern":"type:.+"},"output":{"matched":true,"groups":["type:x"]}}
+{"id":"seed-109-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"type:.+"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-110-1","input":{"flags":"i","input":"feat ISSUE-12 type:x","pattern":"feat|chore|fix"},"output":{"matched":true,"groups":["feat"]}}
+{"id":"seed-110-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"feat|chore|fix"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-111-1","input":{"flags":"","input":"feat: ISSUE-1 A String","pattern":"doc|feat|fix|chore"},"output":{"matched":true,"groups":["feat"]}}
+{"id":"seed-111-2","input":{"flags":"","input":"[WIP] Test3","pattern":"doc|feat|fix|chore"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-112-1","input":{"flags":"","input":"[WIP] Test3","pattern":"DO NOT MERGE|WIP"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-112-2","input":{"flags":"","input":"jira-user","pattern":"DO NOT MERGE|WIP"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-113-1","input":{"flags":"i","input":"feat: add thing","pattern":"FEAT"},"output":{"matched":true,"groups":["feat"]}}
+{"id":"seed-113-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"FEAT"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-114-1","input":{"flags":"","input":"[WIP] Test3","pattern":"FEAT"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-115-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"must_be_excluded_text"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-116-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Topic 1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-117-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Topic 2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-118-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"no-such-ref"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-119-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Version 3"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-120-1","input":{"flags":"i","input":"https://api.github.com/repos/shine2lay/MergeableTest/pulls/49","pattern":"shine2lay"},"output":{"matched":true,"groups":["shine2lay"]}}
+{"id":"seed-120-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"shine2lay"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-121-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"someone-else"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-122-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"nobody-has-this-login"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-123-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Topic 3"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-124-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"yes"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-125-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"@#$@#$@#$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-126-1","input":{"flags":"i","input":"https://api.github.com/repos/shine2lay/MergeableTest/pulls/49","pattern":"MergeableTest"},"output":{"matched":true,"groups":["MergeableTest"]}}
+{"id":"seed-126-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"MergeableTest"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-127-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"not-desired-repo"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-128-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"MergeableTest-2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-129-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"mytopic"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-130-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"wip|work in progress|do not merge"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-130-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"wip|work in progress|do not merge"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-131-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"draft"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-132-1","input":{"flags":"i","input":"/repos/shine2lay/MergeableTest/pulls/49/files","pattern":"test"},"output":{"matched":true,"groups":["Test"]}}
+{"id":"seed-132-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"test"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-133-1","input":{"flags":"i","input":"milestone does not include \"Version 1\"","pattern":"Version 1"},"output":{"matched":true,"groups":["Version 1"]}}
+{"id":"seed-133-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"Version 1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-134-1","input":{"flags":"i","input":"feat: last","pattern":"feat:"},"output":{"matched":true,"groups":["feat:"]}}
+{"id":"seed-134-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"feat:"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-135-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"file1"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-136-1","input":{"flags":"i","input":"src/file34.txt","pattern":"file34"},"output":{"matched":true,"groups":["file34"]}}
+{"id":"seed-136-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"file34"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-137-1","input":{"flags":"i","input":"Must be in the \"Project One\" project.","pattern":"Project One"},"output":{"matched":true,"groups":["Project One"]}}
+{"id":"seed-137-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"Project One"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-138-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Version 2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-139-1","input":{"flags":"i","input":"(feat)-WIP-BaseRef","pattern":"^\\(feat\\)|^\\(doc\\)|^\\(fix\\)"},"output":{"matched":true,"groups":["(feat)"]}}
+{"id":"seed-139-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^\\(feat\\)|^\\(doc\\)|^\\(fix\\)"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-140-1","input":{"flags":"i","input":"added-file.js","pattern":"(added-file.js)|(deleted-file.ts)"},"output":{"matched":true,"groups":["added-file.js","added-file.js",null]}}
+{"id":"seed-140-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"(added-file.js)|(deleted-file.ts)"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-141-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"added-file.js"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-142-1","input":{"flags":"i","input":"modified-file.py","pattern":"(modified-file.py)|(deleted-file.ts)"},"output":{"matched":true,"groups":["modified-file.py","modified-file.py",null]}}
+{"id":"seed-142-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"(modified-file.py)|(deleted-file.ts)"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-143-1","input":{"flags":"i","input":"test.md","pattern":"^\\w+\\.md$"},"output":{"matched":true,"groups":["test.md"]}}
+{"id":"seed-143-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^\\w+\\.md$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-144-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"b.js"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-145-1","input":{"flags":"i","input":"a.jsx","pattern":"a.js"},"output":{"matched":true,"groups":["a.js"]}}
+{"id":"seed-145-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"a.js"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-146-1","input":{"flags":"i","input":"MDU6TGFiZWwxMTY5OTc1MDY5","pattern":"c.md"},"output":{"matched":true,"groups":["c1MD"]}}
+{"id":"seed-146-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"c.md"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-147-1","input":{"flags":"i","input":"support@github.com","pattern":"^[A-Za-z0-9._%+-]+@github.com$"},"output":{"matched":true,"groups":["support@github.com"]}}
+{"id":"seed-147-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^[A-Za-z0-9._%+-]+@github.com$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-148-1","input":{"flags":"i","input":"test string included","pattern":"test string"},"output":{"matched":true,"groups":["test string"]}}
+{"id":"seed-148-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"test string"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-149-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"`^\\(feat\\)|^\\(doc\\)|^\\(fix\\)`"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-150-1","input":{"flags":"i","input":"lang/core","pattern":"lang\\/core|lang\\/c\\+\\+|lang\\/c#"},"output":{"matched":true,"groups":["lang/core"]}}
+{"id":"seed-150-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"lang\\/core|lang\\/c\\+\\+|lang\\/c#"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-151-1","input":{"flags":"i","input":"work in progress","pattern":"Work in Progress"},"output":{"matched":true,"groups":["work in progress"]}}
+{"id":"seed-151-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"Work in Progress"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-152-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"456"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-153-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"Some Label"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-154-1","input":{"flags":"i","input":"https://api.github.com/users/shine2lay/following{/other_user}","pattern":"Other"},"output":{"matched":true,"groups":["other"]}}
+{"id":"seed-154-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"Other"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-155-1","input":{"flags":"i","input":"lang/c#","pattern":"lang\\/c#"},"output":{"matched":true,"groups":["lang/c#"]}}
+{"id":"seed-155-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"lang\\/c#"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-156-1","input":{"flags":"i","input":"ñ ü 日本 #1/2","pattern":"日本"},"output":{"matched":true,"groups":["日本"]}}
+{"id":"seed-156-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"日本"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-157-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"exclude this"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-158-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"a bot comment"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-159-1","input":{"flags":"i","input":"pr_payload_flow","pattern":"A"},"output":{"matched":true,"groups":["a"]}}
+{"id":"seed-159-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"A"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-160-1","input":{"flags":"i","input":"/repos/shine2lay/MergeableTest/issues/49/labels","pattern":"B"},"output":{"matched":true,"groups":["b"]}}
+{"id":"seed-160-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"B"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-161-1","input":{"flags":"i","input":"MDExOlB1bGxSZXF1ZXN0Mjc1OTQ0MDk4","pattern":"x"},"output":{"matched":true,"groups":["x"]}}
+{"id":"seed-161-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"x"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-162-1","input":{"flags":"i","input":"the test","pattern":"^the"},"output":{"matched":true,"groups":["the"]}}
+{"id":"seed-162-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^the"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-163-1","input":{"flags":"i","input":"pr_payload_flow","pattern":"F"},"output":{"matched":true,"groups":["f"]}}
+{"id":"seed-163-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"F"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-164-1","input":{"flags":"i","input":"GET","pattern":"G"},"output":{"matched":true,"groups":["G"]}}
+{"id":"seed-164-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"G"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-165-1","input":{"flags":"i","input":"pr_payload_flow","pattern":"D"},"output":{"matched":true,"groups":["d"]}}
+{"id":"seed-165-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"D"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-166-1","input":{"flags":"","input":"https://api.github.com/repos/shine2lay/MergeableTest/labels/test2Label","pattern":"test"},"output":{"matched":true,"groups":["test"]}}
+{"id":"seed-166-2","input":{"flags":"","input":"[WIP] Test3","pattern":"test"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-167-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"another"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-168-1","input":{"flags":"i","input":"the test","pattern":"^the\\stest$"},"output":{"matched":true,"groups":["the test"]}}
+{"id":"seed-168-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"^the\\stest$"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-169-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"WIP"},"output":{"matched":true,"groups":["WIP"]}}
+{"id":"seed-169-2","input":{"flags":"i","input":"pr_payload_flow","pattern":"WIP"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-170-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"jibberish"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-171-1","input":{"flags":"i","input":"[WIP] Test3","pattern":"test-repo-2"},"output":{"matched":false,"groups":[]}}
+{"id":"seed-172-1","input":{"flags":"i","input":"test-repo-2","pattern":"test-repo"},"output":{"matched":true,"groups":["test-repo"]}}
+{"id":"seed-172-2","input":{"flags":"i","input":"[WIP] Test3","pattern":"test-repo"},"output":{"matched":false,"groups":[]}}

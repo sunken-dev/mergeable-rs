@@ -1,0 +1,293 @@
+# Dates corpus, four kinds of case (chosen by the fields present):
+# - {input}: the formatDate helper (populateTemplate.js): new Date(input) for a
+#   string, the frozen clock otherwise, rendered with toLocaleString(en-US,
+#   medium date, short time, UTC). Output: the string.
+# - {a, b}: moment.duration(moment(a).diff(moment(b))).asDays(), the age
+#   validator computation with a = now. Output: the number (tagged when NaN).
+# - {time_zone, now?}: the stale validator's time_constraint (stale.js:44-48):
+#   moment().utc(false) (moment(now) when now is given), .tz(time_zone) when
+#   time_zone is truthy. Output: {day, hour} (day 0 = Sunday) or {error: true}.
+# - {days}: the stale validator's search cutoff (stale.js:54, 66-68):
+#   new Date(new Date() - (days || 20) * 86400000).toISOString() without
+#   milliseconds and zone letter. Output: the string or {error: true}.
+# Clock frozen at MERGEABLE_TEST_NOW (see xtask corpora), TZ=UTC.
+#
+# Edge cases first, then seeds from the scenarios (formatDate inputs, fixture
+# timestamps, age validator now and created_at/updated_at pairs, stale
+# time_zone/now and days values). The seeds are a snapshot taken by a one-off
+# extraction (not committed); maintain this file by hand.
+
+- id: "format-iso-z"
+  input: "2024-01-01T13:05:59Z"
+- id: "format-iso-offset"
+  input: "2024-01-01T13:05:59+02:00"
+- id: "format-iso-milliseconds"
+  input: "2019-05-04T19:40:12.000Z"
+- id: "format-iso-microseconds"
+  input: "2024-01-01T00:00:00.123456Z"
+- id: "format-iso-without-zone"
+  input: "2024-01-01T13:05:59"
+- id: "format-iso-date-only"
+  input: "2024-01-01"
+- id: "format-iso-year-month"
+  input: "2024-01"
+- id: "format-iso-year"
+  input: "2024"
+- id: "format-iso-lowercase-t"
+  input: "2024-01-01t13:05:59z"
+- id: "format-iso-space-separator"
+  input: "2024-01-01 13:05"
+- id: "format-iso-extended-year"
+  input: "+275760-09-13T00:00:00Z"
+- id: "format-iso-beyond-range"
+  input: "+275760-09-13T00:00:00.001Z"
+- id: "format-iso-negative-year"
+  input: "-000001-01-01T00:00:00Z"
+- id: "format-iso-leap-second"
+  input: "2016-12-31T23:59:60Z"
+- id: "format-iso-hour-24"
+  input: "2024-01-01T24:00:00Z"
+- id: "format-iso-month-13"
+  input: "2024-13-01"
+- id: "format-iso-feb-30"
+  input: "2024-02-30"
+- id: "format-iso-feb-29-non-leap"
+  input: "2023-02-29T00:00:00Z"
+- id: "format-noon"
+  input: "2024-01-01T12:00:00Z"
+- id: "format-midnight"
+  input: "2024-01-01T00:00:00Z"
+- id: "format-one-pm"
+  input: "2024-07-04T13:00:00Z"
+- id: "format-us-month-name"
+  input: "Jan 2, 2024"
+- id: "format-us-long-month-time"
+  input: "January 2, 2024 10:00 PM"
+- id: "format-slash-ymd"
+  input: "2024/01/02"
+- id: "format-slash-mdy"
+  input: "01/02/2024"
+- id: "format-slash-dmy-ambiguous"
+  input: "13/01/2024"
+- id: "format-rfc-2822"
+  input: "Tue, 02 Jan 2024 10:00:00 GMT"
+- id: "format-rfc-2822-offset"
+  input: "Tue, 02 Jan 2024 10:00:00 +0200"
+- id: "format-to-string-format"
+  input: "Tue Jan 02 2024 10:00:00 GMT+0000 (Coordinated Universal Time)"
+- id: "format-day-month-name"
+  input: "2 January 2024"
+- id: "format-two-digit-year"
+  input: "1/2/24"
+- id: "format-number-string"
+  input: "12345"
+- id: "format-number-string-small"
+  input: "1"
+- id: "format-empty-string"
+  input: ""
+- id: "format-whitespace"
+  input: " "
+- id: "format-garbage"
+  input: "not a date"
+- id: "format-zone-name"
+  input: "2024-01-01 10:00 PST"
+- id: "format-trailing-text"
+  input: "2024-01-01T00:00:00Z extra"
+- id: "format-non-string-null"
+  input: null
+- id: "format-non-string-number"
+  input: 0
+- id: "format-non-string-boolean"
+  input: true
+- id: "format-non-string-object"
+  input: {}
+- id: "format-non-string-array"
+  input: ["2024-01-01"]
+- id: "days-exactly-one-day"
+  a: "2024-01-02T00:00:00Z"
+  b: "2024-01-01T00:00:00Z"
+- id: "days-fraction"
+  a: "2024-01-01T12:00:00Z"
+  b: "2024-01-01T00:00:00Z"
+- id: "days-one-millisecond"
+  a: "2024-01-01T00:00:00.001Z"
+  b: "2024-01-01T00:00:00Z"
+- id: "days-negative"
+  a: "2024-01-01T00:00:00Z"
+  b: "2024-01-03T00:00:00Z"
+- id: "days-same-instant"
+  a: "2024-01-01T00:00:00Z"
+  b: "2024-01-01T00:00:00Z"
+- id: "days-leap-day-span"
+  a: "2024-03-01T00:00:00Z"
+  b: "2024-02-28T00:00:00Z"
+- id: "days-dst-span-utc"
+  a: "2024-03-11T00:00:00Z"
+  b: "2024-03-10T00:00:00Z"
+- id: "days-offset"
+  a: "2024-01-02T00:00:00Z"
+  b: "2024-01-01T00:00:00+05:00"
+- id: "days-date-only"
+  a: "2024-01-02T00:00:00Z"
+  b: "2024-01-01"
+- id: "days-without-zone"
+  a: "2024-01-02T00:00:00Z"
+  b: "2024-01-01T00:00:00"
+- id: "days-long-span"
+  a: "2024-01-01T00:00:00Z"
+  b: "2018-07-30T09:30:17Z"
+- id: "days-non-iso-fallback"
+  a: "2024-01-01T00:00:00Z"
+  b: "Dec 25, 2023"
+- id: "days-rfc-2822"
+  a: "2024-01-01T00:00:00Z"
+  b: "Mon, 25 Dec 2023 00:00:00 GMT"
+- id: "days-invalid"
+  a: "2024-01-01T00:00:00Z"
+  b: "garbage"
+- id: "days-empty"
+  a: "2024-01-01T00:00:00Z"
+  b: ""
+- id: "days-number-string"
+  a: "2024-01-01T00:00:00Z"
+  b: "1704067200000"
+
+# Seeds: formatDate inputs of the scenarios and the fixture timestamps
+- id: "seed-format-001"
+  input: "2019-05-04T19:46:32Z"
+- id: "seed-format-002"
+  input: "2024-06-15T19:14:00Z"
+- id: "seed-format-003"
+  input: "2019-12-27T20:10:34Z"
+- id: "seed-format-004"
+  input: "2018-07-30T09:30:17Z"
+- id: "seed-format-005"
+  input: "2019-12-10T19:04:12Z"
+- id: "seed-format-006"
+  input: "2019-12-27T20:10:31Z"
+- id: "seed-format-007"
+  input: "2019-12-27T20:12:44Z"
+- id: "seed-format-008"
+  input: "2018-10-01T06:24:24Z"
+- id: "seed-format-009"
+  input: "2019-02-12T03:44:05Z"
+- id: "seed-format-010"
+  input: "2019-12-27T20:10:09Z"
+
+# Seeds: age validator scenarios (a = scenario now, b = created_at/updated_at)
+# harness/scenarios/docs/validators/age/example.yml
+- id: "seed-days-001"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-29T00:00:00Z"
+# harness/scenarios/docs/validators/age/example.yml
+- id: "seed-days-002"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-31T12:00:00Z"
+# harness/scenarios/validators/age/created_at_crossing_midnight_fail.yml
+- id: "seed-days-003"
+  a: "2024-01-01T01:00:00Z"
+  b: "2023-12-31T02:00:00Z"
+# harness/scenarios/validators/age/created_at_exactly_one_day_pass.yml
+- id: "seed-days-004"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-31T00:00:00Z"
+# harness/scenarios/validators/age/created_at_message_fail.yml
+- id: "seed-days-005"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-31T23:00:00Z"
+# harness/scenarios/validators/age/created_at_one_minute_short_of_one_day_fail.yml
+- id: "seed-days-006"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-31T00:01:00Z"
+# harness/scenarios/validators/age/created_at_two_days_pass.yml
+- id: "seed-days-007"
+  a: "2024-01-01T00:00:00Z"
+  b: "2023-12-30T00:00:00Z"
+
+# Stale time_constraint edge cases (frozen clock unless now is given)
+- id: "zone-frozen-null"
+  time_zone: null
+- id: "zone-frozen-empty"
+  time_zone: ""
+- id: "zone-frozen-utc"
+  time_zone: "UTC"
+- id: "zone-frozen-new-york"
+  time_zone: "America/New_York"
+- id: "zone-frozen-los-angeles"
+  time_zone: "America/Los_Angeles"
+- id: "zone-frozen-kolkata"
+  time_zone: "Asia/Kolkata"
+- id: "zone-frozen-kiritimati"
+  time_zone: "Pacific/Kiritimati"
+- id: "zone-frozen-chatham"
+  time_zone: "Pacific/Chatham"
+- id: "zone-frozen-unknown"
+  time_zone: "Mars/Base"
+- id: "zone-frozen-lowercase"
+  time_zone: "america/new_york"
+- id: "zone-frozen-abbreviation"
+  time_zone: "EST"
+- id: "zone-frozen-offset"
+  time_zone: "+05:00"
+- id: "zone-frozen-number"
+  time_zone: 5
+- id: "zone-frozen-false"
+  time_zone: false
+- id: "zone-dst-start-new-york"
+  time_zone: "America/New_York"
+  now: "2024-03-10T07:30:00Z"
+- id: "zone-dst-end-new-york"
+  time_zone: "America/New_York"
+  now: "2024-11-03T05:30:00Z"
+- id: "zone-dst-end-new-york-second"
+  time_zone: "America/New_York"
+  now: "2024-11-03T06:30:00Z"
+- id: "zone-saturday-to-sunday-utc"
+  time_zone: null
+  now: "2024-01-06T23:59:59Z"
+
+# Stale cutoff edge cases (frozen clock)
+- id: "stale-days-null"
+  days: null
+- id: "stale-days-zero"
+  days: 0
+- id: "stale-days-one"
+  days: 1
+- id: "stale-days-fraction"
+  days: 2.5
+- id: "stale-days-string"
+  days: "2"
+- id: "stale-days-not-a-number"
+  days: "abc"
+- id: "stale-days-negative"
+  days: -1
+- id: "stale-days-true"
+  days: true
+- id: "stale-days-out-of-range"
+  days: 100000000
+
+# Seeds: stale validator scenarios (time_constraint time_zone with the scenario now; days)
+- id: "seed-zone-001"
+  time_zone: "America/Los_Angeles"
+- id: "seed-zone-002"
+  time_zone: "America/Los_Angeles"
+  now: "2024-01-01T08:00:00Z"
+- id: "seed-zone-003"
+  time_zone: "America/Los_Angeles"
+  now: "2024-01-08T20:00:00Z"
+- id: "seed-zone-004"
+  time_zone: null
+  now: "2024-01-08T20:00:00Z"
+- id: "seed-zone-005"
+  time_zone: null
+  now: "2024-01-01T08:00:00Z"
+- id: "seed-stale-days-001"
+  days: 5
+- id: "seed-stale-days-002"
+  days: 10
+- id: "seed-stale-days-003"
+  days: 11
+- id: "seed-stale-days-004"
+  days: 12
+- id: "seed-stale-days-005"
+  days: 20

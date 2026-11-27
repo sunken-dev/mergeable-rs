@@ -1,0 +1,1734 @@
+# Regex corpus: new RegExp(pattern, flags).exec(input) on V8 (Node 20).
+# Output: {matched, groups} (captures, index 0 = whole match, null = group did
+# not participate) or {error: true} when the RegExp cannot be built.
+# mergeable builds its user regexes with flags "i" by default and "" for
+# regex_flag: none (must_include, must_exclude, jira); project uses "i".
+#
+# Edge cases first, then seeds: the default regexes of
+# lib/configuration/lib/consts.js and every (regex, flags) pair of the
+# scenarios and of the reference's unit tests, each with an input from the
+# same file that matches (when there is one) and one that does not. The seeds
+# are a snapshot taken by a one-off extraction (not committed); maintain this
+# file by hand.
+# Named groups are recorded by index only: mergeable never reads group names.
+
+- id: "lookbehind-positive"
+  pattern: "(?<=\\$)\\d+"
+  flags: ""
+  input: "cost $42"
+- id: "lookbehind-negative-annotation"
+  pattern: "(?<!\\\\)@author"
+  flags: ""
+  input: "\\@author and @author"
+- id: "lookbehind-negative-only-escaped"
+  pattern: "(?<!\\\\)@author"
+  flags: ""
+  input: "only \\@author"
+- id: "lookbehind-variable-length"
+  pattern: "(?<=a+)b"
+  flags: ""
+  input: "aaab"
+- id: "named-groups"
+  pattern: "(?<year>\\d{4})-(?<month>\\d{2})"
+  flags: ""
+  input: "released 2024-01"
+- id: "named-backreference"
+  pattern: "(?<quote>['\"]).*?\\k<quote>"
+  flags: ""
+  input: "say \"hi' there\""
+- id: "duplicate-group-names"
+  pattern: "(?<n>a)|(?<n>b)"
+  flags: ""
+  input: "b"
+- id: "k-escape-without-named-groups"
+  pattern: "\\k<x>"
+  flags: ""
+  input: "k<x>"
+- id: "k-escape-without-named-groups-u"
+  pattern: "\\k<x>"
+  flags: "u"
+  input: "k<x>"
+- id: "backreference"
+  pattern: "(\\w)\\1"
+  flags: ""
+  input: "hello"
+- id: "backreference-to-unset-group"
+  pattern: "(a)?b\\1"
+  flags: ""
+  input: "b"
+- id: "forward-reference"
+  pattern: "\\1(a)"
+  flags: ""
+  input: "aa"
+- id: "octal-escape-without-groups"
+  pattern: "\\1"
+  flags: ""
+  input: "\u0001"
+- id: "backreference-8-annex-b"
+  pattern: "\\8"
+  flags: ""
+  input: "8"
+- id: "nonparticipating-alternative"
+  pattern: "(a)|(b)"
+  flags: ""
+  input: "b"
+- id: "empty-pattern"
+  pattern: ""
+  flags: ""
+  input: "anything"
+- id: "flag-i-ascii"
+  pattern: "wip"
+  flags: "i"
+  input: "[WIP] x"
+- id: "flag-none-case-sensitive"
+  pattern: "wip"
+  flags: ""
+  input: "[WIP] x"
+- id: "flag-i-long-s-without-u"
+  pattern: "s"
+  flags: "i"
+  input: "ſ"
+- id: "flag-iu-long-s"
+  pattern: "s"
+  flags: "iu"
+  input: "ſ"
+- id: "flag-i-kelvin-without-u"
+  pattern: "k"
+  flags: "i"
+  input: "K"
+- id: "flag-iu-kelvin"
+  pattern: "k"
+  flags: "iu"
+  input: "K"
+- id: "flag-i-sharp-s"
+  pattern: "straße"
+  flags: "i"
+  input: "STRASSE"
+- id: "flag-i-dotted-capital-i"
+  pattern: "i"
+  flags: "i"
+  input: "İ"
+- id: "flag-i-greek-sigma"
+  pattern: "σ"
+  flags: "i"
+  input: "Σς"
+- id: "flag-iu-word-class-long-s"
+  pattern: "^\\w$"
+  flags: "iu"
+  input: "ſ"
+- id: "flag-i-word-class-long-s"
+  pattern: "^\\w$"
+  flags: "i"
+  input: "ſ"
+- id: "flag-m-anchors"
+  pattern: "^b$"
+  flags: "m"
+  input: "a\nb\nc"
+- id: "flag-none-anchors-multiline-input"
+  pattern: "^b$"
+  flags: ""
+  input: "a\nb\nc"
+- id: "dollar-before-trailing-newline"
+  pattern: "a$"
+  flags: ""
+  input: "a\n"
+- id: "flag-m-crlf"
+  pattern: "^b$"
+  flags: "m"
+  input: "a\r\nb\r\nc"
+- id: "flag-s-dot-newline"
+  pattern: "a.c"
+  flags: "s"
+  input: "a\nc"
+- id: "dot-excludes-newline"
+  pattern: "a.c"
+  flags: ""
+  input: "a\nc"
+- id: "dot-excludes-line-separator"
+  pattern: "a.c"
+  flags: ""
+  input: "a c"
+- id: "negated-empty-class-any"
+  pattern: "a[^]c"
+  flags: ""
+  input: "a\nc"
+- id: "empty-class-never"
+  pattern: "a[]c"
+  flags: ""
+  input: "ac"
+- id: "flag-u-astral-dot"
+  pattern: "^.$"
+  flags: "u"
+  input: "😀"
+- id: "astral-dot-without-u"
+  pattern: "^.$"
+  flags: ""
+  input: "😀"
+- id: "astral-two-dots-without-u"
+  pattern: "^..$"
+  flags: ""
+  input: "😀"
+- id: "astral-class-without-u"
+  pattern: "^[😀]$"
+  flags: ""
+  input: "😀"
+- id: "astral-class-u"
+  pattern: "^[😀]$"
+  flags: "u"
+  input: "😀"
+- id: "code-point-escape-u"
+  pattern: "\\u{1F600}"
+  flags: "u"
+  input: "😀"
+- id: "code-point-escape-without-u"
+  pattern: "\\u{2}"
+  flags: ""
+  input: "uu"
+- id: "property-escape-u"
+  pattern: "^\\p{L}+$"
+  flags: "u"
+  input: "日本語"
+- id: "property-escape-script-u"
+  pattern: "\\p{Script=Greek}"
+  flags: "u"
+  input: "abc α"
+- id: "property-escape-without-u"
+  pattern: "\\p{L}"
+  flags: ""
+  input: "p{L}"
+- id: "property-escape-unknown-u"
+  pattern: "\\p{Nope}"
+  flags: "u"
+  input: "x"
+- id: "flag-v-set-difference"
+  pattern: "^[\\p{L}--[a-z]]+$"
+  flags: "v"
+  input: "ÄBC"
+- id: "flag-v-and-u"
+  pattern: "a"
+  flags: "uv"
+  input: "a"
+- id: "flag-g-exec-once"
+  pattern: "o"
+  flags: "g"
+  input: "foo"
+- id: "flag-y-sticky"
+  pattern: "o"
+  flags: "y"
+  input: "foo"
+- id: "flag-d-indices"
+  pattern: "o"
+  flags: "d"
+  input: "foo"
+- id: "flag-unknown"
+  pattern: "a"
+  flags: "x"
+  input: "a"
+- id: "flag-duplicate"
+  pattern: "a"
+  flags: "ii"
+  input: "a"
+- id: "flag-uppercase"
+  pattern: "a"
+  flags: "I"
+  input: "a"
+- id: "unicode-digit-not-in-d"
+  pattern: "^\\d$"
+  flags: ""
+  input: "٣"
+- id: "unicode-space-in-s"
+  pattern: "^\\s$"
+  flags: ""
+  input: " "
+- id: "bom-in-s"
+  pattern: "^\\s$"
+  flags: ""
+  input: "﻿"
+- id: "word-boundary-non-ascii"
+  pattern: "\\bcaf\\b"
+  flags: ""
+  input: "café"
+- id: "word-boundary-i-u"
+  pattern: "\\bk\\b"
+  flags: "iu"
+  input: "K"
+- id: "unbalanced-paren"
+  pattern: "("
+  flags: ""
+  input: "x"
+- id: "unbalanced-close-paren"
+  pattern: ")"
+  flags: ""
+  input: ")"
+- id: "reversed-range"
+  pattern: "[z-a]"
+  flags: ""
+  input: "x"
+- id: "lone-bracket-annex-b"
+  pattern: "]"
+  flags: ""
+  input: "]"
+- id: "lone-brace-annex-b"
+  pattern: "a{"
+  flags: ""
+  input: "a{"
+- id: "incomplete-quantifier-annex-b"
+  pattern: "x{1,"
+  flags: ""
+  input: "x{1,"
+- id: "lone-brace-u"
+  pattern: "a{"
+  flags: "u"
+  input: "a{"
+- id: "nothing-to-repeat"
+  pattern: "*a"
+  flags: ""
+  input: "a"
+- id: "quantified-lookahead-annex-b"
+  pattern: "(?=a)*b"
+  flags: ""
+  input: "b"
+- id: "control-escape-annex-b"
+  pattern: "\\c"
+  flags: ""
+  input: "\\c"
+- id: "identity-escape-u"
+  pattern: "\\-"
+  flags: "u"
+  input: "-"
+- id: "identity-escape-in-class-u"
+  pattern: "[\\-]"
+  flags: "u"
+  input: "-"
+- id: "escaped-slash"
+  pattern: "lang\\/core"
+  flags: "i"
+  input: "lang/core"
+- id: "lazy-quantifier"
+  pattern: "<.+?>"
+  flags: ""
+  input: "<a><b>"
+- id: "nested-quantifier-backtracking"
+  pattern: "^(a+)+$"
+  flags: ""
+  input: "aaaaaaaaaaaaaaaaaaaa!"
+- id: "alternation-order"
+  pattern: "a|ab"
+  flags: ""
+  input: "ab"
+- id: "posix-class-is-literal"
+  pattern: "[[:alpha:]]"
+  flags: ""
+  input: ":"
+- id: "class-escape-in-range"
+  pattern: "[\\w-z]"
+  flags: ""
+  input: "-"
+- id: "class-escape-in-range-u"
+  pattern: "[\\w-z]"
+  flags: "u"
+  input: "-"
+- id: "lone-surrogate-escape-u"
+  pattern: "\\ud83d"
+  flags: "u"
+  input: "😀"
+- id: "lone-surrogate-escape-without-u"
+  pattern: "\\ud83d"
+  flags: ""
+  input: "😀"
+- id: "inline-modifier-unsupported"
+  pattern: "(?i)wip"
+  flags: ""
+  input: "WIP"
+- id: "atomic-group-unsupported"
+  pattern: "(?>a)"
+  flags: ""
+  input: "a"
+- id: "possessive-unsupported"
+  pattern: "a++"
+  flags: ""
+  input: "a"
+- id: "newline-in-input-with-caret"
+  pattern: "^\\[ \\]"
+  flags: "i"
+  input: "x\n[ ] task"
+- id: "jira-ticket-id"
+  pattern: "[A-Z][A-Z0-9]+-\\d+"
+  flags: ""
+  input: "feat: ABC-123 add thing"
+- id: "email"
+  pattern: "^[A-Za-z0-9._%+-]+@github.com$"
+  flags: "i"
+  input: "support@githubxcom"
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_VALIDATE)
+- id: "seed-001-1"
+  pattern: "^wip"
+  flags: "i"
+  input: "WIP: x"
+- id: "seed-001-2"
+  pattern: "^wip"
+  flags: "i"
+  input: "x wip"
+
+# reference/mergeable/lib/configuration/lib/consts.js (DEFAULT_PR_VALIDATE)
+- id: "seed-002-1"
+  pattern: "work in progress|wip|do not merge"
+  flags: "i"
+  input: "Do Not Merge"
+- id: "seed-002-2"
+  pattern: "work in progress|wip|do not merge"
+  flags: "i"
+  input: "ready"
+
+# harness/scenarios/actions/action/checks_listed_action_supported_pass.yml
+- id: "seed-003-1"
+  pattern: "never-in-title"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/actions/merge/check_if_merged_error_crash.yml
+- id: "seed-004-1"
+  pattern: "never-in-ref"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/cache/memory_settings_and_config_both_cached_fail.yml
+- id: "seed-005-1"
+  pattern: "cached-regex"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/cache/config_cache_org_repository_push_drops_all_organization_keys_fail.yml
+- id: "seed-006-1"
+  pattern: "org-regex"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/config_path/env_config_path_reads_custom_file_fail.yml
+- id: "seed-007-1"
+  pattern: "custom-config-regex"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail.yml
+- id: "seed-008-1"
+  pattern: "default-branch-regex"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail.yml
+- id: "seed-009-1"
+  pattern: "head-branch-regex"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail.yml
+- id: "seed-010-1"
+  pattern: "something"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail.yml
+- id: "seed-011-1"
+  pattern: "nothing"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v1/advanced_config_pull_requests_and_issues_fail.yml
+- id: "seed-012-1"
+  pattern: "Release 1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v1/flat_label_and_or_pass.yml
+- id: "seed-013-1"
+  pattern: "release note: yes"
+  flags: "i"
+  input: "Please include release note: yes"
+- id: "seed-013-2"
+  pattern: "release note: yes"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v1/flat_label_and_or_pass.yml
+- id: "seed-014-1"
+  pattern: "lang\\\\/core|lang\\\\/c\\\\+\\\\+|lang\\\\/c#"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v1/flat_label_and_or_pass.yml
+- id: "seed-015-1"
+  pattern: "release note: no"
+  flags: "i"
+  input: "Please include release note: no"
+- id: "seed-015-2"
+  pattern: "release note: no"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v1/pull_requests_title_default_checks_error.yml
+- id: "seed-016-1"
+  pattern: "the"
+  flags: "i"
+  input: "https://api.github.com/users/shine2lay/following{/other_user}"
+- id: "seed-016-2"
+  pattern: "the"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/configuration/v2/checks_defaults_fill_missing_fields_pass.yml
+- id: "seed-017-1"
+  pattern: "wip|work in progress"
+  flags: "i"
+  input: "[WIP] Test3"
+- id: "seed-017-2"
+  pattern: "wip|work in progress"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# harness/scenarios/docs/actions/checks/example_error.yml
+- id: "seed-018-1"
+  pattern: "abc"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/actions/checks/example_fail.yml
+- id: "seed-019-1"
+  pattern: "zzz-not-in-title"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/configurable/app_name_env_check_run_name.yml
+- id: "seed-020-1"
+  pattern: "^\\[WIP\\]"
+  flags: "i"
+  input: "[WIP] Test3"
+- id: "seed-020-2"
+  pattern: "^\\[WIP\\]"
+  flags: "i"
+  input: "BUG-058"
+
+# harness/scenarios/docs/filters/author/and_or_example.yml
+- id: "seed-021-1"
+  pattern: "bot-user-1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/author/and_or_example.yml
+- id: "seed-022-1"
+  pattern: "user-1"
+  flags: "i"
+  input: "bot-user-1"
+- id: "seed-022-2"
+  pattern: "user-1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/author/and_or_example.yml
+- id: "seed-023-1"
+  pattern: "user-2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/baseRef/and_or_example.yml
+- id: "seed-024-1"
+  pattern: "some-other-ref"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/baseRef/and_or_example.yml
+- id: "seed-025-1"
+  pattern: "some-ref"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/baseRef/nested_example.yml
+- id: "seed-026-1"
+  pattern: "yet-another-ref"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/example_label_foo.yml
+- id: "seed-027-1"
+  pattern: "foo"
+  flags: "i"
+  input: "(feat) foo"
+- id: "seed-027-2"
+  pattern: "foo"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/example_review_state.yml
+- id: "seed-028-1"
+  pattern: "changes_requested"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/options_all_variants_pass.yml
+- id: "seed-029-1"
+  pattern: "WIP"
+  flags: ""
+  input: "[WIP] Test3"
+- id: "seed-029-2"
+  pattern: "WIP"
+  flags: ""
+  input: "pr_payload_flow"
+
+# harness/scenarios/docs/filters/payload/options_all_variants_pass.yml
+- id: "seed-030-1"
+  pattern: "wip"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/options_all_variants_pass.yml
+- id: "seed-031-1"
+  pattern: "must_be_included_text"
+  flags: "i"
+  input: "https://api.github.com/repos/shine2lay/MergeableTest/labels/must_be_included_text"
+- id: "seed-031-2"
+  pattern: "must_be_included_text"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/options_all_variants_pass.yml
+- id: "seed-032-1"
+  pattern: "zzz-not-a-label"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/payload/regex_flag_default_ignores_case_pass.yml
+- id: "seed-033-1"
+  pattern: "wip"
+  flags: "i"
+  input: "[WIP] Test3"
+- id: "seed-033-2"
+  pattern: "wip"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# harness/scenarios/docs/filters/repository/and_or_example.yml
+- id: "seed-034-1"
+  pattern: "topic-1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/and_or_example.yml
+- id: "seed-035-1"
+  pattern: "topic-2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/and_or_example.yml
+- id: "seed-036-1"
+  pattern: "topic-3"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/and_or_example.yml
+- id: "seed-037-1"
+  pattern: "topic-4"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/example.yml
+- id: "seed-038-1"
+  pattern: "my-repo-name"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/example.yml
+- id: "seed-039-1"
+  pattern: "other-repo-name"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/example.yml
+- id: "seed-040-1"
+  pattern: "my-topic"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/example.yml
+- id: "seed-041-1"
+  pattern: "other-topic"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/filters/repository/example_matching_values_pass.yml
+- id: "seed-042-1"
+  pattern: "mergeabletest"
+  flags: "i"
+  input: "/repos/shine2lay/MergeableTest/topics"
+- id: "seed-042-2"
+  pattern: "mergeabletest"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/operators/and/example_options_as_objects.yml
+- id: "seed-043-1"
+  pattern: "Ready to Merge"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/operators/and/nested_example_options_as_objects.yml
+- id: "seed-044-1"
+  pattern: "feature"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/operators/or/nested_example_options_as_objects.yml
+- id: "seed-045-1"
+  pattern: "[WIP]"
+  flags: "i"
+  input: "pr_payload_flow"
+- id: "seed-045-2"
+  pattern: "[WIP]"
+  flags: "i"
+  input: "BUG-045"
+
+# harness/scenarios/docs/operators/or/nested_example_options_as_objects.yml
+- id: "seed-046-1"
+  pattern: "DO NOT MERGE"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/jira/example_fixed_indentation.yml
+- id: "seed-047-1"
+  pattern: "[A-Z][A-Z0-9]+-\\d+"
+  flags: ""
+  input: "BUG-047"
+- id: "seed-047-2"
+  pattern: "[A-Z][A-Z0-9]+-\\d+"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_exclude/example_array_fail.yml
+- id: "seed-048-1"
+  pattern: "^bug"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_exclude/example_array_fail.yml
+- id: "seed-049-1"
+  pattern: "^breaking"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_exclude/example_array_fail.yml
+- id: "seed-050-1"
+  pattern: "^test"
+  flags: "i"
+  input: "test2Label"
+- id: "seed-050-2"
+  pattern: "^test"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_exclude/example_single_fail.yml
+- id: "seed-051-1"
+  pattern: "^(feature|hotfix)\\/.+$"
+  flags: "i"
+  input: "feature/login"
+- id: "seed-051-2"
+  pattern: "^(feature|hotfix)\\/.+$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_include/commit_unsupported.yml
+- id: "seed-052-1"
+  pattern: "fix"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_include/example_array_pass.yml
+- id: "seed-053-1"
+  pattern: "^feature"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_include/example_array_pass.yml
+- id: "seed-054-1"
+  pattern: "^hotfix"
+  flags: "i"
+  input: "hotfix-2"
+- id: "seed-054-2"
+  pattern: "^hotfix"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/options/must_include/example_array_pass.yml
+- id: "seed-055-1"
+  pattern: "^fix"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/approval_and_title_checks_fail.yml
+- id: "seed-056-1"
+  pattern: "some/regex/for/those/certain/files/*"
+  flags: "i"
+  input: "some/regex/for/those/certain/files/a.txt"
+- id: "seed-056-2"
+  pattern: "some/regex/for/those/certain/files/*"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/azure_work_item_ids_fail.yml
+- id: "seed-057-1"
+  pattern: "^(AB#[0-9]{1,})"
+  flags: "i"
+  input: "AB#123 add thing"
+- id: "seed-057-2"
+  pattern: "^(AB#[0-9]{1,})"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/comment_if_guidelines_fail.yml
+- id: "seed-058-1"
+  pattern: "bug|enhancement"
+  flags: "i"
+  input: "bug"
+- id: "seed-058-2"
+  pattern: "bug|enhancement"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges.yml
+- id: "seed-059-1"
+  pattern: "\\[bot\\]$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges.yml
+- id: "seed-060-1"
+  pattern: "merge$"
+  flags: "i"
+  input: "merge"
+- id: "seed-060-2"
+  pattern: "merge$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges.yml
+- id: "seed-061-1"
+  pattern: "^\\[ \\]"
+  flags: "i"
+  input: "[ ] tests\nmerge"
+- id: "seed-061-2"
+  pattern: "^\\[ \\]"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/baseRef/example.yml
+- id: "seed-062-1"
+  pattern: "master|feature-branch1"
+  flags: ""
+  input: "master"
+- id: "seed-062-2"
+  pattern: "master|feature-branch1"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/baseRef/example.yml
+- id: "seed-063-1"
+  pattern: "feature-branch2"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/baseRef/groot_example.yml
+- id: "seed-064-1"
+  pattern: "master|main"
+  flags: "i"
+  input: "master"
+- id: "seed-064-2"
+  pattern: "master|main"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/baseRef/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-065-1"
+  pattern: "MASTER"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/baseRef/simple_example.yml
+- id: "seed-066-1"
+  pattern: "master"
+  flags: "i"
+  input: "shine2lay:master"
+- id: "seed-066-2"
+  pattern: "master"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/and_or.yml
+- id: "seed-067-1"
+  pattern: "doc/.*"
+  flags: "i"
+  input: "doc/readme.md"
+- id: "seed-067-2"
+  pattern: "doc/.*"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/and_or.yml
+- id: "seed-068-1"
+  pattern: "changelog.md"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/and_or.yml
+- id: "seed-069-1"
+  pattern: "package-lock.json"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/and_or.yml
+- id: "seed-070-1"
+  pattern: "yarn.lock"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/example.yml
+- id: "seed-071-1"
+  pattern: "package.json"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/changeset/files_removed_only_pass.yml
+- id: "seed-072-1"
+  pattern: "old.md"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/commit/example.yml
+- id: "seed-073-1"
+  pattern: "^(feat|docs|chore|fix|refactor|test|style|perf)(\\(\\w+\\))?:.+$"
+  flags: "i"
+  input: "feat(core): ABC-123 add thing"
+- id: "seed-073-2"
+  pattern: "^(feat|docs|chore|fix|refactor|test|style|perf)(\\(\\w+\\))?:.+$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/commit/jira_option_ignored_pass.yml
+- id: "seed-074-1"
+  pattern: "^(feat|fix):.+$"
+  flags: "i"
+  input: "feat: ABC-123 add thing"
+- id: "seed-074-2"
+  pattern: "^(feat|fix):.+$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/contents/must_include_fail.yml
+- id: "seed-075-1"
+  pattern: "zzz"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/contents/must_include_pass.yml
+- id: "seed-076-1"
+  pattern: "str"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/and_or.yml
+- id: "seed-077-1"
+  pattern: "### Goals"
+  flags: "i"
+  input: "### Goals\n### Changes\n### Bug Description"
+- id: "seed-077-2"
+  pattern: "### Goals"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/and_or.yml
+- id: "seed-078-1"
+  pattern: "### Changes"
+  flags: "i"
+  input: "### Goals\n### Changes\n### Bug Description"
+- id: "seed-078-2"
+  pattern: "### Changes"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/and_or.yml
+- id: "seed-079-1"
+  pattern: "### Bug Description"
+  flags: "i"
+  input: "### Goals\n### Changes\n### Bug Description"
+- id: "seed-079-2"
+  pattern: "### Bug Description"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/and_or.yml
+- id: "seed-080-1"
+  pattern: "### Feature Description"
+  flags: "i"
+  input: "### Feature Description\n### Changes"
+- id: "seed-080-2"
+  pattern: "### Feature Description"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/example.yml
+- id: "seed-081-1"
+  pattern: "### Goals|### Changes"
+  flags: ""
+  input: "### Goals\nship it\n### Changes\nstuff ABC-12\nAny last sentence"
+- id: "seed-081-2"
+  pattern: "### Goals|### Changes"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/example.yml
+- id: "seed-082-1"
+  pattern: "DO NOT MERGE"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/description/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-083-1"
+  pattern: "### goals"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/headRef/example.yml
+- id: "seed-084-1"
+  pattern: "feature-branch1"
+  flags: ""
+  input: "feature-branch1-ABC-12"
+- id: "seed-084-2"
+  pattern: "feature-branch1"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/headRef/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-085-1"
+  pattern: "TEST3"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/and_or.yml
+- id: "seed-086-1"
+  pattern: "big|medium|small"
+  flags: "i"
+  input: "big"
+- id: "seed-086-2"
+  pattern: "big|medium|small"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/and_or.yml
+- id: "seed-087-1"
+  pattern: "type|chore|wont"
+  flags: "i"
+  input: "type"
+- id: "seed-087-2"
+  pattern: "type|chore|wont"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/and_or.yml
+- id: "seed-088-1"
+  pattern: "Ready to merge"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/example.yml
+- id: "seed-089-1"
+  pattern: "type|chore|wont"
+  flags: ""
+  input: "chore A String"
+- id: "seed-089-2"
+  pattern: "type|chore|wont"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/nested_and_or.yml
+- id: "seed-090-1"
+  pattern: "feat|fix|chore"
+  flags: "i"
+  input: "feat"
+- id: "seed-090-2"
+  pattern: "feat|fix|chore"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/label/nested_and_or.yml
+- id: "seed-091-1"
+  pattern: "major|minor|patch"
+  flags: "i"
+  input: "https://github.com/shine2lay/MergeableTest/pull/49.patch"
+- id: "seed-091-2"
+  pattern: "major|minor|patch"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/complex_example.yml
+- id: "seed-092-1"
+  pattern: "block|wip|stale"
+  flags: "i"
+  input: "wip"
+- id: "seed-092-2"
+  pattern: "block|wip|stale"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# harness/scenarios/docs/validators/lastComment/complex_example.yml
+- id: "seed-093-1"
+  pattern: "agreed|confirmed|compliant"
+  flags: "i"
+  input: "agreed and compliant"
+- id: "seed-093-2"
+  pattern: "agreed|confirmed|compliant"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/complex_example.yml
+- id: "seed-094-1"
+  pattern: "^/override$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/example.yml
+- id: "seed-095-1"
+  pattern: "/sign"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/example.yml
+- id: "seed-096-1"
+  pattern: "incompliant"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/issue_comment_deleted_skipped.yml
+- id: "seed-097-1"
+  pattern: "xyz"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/issue_comment_deleted_skipped.yml
+- id: "seed-098-1"
+  pattern: "ignore"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/regex_flag_default_ignores_case_pass.yml
+- id: "seed-099-1"
+  pattern: "/SIGN"
+  flags: "i"
+  input: "/sign"
+- id: "seed-099-2"
+  pattern: "/SIGN"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-100-1"
+  pattern: "/SIGN"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/lastComment/simple_example.yml
+- id: "seed-101-1"
+  pattern: "^merge$"
+  flags: "i"
+  input: "merge"
+- id: "seed-101-2"
+  pattern: "^merge$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/and_or.yml
+- id: "seed-102-1"
+  pattern: "V1"
+  flags: "i"
+  input: "V1 October V2"
+- id: "seed-102-2"
+  pattern: "V1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/and_or.yml
+- id: "seed-103-1"
+  pattern: "October"
+  flags: "i"
+  input: "V1 October V2"
+- id: "seed-103-2"
+  pattern: "October"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/and_or.yml
+- id: "seed-104-1"
+  pattern: "V2"
+  flags: "i"
+  input: "V1 October V2"
+- id: "seed-104-2"
+  pattern: "V2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/and_or.yml
+- id: "seed-105-1"
+  pattern: "Non breaking Changes"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/nested_and_or.yml
+- id: "seed-106-1"
+  pattern: "September"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/milestone/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-107-1"
+  pattern: "v1"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/and_or.yml
+- id: "seed-108-1"
+  pattern: "ISSUE-\\d+"
+  flags: "i"
+  input: "feat ISSUE-12 type:x"
+- id: "seed-108-2"
+  pattern: "ISSUE-\\d+"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/and_or.yml
+- id: "seed-109-1"
+  pattern: "type:.+"
+  flags: "i"
+  input: "feat ISSUE-12 type:x"
+- id: "seed-109-2"
+  pattern: "type:.+"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/and_or.yml
+- id: "seed-110-1"
+  pattern: "feat|chore|fix"
+  flags: "i"
+  input: "feat ISSUE-12 type:x"
+- id: "seed-110-2"
+  pattern: "feat|chore|fix"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/example.yml
+- id: "seed-111-1"
+  pattern: "doc|feat|fix|chore"
+  flags: ""
+  input: "feat: ISSUE-1 A String"
+- id: "seed-111-2"
+  pattern: "doc|feat|fix|chore"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/example.yml
+- id: "seed-112-1"
+  pattern: "DO NOT MERGE|WIP"
+  flags: ""
+  input: "[WIP] Test3"
+- id: "seed-112-2"
+  pattern: "DO NOT MERGE|WIP"
+  flags: ""
+  input: "jira-user"
+
+# harness/scenarios/docs/validators/title/regex_flag_default_ignores_case_pass.yml
+- id: "seed-113-1"
+  pattern: "FEAT"
+  flags: "i"
+  input: "feat: add thing"
+- id: "seed-113-2"
+  pattern: "FEAT"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/docs/validators/title/regex_flag_none_case_sensitive_fail.yml
+- id: "seed-114-1"
+  pattern: "FEAT"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/e2e/smoke_title.yml
+- id: "seed-115-1"
+  pattern: "must_be_excluded_text"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/and/all_tasks_pass.yml
+- id: "seed-116-1"
+  pattern: "Topic 1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/and/all_tasks_pass.yml
+- id: "seed-117-1"
+  pattern: "Topic 2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/and/filter_empty_error.yml
+- id: "seed-118-1"
+  pattern: "no-such-ref"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/and/nested_or_fail.yml
+- id: "seed-119-1"
+  pattern: "Version 3"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/author/must_exclude_fail.yml
+- id: "seed-120-1"
+  pattern: "shine2lay"
+  flags: "i"
+  input: "https://api.github.com/repos/shine2lay/MergeableTest/pulls/49"
+- id: "seed-120-2"
+  pattern: "shine2lay"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/author/must_include_other_fail.yml
+- id: "seed-121-1"
+  pattern: "someone-else"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/filter/unsupported_event_issues_opened_filter_skipped_fail.yml
+- id: "seed-122-1"
+  pattern: "nobody-has-this-login"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/or/nested_or_pass.yml
+- id: "seed-123-1"
+  pattern: "Topic 3"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/payload/field_missing_error.yml
+- id: "seed-124-1"
+  pattern: "yes"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/repository/invalid_regex_must_exclude_pass.yml
+- id: "seed-125-1"
+  pattern: "@#$@#$@#$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/repository/name_must_exclude_fail.yml
+- id: "seed-126-1"
+  pattern: "MergeableTest"
+  flags: "i"
+  input: "https://api.github.com/repos/shine2lay/MergeableTest/pulls/49"
+- id: "seed-126-2"
+  pattern: "MergeableTest"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/repository/name_must_exclude_pass.yml
+- id: "seed-127-1"
+  pattern: "not-desired-repo"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/repository/name_must_include_fail.yml
+- id: "seed-128-1"
+  pattern: "MergeableTest-2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/filters/repository/topics_must_exclude_fail.yml
+- id: "seed-129-1"
+  pattern: "mytopic"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/flex/event_in_configuration_fail.yml
+- id: "seed-130-1"
+  pattern: "wip|work in progress|do not merge"
+  flags: "i"
+  input: "[WIP] Test3"
+- id: "seed-130-2"
+  pattern: "wip|work in progress|do not merge"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# harness/scenarios/flex/event_in_context_only_matching_when_runs_pass.yml
+- id: "seed-131-1"
+  pattern: "draft"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/github/api/get_content_error_rethrown.yml
+- id: "seed-132-1"
+  pattern: "test"
+  flags: "i"
+  input: "/repos/shine2lay/MergeableTest/pulls/49/files"
+- id: "seed-132-2"
+  pattern: "test"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# harness/scenarios/github/api/get_issues_error_rethrown.yml
+- id: "seed-133-1"
+  pattern: "Version 1"
+  flags: "i"
+  input: "milestone does not include \"Version 1\""
+- id: "seed-133-2"
+  pattern: "Version 1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/github/api/list_commits_error_rethrown.yml
+- id: "seed-134-1"
+  pattern: "feat:"
+  flags: "i"
+  input: "feat: last"
+- id: "seed-134-2"
+  pattern: "feat:"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/github/api/list_files_error_config_check_invalid_configuration.yml
+- id: "seed-135-1"
+  pattern: "file1"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/github/api/list_files_pagination_pass.yml
+- id: "seed-136-1"
+  pattern: "file34"
+  flags: "i"
+  input: "src/file34.txt"
+- id: "seed-136-2"
+  pattern: "file34"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/github/api/project_list_cards_error_rethrown.yml
+- id: "seed-137-1"
+  pattern: "Project One"
+  flags: "i"
+  input: "Must be in the \"Project One\" project."
+- id: "seed-137-2"
+  pattern: "Project One"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/and/all_tasks_pass.yml
+- id: "seed-138-1"
+  pattern: "Version 2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/baseRef/exclude_feat_wip_fail.yml
+- id: "seed-139-1"
+  pattern: "^\\(feat\\)|^\\(doc\\)|^\\(fix\\)"
+  flags: "i"
+  input: "(feat)-WIP-BaseRef"
+- id: "seed-139-2"
+  pattern: "^\\(feat\\)|^\\(doc\\)|^\\(fix\\)"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/files_status_filter_must_exclude_fail.yml
+- id: "seed-140-1"
+  pattern: "(added-file.js)|(deleted-file.ts)"
+  flags: "i"
+  input: "added-file.js"
+- id: "seed-140-2"
+  pattern: "(added-file.js)|(deleted-file.ts)"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/files_status_filter_pass.yml
+- id: "seed-141-1"
+  pattern: "added-file.js"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/files_status_filter_pass.yml
+- id: "seed-142-1"
+  pattern: "(modified-file.py)|(deleted-file.ts)"
+  flags: "i"
+  input: "modified-file.py"
+- id: "seed-142-2"
+  pattern: "(modified-file.py)|(deleted-file.ts)"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/must_exclude_all_no_md_files_pass.yml
+- id: "seed-143-1"
+  pattern: "^\\w+\\.md$"
+  flags: "i"
+  input: "test.md"
+- id: "seed-143-2"
+  pattern: "^\\w+\\.md$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/must_exclude_matching_file_fail.yml
+- id: "seed-144-1"
+  pattern: "b.js"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/must_include_array_first_pass.yml
+- id: "seed-145-1"
+  pattern: "a.js"
+  flags: "i"
+  input: "a.jsx"
+- id: "seed-145-2"
+  pattern: "a.js"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/changeset/must_include_array_first_pass.yml
+- id: "seed-146-1"
+  pattern: "c.md"
+  flags: "i"
+  input: "MDU6TGFiZWwxMTY5OTc1MDY5"
+- id: "seed-146-2"
+  pattern: "c.md"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/commit/author_email_all_match_pass.yml
+- id: "seed-147-1"
+  pattern: "^[A-Za-z0-9._%+-]+@github.com$"
+  flags: "i"
+  input: "support@github.com"
+- id: "seed-147-2"
+  pattern: "^[A-Za-z0-9._%+-]+@github.com$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/description/must_exclude_fail_message.yml
+- id: "seed-148-1"
+  pattern: "test string"
+  flags: "i"
+  input: "test string included"
+- id: "seed-148-2"
+  pattern: "test string"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/headRef/include_message_fail.yml
+- id: "seed-149-1"
+  pattern: "`^\\(feat\\)|^\\(doc\\)|^\\(fix\\)`"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/complex_missing_language_fail.yml
+- id: "seed-150-1"
+  pattern: "lang\\/core|lang\\/c\\+\\+|lang\\/c#"
+  flags: "i"
+  input: "lang/core"
+- id: "seed-150-2"
+  pattern: "lang\\/core|lang\\/c\\+\\+|lang\\/c#"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/exclude_description_fail.yml
+- id: "seed-151-1"
+  pattern: "Work in Progress"
+  flags: "i"
+  input: "work in progress"
+- id: "seed-151-2"
+  pattern: "Work in Progress"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/include_456_multiple_fail.yml
+- id: "seed-152-1"
+  pattern: "456"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/include_single_label_fail.yml
+- id: "seed-153-1"
+  pattern: "Some Label"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/must_exclude_pass_listed_with_failing_must_include.yml
+- id: "seed-154-1"
+  pattern: "Other"
+  flags: "i"
+  input: "https://api.github.com/users/shine2lay/following{/other_user}"
+- id: "seed-154-2"
+  pattern: "Other"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/special_characters_listed.yml
+- id: "seed-155-1"
+  pattern: "lang\\/c#"
+  flags: "i"
+  input: "lang/c#"
+- id: "seed-155-2"
+  pattern: "lang\\/c#"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/label/special_characters_listed.yml
+- id: "seed-156-1"
+  pattern: "日本"
+  flags: "i"
+  input: "ñ ü 日本 #1/2"
+- id: "seed-156-2"
+  pattern: "日本"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/lastComment/comment_author_kept_across_cached_deliveries_pass.yml
+- id: "seed-157-1"
+  pattern: "exclude this"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/lastComment/no_bots_false_excluded_bot_pass.yml
+- id: "seed-158-1"
+  pattern: "a bot comment"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/and_fail.yml
+- id: "seed-159-1"
+  pattern: "A"
+  flags: "i"
+  input: "pr_payload_flow"
+- id: "seed-159-2"
+  pattern: "A"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/and_fail.yml
+- id: "seed-160-1"
+  pattern: "B"
+  flags: "i"
+  input: "/repos/shine2lay/MergeableTest/issues/49/labels"
+- id: "seed-160-2"
+  pattern: "B"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/consolidate_error.yml
+- id: "seed-161-1"
+  pattern: "x"
+  flags: "i"
+  input: "MDExOlB1bGxSZXF1ZXN0Mjc1OTQ0MDk4"
+- id: "seed-161-2"
+  pattern: "x"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_exclude_regex_array_fail.yml
+- id: "seed-162-1"
+  pattern: "^the"
+  flags: "i"
+  input: "the test"
+- id: "seed-162-2"
+  pattern: "^the"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_exclude_regex_array_fail.yml
+- id: "seed-163-1"
+  pattern: "F"
+  flags: "i"
+  input: "pr_payload_flow"
+- id: "seed-163-2"
+  pattern: "F"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_exclude_regex_array_fail.yml
+- id: "seed-164-1"
+  pattern: "G"
+  flags: "i"
+  input: "GET"
+- id: "seed-164-2"
+  pattern: "G"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_exclude_regex_array_pass.yml
+- id: "seed-165-1"
+  pattern: "D"
+  flags: "i"
+  input: "pr_payload_flow"
+- id: "seed-165-2"
+  pattern: "D"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_exclude_regex_flag_none.yml
+- id: "seed-166-1"
+  pattern: "test"
+  flags: ""
+  input: "https://api.github.com/repos/shine2lay/MergeableTest/labels/test2Label"
+- id: "seed-166-2"
+  pattern: "test"
+  flags: ""
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_include_regex_array_fail_message.yml
+- id: "seed-167-1"
+  pattern: "another"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/options/must_include_regex_array_pass.yml
+- id: "seed-168-1"
+  pattern: "^the\\stest$"
+  flags: "i"
+  input: "the test"
+- id: "seed-168-2"
+  pattern: "^the\\stest$"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# harness/scenarios/validators/validator/event_exact_list_unsupported_action_closed.yml
+- id: "seed-169-1"
+  pattern: "WIP"
+  flags: "i"
+  input: "[WIP] Test3"
+- id: "seed-169-2"
+  pattern: "WIP"
+  flags: "i"
+  input: "pr_payload_flow"
+
+# reference/mergeable/__tests__/unit/configuration/transformers/v1Config.test.js
+- id: "seed-170-1"
+  pattern: "jibberish"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# reference/mergeable/__tests__/unit/filters/repository.test.js
+- id: "seed-171-1"
+  pattern: "test-repo-2"
+  flags: "i"
+  input: "[WIP] Test3"
+
+# reference/mergeable/__tests__/unit/filters/repository.test.js
+- id: "seed-172-1"
+  pattern: "test-repo"
+  flags: "i"
+  input: "test-repo-2"
+- id: "seed-172-2"
+  pattern: "test-repo"
+  flags: "i"
+  input: "[WIP] Test3"

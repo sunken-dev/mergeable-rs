@@ -1,0 +1,473 @@
+# Glob corpus: minimatch(path, pattern, options) with minimatch 3.
+# mergeable uses {dot: true} for size match/ignore and no options (dot: false)
+# for contents files.ignore, dependent changed.file and label deletion.
+# Output: true or false.
+#
+# Edge cases first, then seeds: every glob of the scenarios and of the
+# reference's unit tests, with a path from the same file that matches (when
+# there is one) and one that does not. The seeds are a snapshot taken by a
+# one-off extraction (not committed); maintain this file by hand.
+
+- id: "star-hidden-file"
+  pattern: "*"
+  path: ".github"
+- id: "star-hidden-file-dot"
+  pattern: "*"
+  path: ".github"
+  options: {dot: true}
+- id: "globstar-hidden-dir"
+  pattern: "**/*.js"
+  path: ".hidden/a.js"
+- id: "globstar-hidden-dir-dot"
+  pattern: "**/*.js"
+  path: ".hidden/a.js"
+  options: {dot: true}
+- id: "explicit-dot"
+  pattern: ".github/*"
+  path: ".github/mergeable.yml"
+- id: "star-no-slash"
+  pattern: "*.js"
+  path: "src/a.js"
+- id: "globstar-zero-dirs"
+  pattern: "a/**/b"
+  path: "a/b"
+- id: "globstar-many-dirs"
+  pattern: "a/**/b"
+  path: "a/x/y/b"
+- id: "globstar-alone"
+  pattern: "**"
+  path: "a/b/c"
+- id: "globstar-trailing-dir-itself"
+  pattern: "a/**"
+  path: "a"
+- id: "globstar-trailing"
+  pattern: "a/**"
+  path: "a/b/c.txt"
+- id: "globstar-in-segment"
+  pattern: "a**b"
+  path: "axyb"
+- id: "globstar-in-segment-crosses-slash"
+  pattern: "a**b"
+  path: "ax/yb"
+- id: "globstar-dotdot"
+  pattern: "**"
+  path: "../a"
+  options: {dot: true}
+- id: "globstar-dot-segment"
+  pattern: "**"
+  path: "a/./b"
+  options: {dot: true}
+- id: "brace-list"
+  pattern: "*.{js,ts}"
+  path: "a.ts"
+- id: "brace-list-no-match"
+  pattern: "*.{js,ts}"
+  path: "a.tsx"
+- id: "brace-dir"
+  pattern: "{src,lib}/*.js"
+  path: "lib/a.js"
+- id: "brace-numeric-range"
+  pattern: "file{1..3}.txt"
+  path: "file2.txt"
+- id: "brace-alpha-range"
+  pattern: "file{a..c}.txt"
+  path: "fileb.txt"
+- id: "brace-nested"
+  pattern: "{a,{b,c}}.md"
+  path: "c.md"
+- id: "brace-single-literal"
+  pattern: "{a}.md"
+  path: "{a}.md"
+- id: "brace-single-expanded"
+  pattern: "{a}.md"
+  path: "a.md"
+- id: "brace-empty-alternative"
+  pattern: "a{,.min}.js"
+  path: "a.js"
+- id: "negation"
+  pattern: "!*.md"
+  path: "a.js"
+- id: "negation-matching"
+  pattern: "!*.md"
+  path: "a.md"
+- id: "double-negation"
+  pattern: "!!*.md"
+  path: "a.md"
+- id: "negation-not-first"
+  pattern: "a!b"
+  path: "a!b"
+- id: "comment-pattern"
+  pattern: "#a"
+  path: "#a"
+- id: "escaped-hash"
+  pattern: "\\#a"
+  path: "#a"
+- id: "extglob-plus"
+  pattern: "+(a|b).js"
+  path: "ab.js"
+- id: "extglob-at"
+  pattern: "@(x|y).js"
+  path: "x.js"
+- id: "extglob-at-no-repeat"
+  pattern: "@(x|y).js"
+  path: "xy.js"
+- id: "extglob-not"
+  pattern: "!(foo).js"
+  path: "bar.js"
+- id: "extglob-not-match"
+  pattern: "!(foo).js"
+  path: "foo.js"
+- id: "extglob-question"
+  pattern: "?(a)b"
+  path: "b"
+- id: "extglob-star"
+  pattern: "*(ab)c"
+  path: "ababc"
+- id: "class"
+  pattern: "[abc].js"
+  path: "b.js"
+- id: "class-negated-bang"
+  pattern: "[!a].js"
+  path: "b.js"
+- id: "class-negated-caret"
+  pattern: "[^a].js"
+  path: "a.js"
+- id: "class-range"
+  pattern: "[a-c]x"
+  path: "bx"
+- id: "class-posix"
+  pattern: "[[:alpha:]].js"
+  path: "a.js"
+- id: "class-unclosed"
+  pattern: "[ab"
+  path: "[ab"
+- id: "question-single-char"
+  pattern: "?.js"
+  path: "a.js"
+- id: "question-no-slash"
+  pattern: "a?b"
+  path: "a/b"
+- id: "case-sensitive"
+  pattern: "*.JS"
+  path: "a.js"
+- id: "escaped-star"
+  pattern: "\\*.js"
+  path: "*.js"
+- id: "escaped-star-other"
+  pattern: "\\*.js"
+  path: "a.js"
+- id: "leading-dot-slash-path"
+  pattern: "src/*.js"
+  path: "./src/a.js"
+- id: "leading-dot-slash-pattern"
+  pattern: "./src/*.js"
+  path: "src/a.js"
+- id: "trailing-slash-path"
+  pattern: "src/*"
+  path: "src/a/"
+- id: "double-slash-path"
+  pattern: "src/*.js"
+  path: "src//a.js"
+- id: "empty-pattern-empty-path"
+  pattern: ""
+  path: ""
+- id: "empty-pattern"
+  pattern: ""
+  path: "a"
+- id: "star-empty-path"
+  pattern: "*"
+  path: ""
+- id: "spaces-in-label"
+  pattern: "needs *"
+  path: "needs review"
+- id: "label-hash"
+  pattern: "needs #review"
+  path: "needs #review"
+- id: "label-slash"
+  pattern: "area/*"
+  path: "area/ui"
+- id: "unicode-label"
+  pattern: "ünï *"
+  path: "ünï ✓"
+- id: "unicode-question-astral"
+  pattern: "?"
+  path: "😀"
+- id: "dotfile-in-middle-dot"
+  pattern: "a/*/b"
+  path: "a/.x/b"
+  options: {dot: true}
+- id: "dotfile-in-middle"
+  pattern: "a/*/b"
+  path: "a/.x/b"
+- id: "dot-dot-segment-dot"
+  pattern: "a/*/b"
+  path: "a/../b"
+  options: {dot: true}
+- id: "backslash-path"
+  pattern: "a/*.js"
+  path: "a\\b.js"
+- id: "paren-literal"
+  pattern: "(a).js"
+  path: "(a).js"
+- id: "plus-literal"
+  pattern: "a+.js"
+  path: "a+.js"
+- id: "dollar-literal"
+  pattern: "$a.js"
+  path: "$a.js"
+
+# harness/scenarios/actions/labels/delete_removes_from_existing_pass.yml
+- id: "seed-001-1"
+  pattern: "delete me"
+  path: "delete me"
+- id: "seed-001-2"
+  pattern: "delete me"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/delete_removes_from_existing_pass.yml
+- id: "seed-002-1"
+  pattern: "delete this too"
+  path: "delete this too"
+- id: "seed-002-2"
+  pattern: "delete this too"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/labels_mode_delete_glob_pass.yml
+- id: "seed-003-1"
+  pattern: "*Label*"
+  path: "testLabel"
+- id: "seed-003-2"
+  pattern: "*Label*"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/labels_mode_delete_glob_pass.yml
+- id: "seed-004-1"
+  pattern: "test1"
+  path: "test1"
+- id: "seed-004-2"
+  pattern: "test1"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/replace_add_delete_order_pass.yml
+- id: "seed-005-1"
+  pattern: "not present"
+  path: "not present"
+- id: "seed-005-2"
+  pattern: "not present"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/replace_add_delete_order_pass.yml
+- id: "seed-006-1"
+  pattern: "more adds"
+  path: "more adds"
+- id: "seed-006-2"
+  pattern: "more adds"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/single_value_settings_pass.yml
+- id: "seed-007-1"
+  pattern: "deletion"
+  path: "deletion"
+- id: "seed-007-2"
+  pattern: "deletion"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/special_characters_in_names_pass.yml
+- id: "seed-008-1"
+  pattern: "needs #review"
+  path: "needs #review"
+- id: "seed-008-2"
+  pattern: "needs #review"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/special_characters_in_names_pass.yml
+- id: "seed-009-1"
+  pattern: "area/ui"
+  path: "area/ui"
+- id: "seed-009-2"
+  pattern: "area/ui"
+  path: "pr_payload_flow"
+
+# harness/scenarios/actions/labels/special_characters_in_names_pass.yml
+- id: "seed-010-1"
+  pattern: "ünï ✓"
+  path: "ünï ✓"
+- id: "seed-010-2"
+  pattern: "ünï ✓"
+  path: "pr_payload_flow"
+
+# harness/scenarios/docs/actions/labels/combination_example.yml
+- id: "seed-011-1"
+  pattern: "Not Useful"
+  path: "pr_payload_flow"
+
+# harness/scenarios/docs/actions/labels/delete_example.yml
+- id: "seed-012-1"
+  pattern: "Ready for Review"
+  path: "Ready for Review"
+- id: "seed-012-2"
+  pattern: "Ready for Review"
+  path: "pr_payload_flow"
+
+# harness/scenarios/docs/actions/labels/delete_example.yml
+- id: "seed-013-1"
+  pattern: "Triage"
+  path: "Triage"
+- id: "seed-013-2"
+  pattern: "Triage"
+  path: "pr_payload_flow"
+
+# harness/scenarios/docs/actions/labels/mode_delete_glob_example.yml
+- id: "seed-014-1"
+  pattern: "feature-*"
+  path: "feature-a"
+- id: "seed-014-2"
+  pattern: "feature-*"
+  path: "pr_payload_flow"
+
+# harness/scenarios/docs/recipes/dependent_files_fail.yml
+- id: "seed-015-1"
+  pattern: "package.json"
+  path: "package.json"
+- id: "seed-015-2"
+  pattern: "package.json"
+  path: "pulls.list-files"
+
+# harness/scenarios/docs/recipes/small_pr_size_fail.yml
+- id: "seed-016-1"
+  pattern: "ignore_me.js"
+  path: "ignore_me.js"
+  options: {dot: true}
+- id: "seed-016-2"
+  pattern: "ignore_me.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/recipes/small_pr_size_fail.yml
+- id: "seed-017-1"
+  pattern: "ignore_this_directory/*"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/recipes/small_pr_size_fail.yml
+- id: "seed-018-1"
+  pattern: "**/ignore_this_prefix*.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/validators/contents/example.yml
+- id: "seed-019-1"
+  pattern: ".github/mergeable.yml"
+  path: "pulls.list-files"
+
+# harness/scenarios/docs/validators/size/match_ignore_example.yml
+- id: "seed-020-1"
+  pattern: "src"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/validators/size/match_ignore_example.yml
+- id: "seed-021-1"
+  pattern: "package-lock.json"
+  path: "package-lock.json"
+  options: {dot: true}
+- id: "seed-021-2"
+  pattern: "package-lock.json"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/validators/size/match_ignore_example.yml
+- id: "seed-022-1"
+  pattern: "src/tests/__snapshots__/**"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/docs/validators/size/match_ignore_example.yml
+- id: "seed-023-1"
+  pattern: "docs/*.md"
+  path: "docs/readme.md"
+  options: {dot: true}
+- id: "seed-023-2"
+  pattern: "docs/*.md"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/dependent/changed_glob_nested_with_dependent_pass.yml
+- id: "seed-024-1"
+  pattern: "**/*.js"
+  path: "test/test.js"
+- id: "seed-024-2"
+  pattern: "**/*.js"
+  path: "pulls.list-files"
+
+# harness/scenarios/validators/size/ignore_file_pass.yml
+- id: "seed-025-1"
+  pattern: "another.js"
+  path: "another.js"
+  options: {dot: true}
+- id: "seed-025-2"
+  pattern: "another.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/size/ignore_glob_basename_pattern_pass.yml
+- id: "seed-026-1"
+  pattern: "**/big_file_*.js"
+  path: "nested/one/big_file_1.js"
+  options: {dot: true}
+- id: "seed-026-2"
+  pattern: "**/big_file_*.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/size/ignore_glob_directories_pass.yml
+- id: "seed-027-1"
+  pattern: "nested/one/*"
+  path: "nested/one/big_file_1.js"
+  options: {dot: true}
+- id: "seed-027-2"
+  pattern: "nested/one/*"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/size/ignore_glob_directories_pass.yml
+- id: "seed-028-1"
+  pattern: "nested/two/**"
+  path: "nested/two/three/big_file_3.js"
+  options: {dot: true}
+- id: "seed-028-2"
+  pattern: "nested/two/**"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/size/match_glob_pass.yml
+- id: "seed-029-1"
+  pattern: "not_*.js"
+  path: "not_too_big.js"
+  options: {dot: true}
+- id: "seed-029-2"
+  pattern: "not_*.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# harness/scenarios/validators/validator/unknown_option_supported_pass.yml
+- id: "seed-030-1"
+  pattern: "a.js"
+  path: "pulls.list-files"
+  options: {dot: true}
+
+# reference/mergeable/__tests__/unit/actions/labels.test.js
+- id: "seed-031-1"
+  pattern: "testLabel"
+  path: "testLabel"
+- id: "seed-031-2"
+  pattern: "testLabel"
+  path: "pull_request"
+
+# reference/mergeable/__tests__/unit/actions/labels.test.js
+- id: "seed-032-1"
+  pattern: "2ndTestLabel"
+  path: "2ndTestLabel"
+- id: "seed-032-2"
+  pattern: "2ndTestLabel"
+  path: "pull_request"

@@ -1,5 +1,6 @@
 //! Project automation, invoked as `cargo xtask <command>`.
 
+mod corpora;
 mod coverage;
 mod github_schemas;
 mod js_image;
@@ -34,6 +35,8 @@ enum Task {
     GithubSchemas,
     /// Run all scenarios under V8 coverage and fail on unjustified uncovered JS lines/branches.
     Coverage(coverage::Args),
+    /// Evaluate the library differential corpora in the JS image and write their results.
+    Corpora(corpora::Args),
 }
 
 struct Step {
@@ -68,6 +71,7 @@ fn js_steps() -> Vec<Step> {
             ],
         ),
         step("record-check", &["xtask", "record", "--check"]),
+        step("corpora-check", &["xtask", "corpora", "--check"]),
     ]
 }
 
@@ -138,6 +142,7 @@ fn main() -> ExitCode {
         Task::Ci { with_js } => run_steps(&ci_steps(with_js)),
         Task::Record(args) => record::run(&workspace_root().join("harness/scenarios"), &args),
         Task::Coverage(args) => coverage::run(workspace_root(), &args),
+        Task::Corpora(args) => corpora::run(workspace_root(), &args),
         Task::GithubSchemas => match github_schemas::run(workspace_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
@@ -172,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn with_js_builds_the_image_then_runs_the_docker_tests_and_record_check() {
+    fn with_js_builds_the_image_then_runs_the_docker_tests_record_and_corpora_checks() {
         assert_eq!(
             names(true),
             [
@@ -183,7 +188,8 @@ mod tests {
                 "doc",
                 "js-image",
                 "docker-tests",
-                "record-check"
+                "record-check",
+                "corpora-check"
             ]
         );
         let steps = ci_steps(true);
@@ -199,6 +205,7 @@ mod tests {
             ]
         );
         assert_eq!(steps[7].args, ["xtask", "record", "--check"]);
+        assert_eq!(steps[8].args, ["xtask", "corpora", "--check"]);
     }
 
     #[test]

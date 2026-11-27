@@ -311,7 +311,7 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         name: "format_date_space",
-        reason: "Node's ICU puts U+202F before AM/PM in {{formatDate}} output (design section 2 non-goal)",
+        reason: "Node's ICU can put U+202F before AM/PM in {{formatDate}} output (design section 2 non-goal); the image's Node 20.20.2 prints an ASCII space (harness/corpora/dates), the rule covers other Node/ICU builds",
         apply: format_date_space,
     },
 ];

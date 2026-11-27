@@ -2122,6 +2122,8 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "harness",
+ "serde",
+ "serde-saphyr",
  "serde_json",
  "tokio",
 ]

@@ -286,3 +286,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Bugs: BUG-055 to BUG-059 doc-mismatches (reusable example uses `labels`, comment-to-merge recipe is invalid YAML, `MERGEABLE_VERSION` and `MERGEABLE_ENABLE_CONFIG_CACHE` are never read, `APP_NAME` does not rename check runs); BUG-060 (behaviour): with `use_org_as_default_config` and no repository config the organisation rules run twice (merge mechanism inside Probot marked inference).
 - Task review: approved; minors fixed (source tags aligned with rows, line numbers, notes). Pair reviewer: CONTINUE; the proxy decision must be taken before Task 18.
 - REVIEW-LOOP: REQUIRED — 35 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 40 — Task 16: library differential corpora
+- `cargo xtask corpora [--check]` evaluates hand-maintained cases for regex, YAML, glob, handlebars and dates inside the pinned JS image (no network, frozen clock, `TZ=UTC`), calling each library the way mergeable does; `corpora --check` runs in `ci --with-js`, and `cargo xtask ci` validates every `cases.yml` without Docker.
+- mergeable parses configuration with two YAML dialects (pair reviewer): js-yaml 3.14.1 for the pull-request config, organisation config and settings, js-yaml 4.1.0 inside Probot's config plugin for the default-branch config. A second corpus (`yaml-probot`) pins js-yaml 4; 8 of 96 cases differ (octal, sexagesimal, tabs, `__proto__`). BUG-061 and a scenario pair (next commit) make the difference visible (`493, 90` vs `755, 1:30`).
+- Phase-2 design correction (before any Rust YAML code): design §6.2 chose serde-saphyr for yes/no booleans, but both js-yaml versions keep those as strings; the port must reproduce each dialect per source, with the corpora as the spec.
+- Task review: approved; minors fixed (stale.js time-zone cases added, glob evaluator wrapped, cases validated without Docker).
+- REVIEW-LOOP: REQUIRED — new CI gate and the corpora phase 2 is specified against; the task reviewer confirms the staged sets (corpora commit including this entry, then BUG-061 scenarios).

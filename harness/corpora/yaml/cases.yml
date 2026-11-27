@@ -1,0 +1,568 @@
+# YAML corpus: yaml.safeLoad(source) with js-yaml 3, how mergeable itself reads
+# the pull request head config, the organisation config and the settings file
+# (configuration.js:149, :175; settings.js:113). The default-branch config is
+# read by @probot/octokit-plugin-config with js-yaml 4: see ../yaml-probot.
+# Output: {value} (tagged where JSON cannot carry it, see js-eval.cjs) or
+# {error: true}.
+#
+# Edge cases first, then seeds: scenario YAML file contents that js-yaml
+# rejects or that use anchors, merge keys, tabs, yes/no/on/off, ~ or
+# leading-zero numbers. The seeds are a snapshot taken by a one-off
+# extraction (not committed); maintain this file by hand.
+# The yaml-probot corpus evaluates these same cases with js-yaml 4.
+
+- id: "bool-yes-no"
+  source: |
+    a: yes
+    b: no
+- id: "bool-on-off"
+  source: |
+    a: on
+    b: off
+- id: "bool-y-n"
+  source: |
+    a: y
+    b: n
+- id: "bool-capitalized"
+  source: |
+    a: True
+    b: FALSE
+    c: tRUE
+- id: "bool-quoted"
+  source: |
+    a: "true"
+    b: 'yes'
+- id: "null-tilde"
+  source: |
+    a: ~
+- id: "null-forms"
+  source: |
+    a: null
+    b: Null
+    c: NULL
+    d:
+- id: "null-key"
+  source: |
+    ~: a
+    null: b
+- id: "empty-document"
+  source: ""
+- id: "comment-only-document"
+  source: |
+    # nothing
+- id: "explicit-document-end"
+  source: |
+    a: 1
+    ...
+- id: "octal-yaml11"
+  source: |
+    mode: 0755
+- id: "octal-0o"
+  source: |
+    mode: 0o755
+- id: "octal-invalid-digits"
+  source: |
+    v: 0789
+- id: "leading-zero-decimal"
+  source: |
+    v: 007
+- id: "hex"
+  source: |
+    v: 0x1F
+- id: "binary-int"
+  source: |
+    v: 0b101
+- id: "underscore-int"
+  source: |
+    v: 1_000
+- id: "sexagesimal"
+  source: |
+    v: 1:30
+- id: "sexagesimal-float"
+  source: |
+    v: 1:30.5
+- id: "plus-sign"
+  source: |
+    v: +12
+- id: "negative-zero"
+  source: |
+    v: -0
+- id: "negative-zero-float"
+  source: |
+    v: -0.0
+- id: "float-exponent"
+  source: |
+    a: 1e3
+    b: 1.5e+3
+    c: 1.0
+- id: "big-int"
+  source: |
+    v: 12345678901234567890
+- id: "infinity-nan"
+  source: |
+    a: .inf
+    b: -.Inf
+    c: .NaN
+- id: "version-like-float"
+  source: |
+    version: 2.10
+- id: "timestamp-utc"
+  source: |
+    t: 2001-12-14t21:59:43.10-05:00
+- id: "timestamp-space"
+  source: |
+    t: 2001-12-14 21:59:43.10 -5
+- id: "timestamp-date-only"
+  source: |
+    d: 2002-12-14
+- id: "timestamp-z"
+  source: |
+    t: 2024-01-01T00:00:00Z
+- id: "timestamp-quoted"
+  source: |
+    t: "2024-01-01T00:00:00Z"
+- id: "timestamp-invalid-month"
+  source: |
+    d: 2002-13-14
+- id: "merge-key"
+  source: |
+    base: &base
+      a: 1
+      b: 2
+    derived:
+      <<: *base
+      b: 3
+- id: "merge-key-list"
+  source: |
+    x: &x {a: 1}
+    y: &y {a: 2, b: 2}
+    z:
+      <<: [*x, *y]
+- id: "merge-key-non-mapping"
+  source: |
+    a:
+      <<: 1
+- id: "anchor-alias-scalar"
+  source: |
+    a: &v hello
+    b: *v
+- id: "alias-undefined"
+  source: |
+    a: *nope
+- id: "duplicate-keys"
+  source: |
+    a: 1
+    a: 2
+- id: "duplicate-keys-nested"
+  source: |
+    x:
+      a: 1
+      a: 2
+- id: "duplicate-merge-override"
+  source: |
+    b: &b {a: 1}
+    c:
+      <<: *b
+      a: 2
+- id: "tab-indentation"
+  source: "a:\n\tb: 1\n"
+- id: "tab-after-value"
+  source: "a: 1\t\n"
+- id: "multi-document"
+  source: |
+    a: 1
+    ---
+    b: 2
+- id: "document-start-marker"
+  source: |
+    ---
+    a: 1
+- id: "block-literal"
+  source: |
+    a: |
+      line 1
+      line 2
+- id: "block-folded"
+  source: |
+    a: >
+      one
+      two
+
+      three
+- id: "block-strip"
+  source: |
+    a: |-
+      x
+- id: "block-keep"
+  source: "a: |+\n  x\n\n"
+- id: "single-quote-escape"
+  source: |
+    a: 'it''s'
+- id: "double-quote-escapes"
+  source: |
+    a: "\x41\u00e9\t\N"
+- id: "quoted-key-spaces"
+  source: |
+    "a b": 1
+- id: "numeric-keys"
+  source: |
+    1: a
+    2.5: b
+    true: c
+- id: "complex-key"
+  source: |
+    ? [a, b]
+    : c
+- id: "flow-mapping"
+  source: |
+    a: {b: [1, {c: 2}], d: "e"}
+- id: "flow-trailing-comma"
+  source: |
+    a: [1, 2, ]
+- id: "str-tag"
+  source: |
+    a: !!str 123
+    b: !!str yes
+- id: "int-tag-on-string"
+  source: |
+    a: !!int "7"
+- id: "float-tag"
+  source: |
+    a: !!float 1
+- id: "binary-tag"
+  source: |
+    a: !!binary aGVsbG8=
+- id: "set-tag"
+  source: |
+    a: !!set {x, y}
+- id: "omap-tag"
+  source: |
+    a: !!omap [x: 1, y: 2]
+- id: "pairs-tag"
+  source: |
+    a: !!pairs [x: 1, x: 2]
+- id: "unsafe-regexp-tag"
+  source: |
+    a: !!js/regexp /x/
+- id: "unsafe-function-tag"
+  source: |
+    a: !!js/function "function () {}"
+- id: "unknown-local-tag"
+  source: |
+    a: !custom x
+- id: "bom"
+  source: "﻿a: 1\n"
+- id: "crlf-line-endings"
+  source: "a: 1\r\nb: 2\r\n"
+- id: "unicode-value"
+  source: |
+    a: 日本 😀
+- id: "colon-in-plain"
+  source: |
+    a: b:c
+    d: "e: f"
+- id: "hash-in-plain"
+  source: |
+    a: b#c
+    d: e #comment
+- id: "plain-at-sign"
+  source: |
+    a: @bot
+- id: "plain-backtick"
+  source: |
+    a: `x`
+- id: "plain-percent"
+  source: |
+    a: %x
+- id: "top-level-scalar"
+  source: |
+    just a string
+- id: "top-level-sequence"
+  source: |
+    - a
+    - b
+- id: "proto-key"
+  source: |
+    __proto__: {a: 1}
+- id: "deep-nesting"
+  source: |
+    a: [[[[[[[[[[1]]]]]]]]]]
+- id: "mergeable-config"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.*
+        validate:
+          - do: title
+            must_exclude:
+              regex: ^wip
+              regex_flag: none
+        pass:
+          - do: checks
+            status: success
+- id: "mergeable-config-unquoted-template"
+  source: |
+    a:
+      body: {{validationStatus}}
+- id: "mergeable-config-quoted-template"
+  source: |
+    a:
+      body: "{{validationStatus}}"
+- id: "indentation-error"
+  source: |
+    a:
+      b: 1
+     c: 2
+- id: "unclosed-quote"
+  source: |
+    a: "x
+- id: "unclosed-flow"
+  source: |
+    a: [1, 2
+
+# harness/scenarios/actions/labels/labels_mode_delete_glob_pass.yml
+- id: "seed-001"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.edited
+        validate:
+          - do: title
+            must_exclude:
+              regex: 'never-in-title'
+        pass:
+        - do: labels
+          labels: ['*Label*', 'test1']
+          mode: delete
+
+# harness/scenarios/actions/labels/schedule_labels_deleted_pass.yml
+- id: "seed-002"
+  source: |
+    version: 2
+    mergeable:
+      - when: schedule.repository
+        validate:
+          - do: stale
+            days: 10
+        pass:
+          - do: labels
+            labels: ['*Label*', 'test1']
+            mode: delete
+
+# harness/scenarios/configuration/default_branch_invalid_yaml_error.yml
+- id: "seed-003"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.*
+        validate:
+         - do: title
+       must_include:
+          regex: 'x'
+
+# harness/scenarios/docs/actions/checks/example_error.yml
+- id: "seed-004"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.edited
+        validate:
+          - do: title
+            unsupported_option:
+              regex: abc
+        error:
+          - do: checks # default error case
+            status: 'action_required' # Can be: success, failure, neutral, cancelled, timed_out, or action_required
+            payload:
+              title: 'Mergeable found some errors!'
+              summary: |
+                  ### Status: {{toUpperCase validationStatus}}
+                  Some or All of the validators have returned 'error' status, please check below for details
+                  Here are some stats of the run: \n {{validationCount}} validations were run.
+                  {{passCount}} ***PASSED***
+                  {{failCount}} ***FAILED***
+                  {{errorCount}} ***ERRORED***
+              text: "{{#each validationSuites}}
+                  #### {{{statusIcon status}}} Validator: {{toUpperCase name}}
+                  Status {{toUpperCase status}}
+                  {{#each validations }} * {{{statusIcon status}}} ***{{{ description }}}***
+                         Input : {{{details.input}}}
+                         Settings : {{{displaySettings details.settings}}}
+                         {{#if details.error}}
+                         Error : {{{details.error}}}
+                         {{/if}}
+                         {{/each}}
+                  {{/each}}"
+
+# harness/scenarios/docs/configuration/full_recipe_template.yml
+- id: "seed-005"
+  source: |
+    version: 2
+    mergeable:
+      - when: {{event}}, {{event}} # can be one or more
+        name: check name A
+        filter:
+          # list of filters (optional). Specify one or more.
+          - do: {{filter}}
+            {{option}}: # name of an option supported by the validator.
+              {{sub-option}}: {{value}} # an option will have one or more sub-options.
+        validate:
+          # list of validators. Specify one or more.
+          - do: {{validator}}
+            {{option}}: # name of an option supported by the validator.
+              {{sub-option}}: {{value}} # an option will have one or more sub-options.
+        pass: # list of actions to be executed if all validation passes. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+        fail: # list of actions to be executed when at least one validation fails. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+        error: # list of actions to be executed when at least one validator throws an error. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+
+      - when: {{event}}, {{event}} # example for second recipe
+        name: check name B
+        filter:
+          # list of filters (optional). Specify one or more.
+          - do: {{filter}}
+            {{option}}: # name of an option supported by the validator.
+              {{sub-option}}: {{value}} # an option will have one or more sub-options.
+        validate:
+          # list of validators. Specify one or more.
+          - do: {{validator}}
+            {{option}}: # name of an option supported by the validator.
+              {{sub-option}}: {{value}} # an option will have one or more sub-options.
+        pass: # list of actions to be executed if all validation passes. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+        fail: # list of actions to be executed when at least one validation fails. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+        error: # list of actions to be executed when at least one validator throws an error. Specify one or more. Omit this tag if no actions are needed.
+          - do: {{action}}
+
+# harness/scenarios/docs/configuration/reusable_anchors_issues_verbatim.yml
+- id: "seed-006"
+  source: |
+    on_fail_comment: &default_fail_comment
+      - do: comment
+        payload:
+          body: >
+            This issue fails to meet the guidelines, please check the contribution guideline and make sure all the necessary items are in place.
+
+    version: 2
+    mergeable:
+      - when: pull_request.*
+        validate:
+          - do: approvals
+            min:
+              count: 1
+          - do: labels
+        fail:
+          - <<: *default_fail_comment
+          - do: assign
+            assignees: ['@author']
+      - when: issues.*
+        validate:
+          - do: description
+            no_empty:
+              enabled: true
+        fail: *default_fail_comment
+
+# harness/scenarios/docs/configuration/reusable_anchors_label_validator_issues.yml
+- id: "seed-007"
+  source: |
+    on_fail_comment: &default_fail_comment
+      - do: comment
+        payload:
+          body: >
+            This issue fails to meet the guidelines, please check the contribution guideline and make sure all the necessary items are in place.
+
+    version: 2
+    mergeable:
+      - when: pull_request.*
+        validate:
+          - do: approvals
+            min:
+              count: 1
+          - do: label
+        fail:
+          - <<: *default_fail_comment
+          - do: assign
+            assignees: ['@author']
+      - when: issues.*
+        validate:
+          - do: description
+            no_empty:
+              enabled: true
+        fail: *default_fail_comment
+
+# harness/scenarios/docs/options/jira/example.yml
+- id: "seed-008"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.edited
+        validate:
+          - do: headRef
+              jira:
+                regex: '[A-Z][A-Z0-9]+-\d+'
+                regex_flag: none
+                message: 'The Jira ticket does not valid'
+
+# harness/scenarios/docs/recipes/no_empty_description_fail.yml
+- id: "seed-009"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.*
+        validate:
+          - do: description
+            no_empty:
+              enabled: true
+              message: Description matter and should not be empty. Provide detail with **what** was changed, **why** it was changed, and **how** it was changed.
+
+# harness/scenarios/docs/recipes/react_on_comment_to_merge_verbatim.yml
+- id: "seed-010"
+  source: |
+    version: 2
+    mergeable:
+      - when: issue_comment.*
+        name: "Merge pull requests when requested via comment"
+        filter:
+          - do: payload
+            sender:
+              login:
+                must_exclude:
+                  regex: '\[bot\]$'
+        validate:
+          - do: lastComment
+            must_include:
+              regex: 'merge$'
+              message: 'Comment "merge" detected, checking eligibility to merge the PR.'
+            must_exclude:
+              regex: '^\[ \]'
+              message: 'Comment contains unchecked items, can't merge yet.'
+            comment_author:
+              one_of: ['@org/product-owners-team']
+              none_of: ['@author']
+        pass:
+          - do: merge
+            merge_method: "squash"
+
+# harness/scenarios/docs/validators/dependent/changed_example.yml
+- id: "seed-011"
+  source: |
+    version: 2
+    mergeable:
+      - when: pull_request.edited
+        validate:
+          - do: dependent
+              changed:
+                file: package.json
+                files: ['package-lock.json', 'yarn.lock']
+              message: 'Custom message...' # this is optional, a default message is used when not specified.
+
+# harness/scenarios/settings/bad_yml_settings_ignored_fail.yml
+- id: "seed-012"
+  source: |
+    version: 1
+    mergeable:
+      use_config_from_pull_request: false
+     bad_indent: [

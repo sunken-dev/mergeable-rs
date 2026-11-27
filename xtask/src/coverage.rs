@@ -355,7 +355,7 @@ impl Drop for ReportContainer {
     }
 }
 
-fn docker(args: &[&str]) -> Result<std::process::Output, String> {
+pub(crate) fn docker(args: &[&str]) -> Result<std::process::Output, String> {
     let output = Command::new("docker")
         .args(args)
         .output()

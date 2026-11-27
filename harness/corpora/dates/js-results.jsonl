@@ -1,0 +1,113 @@
+{"id":"format-iso-z","input":{"input":"2024-01-01T13:05:59Z"},"output":"Jan 1, 2024, 1:05 PM"}
+{"id":"format-iso-offset","input":{"input":"2024-01-01T13:05:59+02:00"},"output":"Jan 1, 2024, 11:05 AM"}
+{"id":"format-iso-milliseconds","input":{"input":"2019-05-04T19:40:12.000Z"},"output":"May 4, 2019, 7:40 PM"}
+{"id":"format-iso-microseconds","input":{"input":"2024-01-01T00:00:00.123456Z"},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-iso-without-zone","input":{"input":"2024-01-01T13:05:59"},"output":"Jan 1, 2024, 1:05 PM"}
+{"id":"format-iso-date-only","input":{"input":"2024-01-01"},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-iso-year-month","input":{"input":"2024-01"},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-iso-year","input":{"input":"2024"},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-iso-lowercase-t","input":{"input":"2024-01-01t13:05:59z"},"output":"Jan 1, 2024, 1:05 PM"}
+{"id":"format-iso-space-separator","input":{"input":"2024-01-01 13:05"},"output":"Jan 1, 2024, 1:05 PM"}
+{"id":"format-iso-extended-year","input":{"input":"+275760-09-13T00:00:00Z"},"output":"Sep 13, 275760, 12:00 AM"}
+{"id":"format-iso-beyond-range","input":{"input":"+275760-09-13T00:00:00.001Z"},"output":"Invalid Date"}
+{"id":"format-iso-negative-year","input":{"input":"-000001-01-01T00:00:00Z"},"output":"Jan 1, 2, 12:00 AM"}
+{"id":"format-iso-leap-second","input":{"input":"2016-12-31T23:59:60Z"},"output":"Invalid Date"}
+{"id":"format-iso-hour-24","input":{"input":"2024-01-01T24:00:00Z"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-iso-month-13","input":{"input":"2024-13-01"},"output":"Invalid Date"}
+{"id":"format-iso-feb-30","input":{"input":"2024-02-30"},"output":"Mar 1, 2024, 12:00 AM"}
+{"id":"format-iso-feb-29-non-leap","input":{"input":"2023-02-29T00:00:00Z"},"output":"Mar 1, 2023, 12:00 AM"}
+{"id":"format-noon","input":{"input":"2024-01-01T12:00:00Z"},"output":"Jan 1, 2024, 12:00 PM"}
+{"id":"format-midnight","input":{"input":"2024-01-01T00:00:00Z"},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-one-pm","input":{"input":"2024-07-04T13:00:00Z"},"output":"Jul 4, 2024, 1:00 PM"}
+{"id":"format-us-month-name","input":{"input":"Jan 2, 2024"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-us-long-month-time","input":{"input":"January 2, 2024 10:00 PM"},"output":"Jan 2, 2024, 10:00 PM"}
+{"id":"format-slash-ymd","input":{"input":"2024/01/02"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-slash-mdy","input":{"input":"01/02/2024"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-slash-dmy-ambiguous","input":{"input":"13/01/2024"},"output":"Invalid Date"}
+{"id":"format-rfc-2822","input":{"input":"Tue, 02 Jan 2024 10:00:00 GMT"},"output":"Jan 2, 2024, 10:00 AM"}
+{"id":"format-rfc-2822-offset","input":{"input":"Tue, 02 Jan 2024 10:00:00 +0200"},"output":"Jan 2, 2024, 8:00 AM"}
+{"id":"format-to-string-format","input":{"input":"Tue Jan 02 2024 10:00:00 GMT+0000 (Coordinated Universal Time)"},"output":"Jan 2, 2024, 10:00 AM"}
+{"id":"format-day-month-name","input":{"input":"2 January 2024"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-two-digit-year","input":{"input":"1/2/24"},"output":"Jan 2, 2024, 12:00 AM"}
+{"id":"format-number-string","input":{"input":"12345"},"output":"Jan 1, 12345, 12:00 AM"}
+{"id":"format-number-string-small","input":{"input":"1"},"output":"Jan 1, 2001, 12:00 AM"}
+{"id":"format-empty-string","input":{"input":""},"output":"Invalid Date"}
+{"id":"format-whitespace","input":{"input":" "},"output":"Invalid Date"}
+{"id":"format-garbage","input":{"input":"not a date"},"output":"Invalid Date"}
+{"id":"format-zone-name","input":{"input":"2024-01-01 10:00 PST"},"output":"Jan 1, 2024, 6:00 PM"}
+{"id":"format-trailing-text","input":{"input":"2024-01-01T00:00:00Z extra"},"output":"Invalid Date"}
+{"id":"format-non-string-null","input":{"input":null},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-non-string-number","input":{"input":0},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-non-string-boolean","input":{"input":true},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-non-string-object","input":{"input":{}},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"format-non-string-array","input":{"input":["2024-01-01"]},"output":"Jan 1, 2024, 12:00 AM"}
+{"id":"days-exactly-one-day","input":{"a":"2024-01-02T00:00:00Z","b":"2024-01-01T00:00:00Z"},"output":1}
+{"id":"days-fraction","input":{"a":"2024-01-01T12:00:00Z","b":"2024-01-01T00:00:00Z"},"output":0.5}
+{"id":"days-one-millisecond","input":{"a":"2024-01-01T00:00:00.001Z","b":"2024-01-01T00:00:00Z"},"output":1.1574074074074074e-8}
+{"id":"days-negative","input":{"a":"2024-01-01T00:00:00Z","b":"2024-01-03T00:00:00Z"},"output":-2}
+{"id":"days-same-instant","input":{"a":"2024-01-01T00:00:00Z","b":"2024-01-01T00:00:00Z"},"output":0}
+{"id":"days-leap-day-span","input":{"a":"2024-03-01T00:00:00Z","b":"2024-02-28T00:00:00Z"},"output":2}
+{"id":"days-dst-span-utc","input":{"a":"2024-03-11T00:00:00Z","b":"2024-03-10T00:00:00Z"},"output":1}
+{"id":"days-offset","input":{"a":"2024-01-02T00:00:00Z","b":"2024-01-01T00:00:00+05:00"},"output":1.2083333333333333}
+{"id":"days-date-only","input":{"a":"2024-01-02T00:00:00Z","b":"2024-01-01"},"output":1}
+{"id":"days-without-zone","input":{"a":"2024-01-02T00:00:00Z","b":"2024-01-01T00:00:00"},"output":1}
+{"id":"days-long-span","input":{"a":"2024-01-01T00:00:00Z","b":"2018-07-30T09:30:17Z"},"output":1980.6039699074074}
+{"id":"days-non-iso-fallback","input":{"a":"2024-01-01T00:00:00Z","b":"Dec 25, 2023"},"output":7}
+{"id":"days-rfc-2822","input":{"a":"2024-01-01T00:00:00Z","b":"Mon, 25 Dec 2023 00:00:00 GMT"},"output":7}
+{"id":"days-invalid","input":{"a":"2024-01-01T00:00:00Z","b":"garbage"},"output":{"$number":"NaN"}}
+{"id":"days-empty","input":{"a":"2024-01-01T00:00:00Z","b":""},"output":{"$number":"NaN"}}
+{"id":"days-number-string","input":{"a":"2024-01-01T00:00:00Z","b":"1704067200000"},"output":{"$number":"NaN"}}
+{"id":"seed-format-001","input":{"input":"2019-05-04T19:46:32Z"},"output":"May 4, 2019, 7:46 PM"}
+{"id":"seed-format-002","input":{"input":"2024-06-15T19:14:00Z"},"output":"Jun 15, 2024, 7:14 PM"}
+{"id":"seed-format-003","input":{"input":"2019-12-27T20:10:34Z"},"output":"Dec 27, 2019, 8:10 PM"}
+{"id":"seed-format-004","input":{"input":"2018-07-30T09:30:17Z"},"output":"Jul 30, 2018, 9:30 AM"}
+{"id":"seed-format-005","input":{"input":"2019-12-10T19:04:12Z"},"output":"Dec 10, 2019, 7:04 PM"}
+{"id":"seed-format-006","input":{"input":"2019-12-27T20:10:31Z"},"output":"Dec 27, 2019, 8:10 PM"}
+{"id":"seed-format-007","input":{"input":"2019-12-27T20:12:44Z"},"output":"Dec 27, 2019, 8:12 PM"}
+{"id":"seed-format-008","input":{"input":"2018-10-01T06:24:24Z"},"output":"Oct 1, 2018, 6:24 AM"}
+{"id":"seed-format-009","input":{"input":"2019-02-12T03:44:05Z"},"output":"Feb 12, 2019, 3:44 AM"}
+{"id":"seed-format-010","input":{"input":"2019-12-27T20:10:09Z"},"output":"Dec 27, 2019, 8:10 PM"}
+{"id":"seed-days-001","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-29T00:00:00Z"},"output":3}
+{"id":"seed-days-002","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-31T12:00:00Z"},"output":0.5}
+{"id":"seed-days-003","input":{"a":"2024-01-01T01:00:00Z","b":"2023-12-31T02:00:00Z"},"output":0.9583333333333334}
+{"id":"seed-days-004","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-31T00:00:00Z"},"output":1}
+{"id":"seed-days-005","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-31T23:00:00Z"},"output":0.041666666666666664}
+{"id":"seed-days-006","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-31T00:01:00Z"},"output":0.9993055555555556}
+{"id":"seed-days-007","input":{"a":"2024-01-01T00:00:00Z","b":"2023-12-30T00:00:00Z"},"output":2}
+{"id":"zone-frozen-null","input":{"time_zone":null},"output":{"day":1,"hour":0}}
+{"id":"zone-frozen-empty","input":{"time_zone":""},"output":{"day":1,"hour":0}}
+{"id":"zone-frozen-utc","input":{"time_zone":"UTC"},"output":{"day":1,"hour":0}}
+{"id":"zone-frozen-new-york","input":{"time_zone":"America/New_York"},"output":{"day":0,"hour":19}}
+{"id":"zone-frozen-los-angeles","input":{"time_zone":"America/Los_Angeles"},"output":{"day":0,"hour":16}}
+{"id":"zone-frozen-kolkata","input":{"time_zone":"Asia/Kolkata"},"output":{"day":1,"hour":5}}
+{"id":"zone-frozen-kiritimati","input":{"time_zone":"Pacific/Kiritimati"},"output":{"day":1,"hour":14}}
+{"id":"zone-frozen-chatham","input":{"time_zone":"Pacific/Chatham"},"output":{"day":1,"hour":13}}
+{"id":"zone-frozen-unknown","input":{"time_zone":"Mars/Base"},"output":{"day":1,"hour":0}}
+{"id":"zone-frozen-lowercase","input":{"time_zone":"america/new_york"},"output":{"day":0,"hour":19}}
+{"id":"zone-frozen-abbreviation","input":{"time_zone":"EST"},"output":{"day":0,"hour":19}}
+{"id":"zone-frozen-offset","input":{"time_zone":"+05:00"},"output":{"day":1,"hour":0}}
+{"id":"zone-frozen-number","input":{"time_zone":5},"output":{"error":true}}
+{"id":"zone-frozen-false","input":{"time_zone":false},"output":{"day":1,"hour":0}}
+{"id":"zone-dst-start-new-york","input":{"now":"2024-03-10T07:30:00Z","time_zone":"America/New_York"},"output":{"day":0,"hour":3}}
+{"id":"zone-dst-end-new-york","input":{"now":"2024-11-03T05:30:00Z","time_zone":"America/New_York"},"output":{"day":0,"hour":1}}
+{"id":"zone-dst-end-new-york-second","input":{"now":"2024-11-03T06:30:00Z","time_zone":"America/New_York"},"output":{"day":0,"hour":1}}
+{"id":"zone-saturday-to-sunday-utc","input":{"now":"2024-01-06T23:59:59Z","time_zone":null},"output":{"day":6,"hour":23}}
+{"id":"stale-days-null","input":{"days":null},"output":"2023-12-12T00:00:00"}
+{"id":"stale-days-zero","input":{"days":0},"output":"2023-12-12T00:00:00"}
+{"id":"stale-days-one","input":{"days":1},"output":"2023-12-31T00:00:00"}
+{"id":"stale-days-fraction","input":{"days":2.5},"output":"2023-12-29T12:00:00"}
+{"id":"stale-days-string","input":{"days":"2"},"output":"2023-12-30T00:00:00"}
+{"id":"stale-days-not-a-number","input":{"days":"abc"},"output":{"error":true}}
+{"id":"stale-days-negative","input":{"days":-1},"output":"2024-01-02T00:00:00"}
+{"id":"stale-days-true","input":{"days":true},"output":"2023-12-31T00:00:00"}
+{"id":"stale-days-out-of-range","input":{"days":100000000},"output":"-271767-04-20T00:00:00"}
+{"id":"seed-zone-001","input":{"time_zone":"America/Los_Angeles"},"output":{"day":0,"hour":16}}
+{"id":"seed-zone-002","input":{"now":"2024-01-01T08:00:00Z","time_zone":"America/Los_Angeles"},"output":{"day":1,"hour":0}}
+{"id":"seed-zone-003","input":{"now":"2024-01-08T20:00:00Z","time_zone":"America/Los_Angeles"},"output":{"day":1,"hour":12}}
+{"id":"seed-zone-004","input":{"now":"2024-01-08T20:00:00Z","time_zone":null},"output":{"day":1,"hour":20}}
+{"id":"seed-zone-005","input":{"now":"2024-01-01T08:00:00Z","time_zone":null},"output":{"day":1,"hour":8}}
+{"id":"seed-stale-days-001","input":{"days":5},"output":"2023-12-27T00:00:00"}
+{"id":"seed-stale-days-002","input":{"days":10},"output":"2023-12-22T00:00:00"}
+{"id":"seed-stale-days-003","input":{"days":11},"output":"2023-12-21T00:00:00"}
+{"id":"seed-stale-days-004","input":{"days":12},"output":"2023-12-20T00:00:00"}
+{"id":"seed-stale-days-005","input":{"days":20},"output":"2023-12-12T00:00:00"}
