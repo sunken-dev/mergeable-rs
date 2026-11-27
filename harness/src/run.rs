@@ -110,7 +110,7 @@ pub fn is_example(id: &str) -> bool {
 /// answers, the fakes do not go quiet, a delivery or HTTP call fails while
 /// the SUT is still running, or the fixture of a delivery cannot be read.
 pub async fn run_scenario(scenario: &Scenario, sut: &impl Sut) -> anyhow::Result<Expected> {
-    run(scenario, sut, None).await
+    Ok(run(scenario, sut, None).await?.0)
 }
 
 /// [`run_scenario`], and afterwards copies the SUT's V8 coverage files into
@@ -123,7 +123,7 @@ pub async fn run_scenario_with_coverage(
     sut: &impl Sut,
     coverage_dir: &Path,
 ) -> anyhow::Result<Expected> {
-    run(scenario, sut, Some(coverage_dir)).await
+    Ok(run(scenario, sut, Some(coverage_dir)).await?.0)
 }
 
 /// A harness action the SUT reacts to.
@@ -245,11 +245,13 @@ fn tick_total_ms(scenario: &Scenario) -> u64 {
         .sum()
 }
 
-async fn run(
+/// Runs `scenario` once; returns the normalized result and the SUT's output
+/// (stdout and stderr), which ends with the crash report when the SUT exited.
+pub(crate) async fn run(
     scenario: &Scenario,
     sut: &impl Sut,
     coverage_dir: Option<&Path>,
-) -> anyhow::Result<Expected> {
+) -> anyhow::Result<(Expected, String)> {
     let now = match scenario.now {
         Some(now) => now,
         None => DEFAULT_NOW.parse().context("parsing DEFAULT_NOW")?,
@@ -283,7 +285,8 @@ async fn run(
     }
     observed.sut_exited = exited;
 
-    check_no_panic(&running.logs().await?)?;
+    let output = running.logs().await?;
+    check_no_panic(&output)?;
     let unmatched = [
         fakes.github.unmatched().await,
         fakes.jira.unmatched().await,
@@ -312,7 +315,7 @@ async fn run(
             i64::try_from(tick_total_ms(scenario)).context("ticks overflow the clock")?,
         ))
         .context("ticks overflow the clock")?;
-    Ok(normalize(observed, &ctx))
+    Ok((normalize(observed, &ctx), output))
 }
 
 /// Sends one trigger, records its response and settles. When the SUT exits
@@ -456,8 +459,14 @@ pub struct Recording {
 pub enum RecordError {
     /// The SUT exited in every run, but the scenario breaks a crash rule
     /// ([`check_crash_rules`]).
-    #[error("{0:#}")]
-    CrashRuleRefused(anyhow::Error),
+    #[error("{reason:#}")]
+    CrashRuleRefused {
+        /// The broken rule.
+        reason: anyhow::Error,
+        /// The SUT's output (stdout and stderr) in the first run, ending with
+        /// its crash report.
+        sut_output: String,
+    },
     /// The SUT exited in some runs only.
     #[error("crash is not reproducible: the SUT exited in {exits} of {runs} runs")]
     NotReproducible {
@@ -501,24 +510,23 @@ pub async fn record_scenario(
     .await
 }
 
-/// [`record_scenario`] with `run_once(n)` making its n-th run (0-based).
+/// [`record_scenario`] with `run_once(n)` making its n-th run (0-based) and
+/// returning its result and the SUT's output.
 ///
 /// # Errors
 /// As [`record_scenario`].
 async fn record_runs<F, Fut>(scenario: &Scenario, mut run_once: F) -> Result<Recording, RecordError>
 where
     F: FnMut(usize) -> Fut,
-    Fut: std::future::Future<Output = anyhow::Result<Expected>>,
+    Fut: std::future::Future<Output = anyhow::Result<(Expected, String)>>,
 {
-    let mut runs = vec![
-        run_once(0).await.map_err(RecordError::Harness)?,
-        run_once(1).await.map_err(RecordError::Harness)?,
-    ];
+    let (first, sut_output) = run_once(0).await.map_err(RecordError::Harness)?;
+    let mut runs = vec![first, run_once(1).await.map_err(RecordError::Harness)?.0];
     let stable_survival = runs.iter().all(|run| run.sut_exited.is_none())
         && compare(&runs[0], &runs[1], Side::Reference).is_ok();
     if !stable_survival {
         while runs.len() < CRASH_RUNS {
-            runs.push(run_once(runs.len()).await.map_err(RecordError::Harness)?);
+            runs.push(run_once(runs.len()).await.map_err(RecordError::Harness)?.0);
         }
     }
     let exits = runs.iter().filter(|run| run.sut_exited.is_some()).count();
@@ -529,7 +537,8 @@ where
         });
     }
     if exits > 0 {
-        check_crash_rules(scenario).map_err(RecordError::CrashRuleRefused)?;
+        check_crash_rules(scenario)
+            .map_err(|reason| RecordError::CrashRuleRefused { reason, sut_output })?;
     } else if !scenario.racy_reads.is_empty() {
         return Err(RecordError::Harness(anyhow::anyhow!(
             "racy_reads is only for scenarios in which the SUT exits, and this SUT did not"
@@ -1038,7 +1047,7 @@ mod tests {
         let outcome = record_runs(scenario, |index| {
             made.set(made.get() + 1);
             let run = sequence[index.min(sequence.len() - 1)].clone();
-            async move { Ok(run) }
+            async move { Ok((run, format!("output of run {index}"))) }
         })
         .await;
         (outcome, made.get())
@@ -1057,7 +1066,10 @@ mod tests {
         );
         let (outcome, _) = record_sequence(&comment_crash(1, &[]), &[crashed()]).await;
         assert!(
-            matches!(outcome, Err(RecordError::CrashRuleRefused(_))),
+            matches!(
+                &outcome,
+                Err(RecordError::CrashRuleRefused { sut_output, .. }) if sut_output == "output of run 0"
+            ),
             "{outcome:?}"
         );
         let (outcome, _) =

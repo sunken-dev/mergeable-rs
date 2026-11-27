@@ -1,0 +1,29 @@
+# Crash causes of the JS SUT that `cargo xtask diff-fuzz` may refuse
+# (gatekeeper, phase-1 exit ruling C; harness/src/fuzz/pinned.rs).
+#
+# stack: the app frames of the crash's stack trace, innermost first, as
+#   <path>:<line> relative to the reference root.
+# scenario: a recorded scenario whose crash has exactly these frames, so it
+#   runs the same throwing statement; its event may differ from the fuzz
+#   case's only as BUGS.md states for the bug (ruling B).
+# bug: the BUGS.md id the scenario names in bugs:.
+
+# The comments read of the unawaited comment chain fails (any status).
+- stack: [lib/github/api.js:183, lib/actions/comment.js:14, lib/actions/comment.js:7]
+  scenario: actions/comment/schedule_list_comments_failure_crash
+  bug: BUG-003
+
+# labels mode delete without a labels setting: matchesPatterns calls some on undefined.
+- stack: [lib/actions/labels.js:6, lib/actions/labels.js:16, lib/actions/labels.js:16]
+  scenario: actions/labels/schedule_mode_delete_without_labels_crash
+  bug: BUG-012
+
+# merge: any Handlebars error rendering commit_title at merge.js:16.
+- stack: [lib/actions/merge.js:16]
+  scenario: actions/merge/invalid_commit_title_template_crash
+  bug: BUG-015
+
+# merge: the toUpperCase helper throws on a field the pull request lacks.
+- stack: [lib/actions/handlebars/populateTemplate.js:12, lib/actions/merge.js:16]
+  scenario: actions/merge/commit_title_helper_error_crash
+  bug: BUG-015

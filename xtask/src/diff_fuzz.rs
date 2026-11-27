@@ -8,16 +8,20 @@
 //! compared with SUT A's golden. Each case ends as
 //! - agreement;
 //! - refusal: SUT A crashes and the crash rules refuse the case (it names no
-//!   bug, `harness::run::RecordError::CrashRuleRefused`), counted by reason;
+//!   bug, `harness::run::RecordError::CrashRuleRefused`). The app frames of
+//!   the crash are looked up in `harness/fuzz/pinned-crashes.yml`
+//!   ([`harness::fuzz::pinned`]): a pinned refusal names the scenario and bug
+//!   that pin its cause, an unpinned one fails the run (gatekeeper, phase-1
+//!   exit ruling C);
 //! - harness error: the case does not load (a generator bug) or SUT A's run
 //!   fails (a request no stub answers, a quiescence timeout, ...);
 //! - mismatch: SUT B differs from the golden, SUT B's run fails, or SUT A's
 //!   own runs disagree. A mismatch is shrunk to the simplest case that still
 //!   mismatches and written to `<out>/<hash>.yml` without `expected`.
 //!
-//! The log (stderr) names the seed, so a run can be repeated.
+//! The log (stderr) names the seed, so a run can be repeated, and ends with
+//! every refused case.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,6 +30,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use harness::compare::{Side, compare, report};
 use harness::expected::Expected;
+use harness::fuzz::pinned::{self, PinnedCrash};
 use harness::fuzz::{case_file, render, runner, scenario_strategy, shrink};
 use harness::run::{RecordError, Recording, record_scenario, run_scenario};
 use harness::scenario::{Scenario, parse};
@@ -82,7 +87,12 @@ fn parse_duration(text: &str) -> Result<Duration, String> {
 enum Outcome {
     Agree,
     /// SUT A crashes and the crash rules refuse the case (it names no bug).
-    Refused(String),
+    Refused {
+        /// Why the crash rules refuse it.
+        reason: String,
+        /// SUT A's output in its first run, ending with the crash report.
+        sut_output: String,
+    },
     /// The SUTs disagree, or SUT A with itself; the report says how.
     Mismatch(String),
     /// The harness or the generator failed: the case does not load, or SUT
@@ -97,8 +107,11 @@ fn judge(
 ) -> Outcome {
     let recording = match recording {
         Ok(recording) => recording,
-        Err(error @ RecordError::CrashRuleRefused(_)) => {
-            return Outcome::Refused(error.to_string());
+        Err(RecordError::CrashRuleRefused { reason, sut_output }) => {
+            return Outcome::Refused {
+                reason: format!("{reason:#}"),
+                sut_output,
+            };
         }
         Err(error @ (RecordError::RunsDiffer(_) | RecordError::NotReproducible { .. })) => {
             return Outcome::Mismatch(format!("SUT A disagrees with itself: {error}"));
@@ -134,12 +147,56 @@ fn evaluate(runtime: &tokio::runtime::Runtime, scenario: &Scenario) -> Outcome {
     })
 }
 
+/// A refused case and the pinned crash cause it maps to, if any.
+#[derive(Debug, PartialEq)]
+struct Refusal {
+    /// Worker and case number: case `<worker>.<number>`.
+    case: (u16, u64),
+    /// First line of the crash rule's reason.
+    reason: String,
+    /// App frames of SUT A's crash ([`pinned::app_frames`]).
+    frames: Vec<String>,
+    pin: Option<PinnedCrash>,
+}
+
+impl Refusal {
+    fn new(case: (u16, u64), reason: &str, sut_output: &str, pins: &[PinnedCrash]) -> Self {
+        let frames = pinned::app_frames(sut_output);
+        let pin = pinned::find(pins, &frames).cloned();
+        Refusal {
+            case,
+            reason: first_line(reason),
+            frames,
+            pin,
+        }
+    }
+
+    /// One report line: the case, where the crash was thrown and what pins it.
+    fn describe(&self, seed: u64) -> String {
+        let (worker, number) = self.case;
+        let thrown = if self.frames.is_empty() {
+            "no app frame in the crash report".to_owned()
+        } else {
+            format!("thrown at {}", self.frames.join(" < "))
+        };
+        match &self.pin {
+            Some(pin) => format!(
+                "seed {seed} case {worker}.{number}: {thrown}; pinned by {} ({})",
+                pin.scenario, pin.bug
+            ),
+            None => format!(
+                "seed {seed} case {worker}.{number}: {thrown}; NOT PINNED ({})",
+                self.reason
+            ),
+        }
+    }
+}
+
 /// Counts of a fuzz run.
 #[derive(Default)]
 struct Tally {
     agreed: usize,
-    /// Crash-rule refusals by reason.
-    refused: BTreeMap<String, usize>,
+    refusals: Vec<Refusal>,
     mismatches: Vec<PathBuf>,
     /// `<case>: <error>` of each harness error.
     harness_errors: Vec<String>,
@@ -147,20 +204,20 @@ struct Tally {
 
 impl Tally {
     fn cases(&self) -> usize {
-        self.agreed
-            + self.refused.values().sum::<usize>()
-            + self.mismatches.len()
-            + self.harness_errors.len()
+        self.agreed + self.refusals.len() + self.mismatches.len() + self.harness_errors.len()
     }
 
-    /// Whether the run found nothing to fix: no mismatch and no harness error.
+    /// Whether the run found nothing to fix: no mismatch, no harness error
+    /// and no refusal without a pinned cause.
     fn passed(&self) -> bool {
-        self.mismatches.is_empty() && self.harness_errors.is_empty()
+        self.mismatches.is_empty()
+            && self.harness_errors.is_empty()
+            && self.refusals.iter().all(|refusal| refusal.pin.is_some())
     }
 }
 
-/// The reason a refusal is counted under: the message's first line.
-fn reason(message: &str) -> String {
+/// The first line of a message.
+fn first_line(message: &str) -> String {
     message.lines().next().unwrap_or_default().to_owned()
 }
 
@@ -169,6 +226,7 @@ struct Run<'a> {
     seed: u64,
     deadline: Instant,
     out: PathBuf,
+    pins: Vec<PinnedCrash>,
     tally: Mutex<Tally>,
 }
 
@@ -187,7 +245,7 @@ impl Run<'_> {
             .map_err(|error| error.to_string())?;
         let mut runner = runner(self.seed, u64::from(worker));
         let strategy = scenario_strategy();
-        for number in 1.. {
+        for number in 1_u64.. {
             if Instant::now() >= self.deadline {
                 break;
             }
@@ -200,9 +258,10 @@ impl Run<'_> {
                     eprintln!("{case}: agree");
                     self.tally().agreed += 1;
                 }
-                Outcome::Refused(message) => {
-                    eprintln!("{case}: refused: {message}");
-                    *self.tally().refused.entry(reason(&message)).or_default() += 1;
+                Outcome::Refused { reason, sut_output } => {
+                    let refusal = Refusal::new((worker, number), &reason, &sut_output, &self.pins);
+                    eprintln!("{case}: refused: {reason}\n{}", refusal.describe(self.seed));
+                    self.tally().refusals.push(refusal);
                 }
                 Outcome::HarnessError(message) => {
                     eprintln!("{case}: HARNESS ERROR: {message}");
@@ -218,7 +277,9 @@ impl Run<'_> {
                         self.args.shrink_runs,
                         |candidate| match evaluate(&runtime, candidate) {
                             Outcome::Mismatch(report) => Some(report),
-                            Outcome::Agree | Outcome::Refused(_) | Outcome::HarnessError(_) => None,
+                            Outcome::Agree | Outcome::Refused { .. } | Outcome::HarnessError(_) => {
+                                None
+                            }
                         },
                     );
                     let path = self.write_case(&simplest, &case, &report)?;
@@ -250,6 +311,13 @@ pub fn run(root: &Path, args: &Args) -> ExitCode {
         eprintln!("xtask diff-fuzz: no Rust SUT exists yet (phase 2); use --sut-a js --sut-b js");
         return ExitCode::FAILURE;
     }
+    let pins = match pinned::load(&pinned::map_path(root)) {
+        Ok(pins) => pins,
+        Err(error) => {
+            eprintln!("xtask diff-fuzz: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let seed = args.seed.unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -263,6 +331,7 @@ pub fn run(root: &Path, args: &Args) -> ExitCode {
             .out
             .clone()
             .unwrap_or_else(|| root.join("harness/scenarios/fuzz")),
+        pins,
         tally: Mutex::new(Tally::default()),
     };
     eprintln!(
@@ -285,23 +354,29 @@ pub fn run(root: &Path, args: &Args) -> ExitCode {
             })
             .collect()
     });
-    let tally = run.tally();
+    let mut tally = run.tally();
+    tally.refusals.sort_by_key(|refusal| refusal.case);
     eprintln!(
-        "xtask diff-fuzz: seed {seed}: {} cases, {} agreed, {} refused, {} mismatched, {} harness errors",
+        "xtask diff-fuzz: seed {seed}: {} cases, {} agreed, {} refused ({} pinned), {} mismatched, {} harness errors",
         tally.cases(),
         tally.agreed,
-        tally.refused.values().sum::<usize>(),
+        tally.refusals.len(),
+        tally
+            .refusals
+            .iter()
+            .filter(|refusal| refusal.pin.is_some())
+            .count(),
         tally.mismatches.len(),
         tally.harness_errors.len()
     );
-    for (reason, count) in &tally.refused {
-        eprintln!("  refused {count}x: {reason}");
+    for refusal in &tally.refusals {
+        eprintln!("  refused: {}", refusal.describe(seed));
     }
     for path in &tally.mismatches {
         eprintln!("  mismatch: {}", path.display());
     }
     for error in &tally.harness_errors {
-        eprintln!("  harness error: {}", reason(error));
+        eprintln!("  harness error: {}", first_line(error));
     }
     for error in &errors {
         eprintln!("  worker error: {error}");
@@ -395,13 +470,20 @@ mod tests {
     #[test]
     fn crash_rule_refusal_is_counted_without_running_sut_b() {
         let outcome = judge(
-            refused(RecordError::CrashRuleRefused(anyhow::anyhow!(
-                "the SUT exits in this scenario, so `bugs:` must name the BUGS.md entry it pins"
-            ))),
+            refused(RecordError::CrashRuleRefused {
+                reason: anyhow::anyhow!(
+                    "the SUT exits in this scenario, so `bugs:` must name the BUGS.md entry it pins"
+                ),
+                sut_output: "crash report".to_owned(),
+            }),
             || panic!("SUT B must not run"),
         );
         assert!(
-            matches!(&outcome, Outcome::Refused(reason) if reason.contains("bugs:")),
+            matches!(
+                &outcome,
+                Outcome::Refused { reason, sut_output }
+                    if reason.contains("bugs:") && sut_output == "crash report"
+            ),
             "{outcome:?}"
         );
     }
@@ -419,7 +501,7 @@ mod tests {
             Outcome::HarnessError("requests no stub answers:\n  GET /x".to_owned())
         );
         assert_eq!(
-            reason("requests no stub answers:\n  GET /x"),
+            first_line("requests no stub answers:\n  GET /x"),
             "requests no stub answers:"
         );
     }
@@ -448,14 +530,74 @@ mod tests {
         );
     }
 
+    /// The crash report of an invalid merge template (diff-fuzz seed
+    /// 20261127, case 2.95), abridged.
+    const MERGE_CRASH: &str = "Error: Parse error on line 1:
+{{unclosed
+--^
+    at Parser.parseError (/app/node_modules/handlebars/dist/cjs/handlebars/compiler/parser.js:267:19)
+    at ret (/app/node_modules/handlebars/dist/cjs/handlebars/compiler/compiler.js:517:18)
+    at mergePR (/app/lib/actions/merge.js:16:36)
+    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
+
+Node.js v20.20.2
+";
+
+    fn pins() -> Vec<PinnedCrash> {
+        vec![PinnedCrash {
+            stack: vec!["lib/actions/merge.js:16".to_owned()],
+            scenario: "actions/merge/invalid_commit_title_template_crash".to_owned(),
+            bug: "BUG-015".to_owned(),
+        }]
+    }
+
     #[test]
-    fn only_crash_rule_refusals_leave_the_exit_code_alone() {
+    fn refusal_names_its_location_and_pinning_scenario() {
+        let refusal = Refusal::new((2, 95), "crash without bugs:\nmore", MERGE_CRASH, &pins());
+        assert_eq!(refusal.pin, pins().pop());
+        assert_eq!(
+            refusal.describe(20_261_127),
+            "seed 20261127 case 2.95: thrown at lib/actions/merge.js:16; pinned by actions/merge/invalid_commit_title_template_crash (BUG-015)"
+        );
+    }
+
+    #[test]
+    fn refusal_without_a_pinned_cause_says_so() {
+        let elsewhere = MERGE_CRASH.replace("merge.js:16:36", "merge.js:17:36");
+        let refusal = Refusal::new((0, 7), "crash without bugs:\nmore", &elsewhere, &pins());
+        assert_eq!(refusal.pin, None);
+        assert_eq!(
+            refusal.describe(1),
+            "seed 1 case 0.7: thrown at lib/actions/merge.js:17; NOT PINNED (crash without bugs:)"
+        );
+        let silent = Refusal::new((0, 8), "crash without bugs:", "Killed\n", &pins());
+        assert_eq!(
+            silent.describe(1),
+            "seed 1 case 0.8: no app frame in the crash report; NOT PINNED (crash without bugs:)"
+        );
+    }
+
+    #[test]
+    fn only_pinned_refusals_leave_the_exit_code_alone() {
         let mut tally = Tally {
             agreed: 3,
             ..Tally::default()
         };
-        tally.refused.insert("crash without bugs:".to_owned(), 1);
+        tally.refusals.push(Refusal::new(
+            (0, 1),
+            "crash without bugs:",
+            MERGE_CRASH,
+            &pins(),
+        ));
         assert!(tally.passed());
+        let mut unpinned = Tally::default();
+        unpinned.refusals.push(Refusal::new(
+            (0, 2),
+            "crash without bugs:",
+            "Killed\n",
+            &pins(),
+        ));
+        assert!(!unpinned.passed());
         tally
             .harness_errors
             .push("case 0.1: quiescence timeout".to_owned());

@@ -25,6 +25,8 @@
 //! towards absence, a list towards its shortest length, alternatives
 //! towards the first one listed.
 
+pub mod pinned;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
