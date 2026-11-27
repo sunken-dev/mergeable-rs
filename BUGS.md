@@ -382,3 +382,84 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): minimatch 3 matches the pattern `src` only against the path `src`, so no file of the directory is selected. In the scenario src/big.js (600 lines, limit 500) is not counted and the validator passes. A pattern such as `src/**` would select the directory.
 - Expected per docs: the example reads as limiting the size count to files under src; the page says glob patterns select "either the path to a specific file or whole patterns" and gives no directory rule.
 - Status: preserved (phase 2)
+
+## BUG-043: the min example comment says "more than 2" but min accepts exactly the count
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/options_processor/options/min.js:20 (`isMergeable = !(input.length < count)`); reference/mergeable/docs/options/min.rst (example comment `count: 2 # There should be more than 2 assignees`)
+- Scenario(s): docs/options/min/example_exact_count_pass
+- Behaviour (JS 2.17.3): with `min: {count: 2}` and exactly two assignees the validator passes; one assignee fails (docs/options/min/example_fail) with the configured message.
+- Expected per docs: the example comment reads as "more than 2"; the description ("isn't less than given integer") and the default message ("count is less than") match the JS behaviour.
+- Status: preserved (phase 2)
+
+## BUG-044: the Supported Validators lists of min and must_include name validators that reject the option
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/size.js:34 (supportedSettings has `lines.max/total/additions/deletions`, no `min`); reference/mergeable/lib/validators/commit.js:21 (supportedSettings has `jira` and `message`, no `must_include`); reference/mergeable/docs/options/min.rst and must_include.rst ("Supported Validators")
+- Scenario(s): docs/options/min/size_unsupported, docs/options/must_include/commit_unsupported
+- Behaviour (JS 2.17.3): `size` with `min` and `commit` with `must_include` end in an UnSupportedSettingError result ("validator/size: min option is not supported", "validator/commit: must_include option is not supported"); the check run concludes action_required.
+- Expected per docs: min.rst lists `size`; must_include.rst lists `commit`.
+- Status: preserved (phase 2)
+
+## BUG-045: the and/or/not doc examples use string option values that the options do not accept
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/filters/author.js:11-20 (`must_include` is an object with `regex`; a string fails the settings type check and throws in the options processor); reference/mergeable/docs/operators/and.rst, or.rst, not.rst (`must_include: 'user-1'`, `begins_with: '[WIP]'`, `must_include: 'Ready to Merge'`)
+- Scenario(s): docs/operators/and/example_string_validator_options (filter in object form, validators verbatim: internal error), docs/operators/and/example, docs/operators/and/nested_example, docs/operators/or/example, docs/operators/or/nested_example, docs/operators/not/example, docs/operators/not/nested_example (verbatim examples: the check run is cancelled with title "Invalid Filters"); docs/operators/*/example_options_as_objects and nested_example_options_as_objects (the same examples with option objects: they run)
+- Behaviour (JS 2.17.3): the validator side is evidenced by docs/operators/and/example_string_validator_options: with the author filter in object form and the validators as written, the check run ends in the "Internal error!" item (error text masked); the string option values are the only deviation from the option shape of the validators. The verbatim examples never reach the validators. The string `must_include` under the author filter makes the filter reject, processWorkflow posts a cancelled check run "Invalid Filters" (summary masked, design 5.4) and skips the rule.
+- Expected per docs: the pages present the examples as working filter and validate configurations.
+- Status: preserved (phase 2)
+
+## BUG-046: the not doc examples list two sub-items but not accepts exactly one
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/lib/logicalConnectiveValidatorProcessor.js and reference/mergeable/lib/filters/lib/logicalConnectiveValidatorProcessor.js (`count !== 1` error "does not have exactly one element"); reference/mergeable/docs/operators/not.rst (both `not` blocks list two items)
+- Scenario(s): docs/operators/not/example_options_as_objects, docs/operators/not/nested_example_options_as_objects
+- Behaviour (JS 2.17.3): a `not` validator with two items returns status error ("Failed to validate because the 'validate' option does not have exactly one element, but 2"; in the nested example as "Option 1: Not: ..."); a `not` filter with two items errors too and, by BUG-011, does not skip the rule.
+- Expected per docs: the page shows `not` with two items as a valid configuration and says nothing of a single-item limit.
+- Status: preserved (phase 2)
+
+## BUG-047: the jira doc example is invalid YAML
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/options/jira.rst (`jira:` indented four spaces below `- do: headRef`)
+- Scenario(s): docs/options/jira/example (verbatim), docs/options/jira/example_fixed_indentation
+- Behaviour (JS 2.17.3): the verbatim configuration cannot be parsed; the check run is cancelled with "Invalid Configuration" (the config plugin's error text is masked). With the indentation fixed the option works and, for a Jira 404, shows the configured message.
+- Expected per docs: a working `jira` option configuration (same kind of defect as BUG-035).
+- Status: preserved (phase 2)
+
+## BUG-048: the jira default message differs from the page
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/options_processor/options/jira.js:18 (`The JIRA TICKET is not valid`); reference/mergeable/docs/options/jira.rst (default message "[INPUT NAME] does not include [REGEX]")
+- Scenario(s): validators/jira/regex_no_match_fail, validators/jira/ticket_not_found_fail
+- Behaviour (JS 2.17.3): without `message` the failing item reads `The JIRA TICKET is not valid`.
+- Expected per docs: "[INPUT NAME] does not include [REGEX]".
+- Status: preserved (phase 2)
+
+## BUG-049: the required default message differs from the page
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/options_processor/options/required.js:38 (`${validatorContext.name}: ${requiredReviewers}required`); reference/mergeable/docs/options/required.rst (default message "[INPUT NAME] does not include [REGEX]", copied from must_include)
+- Scenario(s): validators/approvals/required_missing_reviewer_fail, docs/options/required/example
+- Behaviour (JS 2.17.3): without a reached `message` the failing item reads `approvals: <names> required`, for example `approvals: user2 ,shineTest(Assignee) required` in docs/options/required/example (the configured message is not used, BUG-039).
+- Expected per docs: "[INPUT NAME] does not include [REGEX]".
+- Status: preserved (phase 2)
+
+## BUG-050: the ends_with and must_exclude default messages differ from their pages
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/options_processor/options/ends_with.js:16 (`must end with`); reference/mergeable/lib/validators/options_processor/options/must_exclude.js:19 (`does not exclude`); reference/mergeable/docs/options/ends_with.rst (default "must ends with") and must_exclude.rst (default "does not include", copied from must_include)
+- Scenario(s): validators/options/ends_with_string_fail, validators/options/must_exclude_fail, validators/title/exclude_feat_wip_fail
+- Behaviour (JS 2.17.3): without `message` the failing items read `title must end with "test"` and `label does not exclude "test"`.
+- Expected per docs: "[INPUT NAME] must ends with [MATCH]" and "[INPUT NAME] does not include [REGEX]".
+- Status: preserved (phase 2)
+
+## BUG-051: the option pages name the validator `content`, the validator is `contents`
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/contents.js (`super('contents')`); reference/mergeable/docs/options/begins_with.rst, ends_with.rst, must_exclude.rst, must_include.rst ("Supported Validators" lists `content`)
+- Scenario(s): none (static comparison of the page lists with the validator names; `do: content` is not exercised)
+- Behaviour (JS 2.17.3): the validator is registered as `contents`.
+- Expected per docs: the lists name `content`.
+- Status: preserved (phase 2)

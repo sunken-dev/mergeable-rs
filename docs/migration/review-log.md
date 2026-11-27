@@ -268,3 +268,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Bugs: BUG-033 to BUG-036 and BUG-038 to BUG-042 are doc-mismatches (age example comment text, baseRef previews, dependent YAML, stale `type` string, commit `jira` never evaluated, approvals and project messages ignored, lastComment `issue_comment.deleted`, size `match: ['src']`); BUG-037: `ends_with` uses the first `indexOf` match. BUG-036's rejection is not observable (an error action crashes per BUG-027); it points to the generic settings-type scenario.
 - Task review: needs fixes (unlogged lastComment mismatch) — fixed. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 82 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 37 — Task 15.2: option and operator documentation coverage
+- Rows for the 10 option pages and 3 operator pages; 31 scenarios; every documented example is used verbatim, with working variants where an example cannot run.
+- Doc-mismatches BUG-043 to BUG-051: `min` means "at least"; Supported Validators lists name validators that reject the option (BUG-044) or misspell `contents` (BUG-051); operator examples use string option values (BUG-045: the filter side ends in "Invalid Filters", the validator side in an internal error); `not` takes exactly one item; the jira example is invalid YAML; several default messages differ from the pages. The https and strictSSL defaults are not observable with the plain-HTTP Jira fake.
+- Task review: approved; minors fixed. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 31 goldens; the task reviewer confirms the staged set including this entry.
