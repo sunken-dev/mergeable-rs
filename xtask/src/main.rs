@@ -6,6 +6,7 @@ mod diff_fuzz;
 mod github_schemas;
 mod js_image;
 mod record;
+mod traceability;
 
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -43,6 +44,8 @@ enum Task {
     Corpora(corpora::Args),
     /// Generate scenarios, run them against two SUTs and write the cases where they differ.
     DiffFuzz(diff_fuzz::Args),
+    /// Check that TRACEABILITY.md maps every JS test case and doc-coverage.md every doc page.
+    Traceability,
 }
 
 struct Step {
@@ -154,6 +157,7 @@ fn main() -> ExitCode {
         Task::Coverage(args) => coverage::run(workspace_root(), &args),
         Task::Corpora(args) => corpora::run(workspace_root(), &args),
         Task::DiffFuzz(args) => diff_fuzz::run(workspace_root(), &args),
+        Task::Traceability => traceability::run(workspace_root()),
         Task::GithubSchemas => match github_schemas::run(workspace_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
