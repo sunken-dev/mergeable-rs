@@ -243,6 +243,26 @@ impl RunningSut {
         bail!("no identity check attempts configured")
     }
 
+    /// Checks that the relay accepted every connection the SUT opened to it.
+    /// A dropped connection attempt is retried only after the client's
+    /// retransmission timeout, so its request can arrive after the quiescence
+    /// wait or not at all: the run's recording is incomplete. The counter
+    /// covers the relay's whole life, so one check after the last trigger
+    /// covers every trigger of the run.
+    ///
+    /// # Errors
+    /// Fails when the relay dropped a connection attempt or cannot be asked.
+    pub async fn verify_relay_accepted(&self) -> anyhow::Result<()> {
+        let relay = self.relay.as_ref().context("SUT stopped")?;
+        let drops = relay.listen_drops().await?;
+        if drops > 0 {
+            bail!(
+                "harness error: the relay dropped {drops} connection attempt(s) because a listener's accept queue was full; a request of this run may be missing or late, so the run must not be recorded"
+            );
+        }
+        Ok(())
+    }
+
     /// The SUT container, for diagnostics and tests.
     #[must_use]
     pub fn sut_container(&self) -> Option<&Container> {

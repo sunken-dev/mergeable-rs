@@ -495,6 +495,25 @@ impl Relay {
     pub fn container(&self) -> &Container {
         &self.container
     }
+
+    /// Connection attempts the relay's listeners dropped since it started:
+    /// `ListenDrops` of its network namespace, which counts every SYN or
+    /// handshake ACK dropped because a listener's accept queue was full. The
+    /// client of such a connection only retries after its retransmission
+    /// timeout (1 s initially on Linux).
+    ///
+    /// # Errors
+    /// Fails when the counters cannot be read.
+    pub async fn listen_drops(&self) -> anyhow::Result<u64> {
+        let output = self.container.exec(&["cat", "/proc/net/netstat"]).await?;
+        if !output.status.success() {
+            bail!(
+                "reading the relay's /proc/net/netstat failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        parse_listen_drops(&String::from_utf8_lossy(&output.stdout))
+    }
 }
 
 fn relay_script(outbound: &[Forward], sut_ports: &[u16]) -> anyhow::Result<String> {
@@ -530,6 +549,23 @@ fn parse_state(state: &str) -> anyhow::Result<Option<i64>> {
             .with_context(|| format!("unexpected exit code in docker state: {state:?}")),
         _ => bail!("unexpected docker state output: {state:?}"),
     }
+}
+
+/// `ListenDrops` from the `TcpExt` lines of `/proc/net/netstat` (a header
+/// line of names followed by a line of values).
+fn parse_listen_drops(netstat: &str) -> anyhow::Result<u64> {
+    let mut lines = netstat.lines().filter(|line| line.starts_with("TcpExt:"));
+    let (Some(names), Some(values)) = (lines.next(), lines.next()) else {
+        bail!("no TcpExt counters in /proc/net/netstat: {netstat:?}");
+    };
+    let value = names
+        .split_whitespace()
+        .zip(values.split_whitespace())
+        .find_map(|(name, value)| (name == "ListenDrops").then_some(value))
+        .context("no ListenDrops counter in /proc/net/netstat")?;
+    value
+        .parse()
+        .with_context(|| format!("ListenDrops is not a number: {value:?}"))
 }
 
 fn parse_published_port(mapping: &str) -> anyhow::Result<u16> {
@@ -716,6 +752,22 @@ mod tests {
             "socat TCP-LISTEN:8080,fork,reuseaddr TCP:host.docker.internal:41000 & \
              socat TCP-LISTEN:3000,fork,reuseaddr TCP:sut:3000 & wait"
         );
+    }
+
+    #[test]
+    fn listen_drops_are_read_from_proc_net_netstat() {
+        let netstat = "TcpExt: SyncookiesSent ListenOverflows ListenDrops TCPHPHits\n\
+                       TcpExt: 0 3 4 9\n\
+                       IpExt: InNoRoutes ListenDrops\n\
+                       IpExt: 0 7\n";
+        assert_eq!(parse_listen_drops(netstat).unwrap(), 4);
+    }
+
+    #[test]
+    fn netstat_without_listen_drops_is_an_error() {
+        assert!(parse_listen_drops("").is_err());
+        assert!(parse_listen_drops("TcpExt: SyncookiesSent\nTcpExt: 0\n").is_err());
+        assert!(parse_listen_drops("TcpExt: ListenDrops\nTcpExt: x\n").is_err());
     }
 
     #[test]

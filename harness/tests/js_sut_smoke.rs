@@ -147,6 +147,60 @@ async fn js_sut_loads_probot_default_app_from_app_dir() {
     assert!(page.contains("@mergeability/mergeable"), "{page}");
 }
 
+/// Opens `COUNT` connections to `relay:PORT` at once and keeps them open
+/// briefly; a connection the listener's accept queue cannot hold stays pending.
+const CONNECTION_BURST_SCRIPT: &str = r"
+const net = require('node:net')
+const count = Number(process.env.COUNT)
+for (let i = 0; i < count; i++) {
+  const socket = net.connect(Number(process.env.PORT), 'relay')
+  socket.on('error', () => {})
+  setTimeout(() => socket.destroy(), 500)
+}
+";
+
+async fn connection_burst(topology: &Topology, port: u16, count: usize) {
+    let output = topology
+        .sut
+        .exec(&[
+            "env",
+            &format!("PORT={port}"),
+            &format!("COUNT={count}"),
+            "node",
+            "-e",
+            CONNECTION_BURST_SCRIPT,
+        ])
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
+async fn relay_counts_the_connections_its_listeners_dropped() {
+    let topology = Topology::start(&[]).await;
+    assert_eq!(topology.relay.listen_drops().await.unwrap(), 0);
+
+    // A listener that accepts one connection and then none while that one
+    // lasts: its accept queue (backlog 1) fills up and later connection
+    // attempts are dropped.
+    let output = topology
+        .relay
+        .container()
+        .exec(&[
+            "sh",
+            "-c",
+            "socat TCP-LISTEN:9999,fork,backlog=1,max-children=1 EXEC:'sleep 30' >/dev/null 2>&1 &",
+        ])
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    connection_burst(&topology, 9999, 8).await;
+
+    assert!(topology.relay.listen_drops().await.unwrap() > 0);
+}
+
 #[tokio::test]
 #[ignore = "needs docker"]
 async fn js_sut_ping_through_relay() {

@@ -19,6 +19,8 @@
 //!   (concurrent requests of a trigger make the assignment a race);
 //! - the SUT's output contains `panicked at ` (a Rust panic);
 //! - a delivery or HTTP call fails while the SUT is still running;
+//! - the relay dropped a connection attempt of the SUT (a request may be
+//!   missing or late, [`RunningSut::verify_relay_accepted`]);
 //! - any trigger follows the one during which the SUT exited.
 //!
 //! SUT exits (design section 5.4, divergence decisions 2 and 3). The
@@ -284,6 +286,7 @@ pub(crate) async fn run(
         }
     }
     observed.sut_exited = exited;
+    running.verify_relay_accepted().await?;
 
     let output = running.logs().await?;
     check_no_panic(&output)?;
