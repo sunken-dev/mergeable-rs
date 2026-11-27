@@ -1922,6 +1922,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn octokit_error_line_site_masks_only_the_first_line_of_a_multi_line_error() {
+        assert_eq!(
+            text_after_normalize("       Error : HttpError: a\n b"),
+            "       Error : <octokit-error>\n b"
+        );
+    }
+
     const REDIS_ERROR: &str =
         "ReplyError: WRONGPASS invalid username-password pair or user is disabled.";
 
