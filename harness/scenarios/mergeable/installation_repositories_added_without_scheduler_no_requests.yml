@@ -1,0 +1,19 @@
+source:
+  - "code:lib/mergeable.js#logEventReceived"
+notes: "An installation_repositories.added delivery with the scheduler off: the app answers 200 and makes no request (logEventReceived logs the event as installation_repositories.added, so the added/removed branch for a bare event name is not taken)."
+files: []
+presets: []
+events:
+  - event: installation_repositories
+    fixture: installation.payload
+    patch: {"action":"added","repositories":null,"repositories_added":[{"id":1296270,"node_id":"MDEwOlJlcG9zaXRvcnkxNTEwNDQ5M270","name":"Second","full_name":"octocat/Second","private":false}],"repositories_removed":[{"id":1296269,"node_id":"MDEwOlJlcG9zaXRvcnkxNTEwNDQ5M269","name":"Hello-World","full_name":"octocat/Hello-World","private":false}]}
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

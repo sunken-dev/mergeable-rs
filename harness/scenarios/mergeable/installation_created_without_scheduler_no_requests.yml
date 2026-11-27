@@ -1,0 +1,19 @@
+source:
+  - "code:lib/mergeable.js#logEventReceived"
+notes: "An installation.created delivery with the scheduler off: the app answers 200 and makes no request (logEventReceived logs the event as installation.created, so the repositories branch for a bare installation event is not taken)."
+files: []
+presets: []
+events:
+  - event: installation
+    fixture: installation.payload
+    patch: {"action":"created"}
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

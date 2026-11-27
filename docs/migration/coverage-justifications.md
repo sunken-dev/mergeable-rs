@@ -58,3 +58,12 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/interceptors/interceptor.js:22-23 — the base `process`: the three registered interceptors (checkReRun, milestoned, push; lib/interceptors/index.js) override it
 - lib/interceptors/push.js:29-43 — re-running the checks of the open pull requests: interceptors run (flex.js:16) before context.globalSettings is set (flex.js:19), so Configuration.instanceWithContext fails on `globalSettings.use_config_from_pull_request` (configuration.js:123), returns a configuration with errors and the interceptor returns at line 27 (BUG-017, interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing)
 - lib/interceptors/push.js:29 (branch) — the no-errors arm after `config.hasErrors()`, same reason
+- lib/logger.js:14-15 — Logger.create before init: index.js:21 initializes the logger when the app is loaded, and no module creates a logger at load time, so every create call finds it initialized
+- lib/logger.js:13 (branch) — the throwing arm of the same check, same reason
+- lib/logger.js:22-23 — a second Logger.init: index.js:21 is the only caller and runs once per process
+- lib/logger.js:21 (branch) — the throwing arm of the same check, same reason
+- lib/metaData.js:26-27 — MetaData.exists: nothing calls it (checks.js uses serialize, interceptors/checkReRun.js deserialize)
+- lib/mergeable.js:28 — the repositories of a bare `installation` event: getEvent (lib/context.js:16) returns `installation.<action>` whenever the payload has an action, and GitHub sends an action with every installation event, so `event === 'installation'` (line 27) is never true with real payloads (mergeable/installation_created_without_scheduler_no_requests)
+- lib/mergeable.js:27 (branch) — the arm of that check, same reason
+- lib/mergeable.js:30-32 — the repositories of a bare `installation_repositories` event: getEvent (lib/context.js:16) returns `installation_repositories.<action>`, and GitHub sends an action with every such event, so `event === 'installation_repositories'` (line 29) is never true with real payloads (mergeable/installation_repositories_added_without_scheduler_no_requests)
+- lib/mergeable.js:29 (branch) — the arm of that check, same reason
