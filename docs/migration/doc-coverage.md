@@ -321,3 +321,242 @@ repository#message | not observable | not observable: a failed filter produces n
 repository#and-or | docs/filters/repository/and_or_example, docs/filters/repository/and_or_example_missing_topic_fail | verbatim
 repository#nested | docs/filters/repository/nested_example | verbatim
 repository#supported-events | filters/repository/public_with_public_filter_pass | pull_request.*, pull_request_review.*. Static comparison with supportedEvents in lib/filters/repository.js: matches
+
+# Root documentation coverage
+
+Maps the ten root pages `reference/mergeable/docs/*.rst` (annotations, changelog, configurable, configuration, contributing, deployment, index, recipes, support, usage) to scenarios; same row format and rules as above. Together with the validator, option, operator, action and filter groups this covers all 52 pages. Scenarios under `docs/recipes/` and `docs/configuration/` use the YAML of the page verbatim (the recipe or example text is copied from the page by script, only the indentation of the block differs); a note says where a scenario changes a value because the page text is not usable as it stands. `docs/configurable/` and `docs/changelog/` hold the scenarios for documented variables and changelog statements no other scenario covers. A row marked `not behavioural` describes no behaviour of the app (links, packaging, deployment steps, history of the project). A row marked `pending design decision (proxy parity target)` concerns `WEBHOOK_PROXY_URL` (see `harness/js-sut/README.md`); no scenario is recorded for it. Doc/JS disagreements found here are BUG-055 to BUG-059 (kind doc-mismatch); BUG-060 is a behaviour entry found on the way; BUG-036 and BUG-017 were recorded earlier and are named where the rows meet them.
+
+All scenario ids are relative to `harness/scenarios/`.
+
+
+## annotations.rst
+
+annotations#bypass-prefix | actions/annotations/escaped_annotation_kept, actions/annotations/double_at_prefix_kept | `\@author` stays the literal text `@author`
+annotations#@author | actions/assign/annotations_author_sender_bot_pass, actions/comment/special_annotations_replaced_pass, actions/checks/special_annotations_replaced_pass, docs/actions/comment/example, actions/annotations/at_start_of_text_replaced, actions/annotations/at_end_of_text_replaced, actions/annotations/inside_word_replaced | 
+annotations#@sender | actions/assign/annotations_author_sender_bot_pass, actions/comment/special_annotations_replaced_pass, actions/checks/special_annotations_replaced_pass, docs/filters/payload/example_sender_is_author_fail | also inside list options of the payload filter
+annotations#@bot | actions/assign/annotations_author_sender_bot_pass, actions/comment/special_annotations_replaced_pass, actions/comment/app_name_env_changes_bot_login_pass, docs/configurable/app_name_env_check_run_name | `@bot` is `Mergeable[bot]`, or `<APP_NAME>[bot]` when APP_NAME is set
+annotations#@repository | actions/comment/special_annotations_replaced_pass, actions/checks/special_annotations_replaced_pass, actions/action/event_attributes_pull_request_pass, actions/action/event_attributes_issues_pass | 
+annotations#@action | actions/comment/special_annotations_replaced_pass, actions/checks/special_annotations_replaced_pass, actions/action/event_attributes_pull_request_pass, actions/action/schedule_event_annotations_render_empty_pass | on a schedule event the annotations render empty
+annotations#actions-supported | actions/assign/annotations_author_sender_bot_pass, actions/comment/special_annotations_replaced_pass, actions/checks/special_annotations_replaced_pass | assign, comment and checks as listed. The annotations are also replaced inside the list options of filters and validators (lib/validators/options_processor/listProcessor.js): filters/author/one_of_at_author_pass, validators/lastComment/none_of_at_author_excluded_pass
+annotations#hint-issue-link | not behavioural | a link to the issue tracker
+
+## changelog.rst
+
+Each row covers the entries named in its note (118 entries in total, each in exactly one row).
+
+changelog#2024-07-10-issue_comment-validators | configuration/v2/issue_comment_default_checks_fail, validators/validator/event_wildcard_action_supported_pass, docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges | entries: July 10, 2024. Static check by script: lib/validators/{age,assignee,author,description,label,title}.js each list issue_comment in supportedEvents; see the supported-events rows of the validator pages
+changelog#packaging-and-ci | not behavioural | entries: June 25 2024; June 10, 2024; June 10, 2024; Mar 11, 2024; February 3, 2023; September 27, 2021; March 31, 2021; February 12, 2021; January 15, 2021; January 13, 2021; January 12, 2021; January 4, 2021; December 17, 2020; December 11, 2020. docker/buildpack images, helm chart, prometheus templates, GitHub workflows, dependency and Node upgrades (entries of 2020-12-11, 2020-12-17, 2021-01-04, 2021-01-12, 2021-01-13, 2021-01-15, 2021-02-12, 2021-03-31, 2021-09-27, 2023-02-03 chore, 2024-03-11, 2024-06-10 twice, 2024-06-25); no behaviour of a delivery
+changelog#2024-06-20-one_of-none_of | filters/author/one_of_at_author_pass, filters/author/one_of_other_fail, filters/author/one_of_pass, validators/author/none_of_at_author_fail, validators/author/none_of_fail, validators/author/none_of_other_pass, validators/lastComment/none_of_at_author_excluded_pass | entries: June 20, 2024. also filters/payload (docs/filters/payload/one_of_annotation_author_pass)
+changelog#annotations | actions/annotations/escaped_annotation_kept, actions/comment/special_annotations_replaced_pass, actions/checks/format_date_without_argument_uses_now_pass, actions/assign/annotations_author_sender_bot_pass | entries: June 20, 2024; Feb 27, 2024; July 12, 2020; May 23, 2020. see annotations.rst rows
+changelog#2024-06-20-issue-comments-no-checks | configuration/v2/issues_rule_has_no_default_outputs_fail, actions/checks/completed_issue_comment_pass | entries: June 20, 2024. checks for issue_comment events are created for pull requests (configuration/v2/issue_comment_default_checks_fail); issues rules get no default outputs
+changelog#2024-06-20-lastComment-all-comments | validators/lastComment/must_exclude_last_comment_match_fail, validators/lastComment/must_exclude_last_of_three_fail, validators/lastComment/must_exclude_not_last_comment_pass, validators/lastComment/must_exclude_other_comments_pass, actions/comment/old_bot_comment_deleted_pass | entries: June 20, 2024.
+changelog#2024-06-12-issue_comment-actions | actions/close/issue_comment_event_closed_pass, actions/labels/add_issue_comment_event_pass, actions/merge/issue_comment_event_pass, actions/comment/issue_comment_event_creates_comment_pass | entries: June 12, 2024.
+changelog#2024-04-29-assign-author | actions/assign/annotations_author_sender_bot_pass, docs/actions/assign/example | entries: April 29, 2024. @author is an authorized assignee
+changelog#author-filter-team-option | filters/author/team_member_pass, filters/author/team_must_include_member_pass, filters/author/team_must_include_not_member_fail, validators/author/team_member_pass, validators/author/team_must_include_member_pass, validators/author/team_must_include_not_member_fail | entries: May 12, 2023; February 3, 2023. team loading for the author filter and validator
+changelog#labels-action | docs/actions/labels/add_example, docs/actions/labels/replace_example, docs/actions/labels/delete_example, actions/labels/replace_add_delete_order_pass | entries: May 11, 2023; August 10, 2021; September 24, 2020. request payloads and the add, replace and delete modes
+changelog#2023-04-25-author-validator | docs/validators/author/example, validators/author/one_of_at_author_pass, validators/author/one_of_other_fail | entries: April 25, 2023.
+changelog#changeset-status-filter | validators/changeset/files_status_filter_pass, validators/changeset/files_status_filter_must_exclude_fail | entries: March 13, 2023; July 12, 2021. status names added, modified and removed
+changelog#2023-03-07-checks-supported-events | actions/checks/completed_issue_comment_pass, actions/checks/completed_pull_request_review_pass, docs/actions/checks/pull_request_closed_unsupported | entries: March 7, 2023.
+changelog#2023-03-01-commit-user-information | validators/commit/author_email_all_match_pass, validators/commit/committer_email_all_match_pass, validators/commit/author_email_no_match_fail | entries: March 1, 2023.
+changelog#2023-02-03-not-operator | docs/operators/not/example, docs/operators/not/example_options_as_objects, validators/not/nested_sub_validator_error_error, validators/not/nested_sub_validator_error_two_items_error, filters/not/filter_empty_error, filters/not/filter_missing_error | entries: February 3, 2023.
+changelog#2022-09-28-lastComment-validator | docs/validators/lastComment/example, docs/validators/lastComment/complex_example | entries: September 28, 2022.
+changelog#no_empty-and-description-fallbacks | validators/description/no_empty_body_absent_fail, validators/description/no_empty_empty_string_fail, docs/recipes/no_empty_description_fail | entries: August 26, 2022; August 25, 2022. a missing description counts as empty
+changelog#2022-08-20-request_review-events | actions/request_review/already_requested_not_requested_again_pass, actions/request_review/author_removed_pass, actions/request_review/collaborator_requested_pass, docs/actions/request_review/example | entries: August 20, 2022. see actions/request_review rows (supported-events)
+changelog#2022-08-02-newest_only | validators/commit/newest_only_newest_fails_fail, validators/commit/newest_only_newest_matches_pass | entries: August 2, 2022.
+changelog#2022-04-07-deployment-labels-from-values | actions/labels/single_value_settings_pass, actions/labels/special_characters_in_names_pass, docs/actions/labels/mode_add_example | entries: April 7, 2022. INFERENCE: lib/actions/labels.js has no template step; the entry is covered through the labels scenarios (label names as given)
+changelog#obsolete-comments-removal | actions/comment/old_bot_comment_deleted_pass, actions/comment/leave_old_comment_keeps_bot_comments_pass, actions/comment/success_removes_old_error_comments_pass, actions/comment/error_comment_replaces_old_error_comment_fail | entries: March 22, 2022; May 14, 2020. old bot comments are deleted by default, leave_old_comment keeps them
+changelog#must_include-all-and-regex-array | validators/options/must_include_all_fail, validators/options/must_include_all_pass, validators/options/must_exclude_regex_array_fail, validators/options/must_include_regex_array_fail_message, validators/changeset/must_include_all_not_md_file_fail | entries: February 8, 2022; August 6, 2021. BUG-004 (message of the all variant)
+changelog#2022-02-06-merge-commit-title-and-message | actions/merge/commit_title_and_message_pass, actions/merge/commit_title_and_message_templated_pass, docs/actions/merge/example | entries: February 6, 2022.
+changelog#baseRef-validator | validators/baseRef/status_exclude_foo_pass, validators/baseRef/status_exclude_wip_closed_pull_request_pass, validators/baseRef/check_suite_exclude_foo_pass, validators/baseRef/check_suite_exclude_wip_in_none_of_three_pass, docs/validators/baseRef/example, docs/validators/baseRef/example_without_media_type | entries: December 12, 2021; November 25, 2021; October 8, 2020. status and check_suite events
+changelog#2021-11-12-baseRef-filter | filters/baseRef/must_exclude_fail, filters/baseRef/must_exclude_other_pass, filters/baseRef/must_include_other_fail, docs/filters/baseRef/and_or_example | entries: November 12, 2021.
+changelog#2021-10-19-approval-exclude-users | validators/approvals/exclude_users_min_fail | entries: October 19, 2021.
+changelog#2021-10-12-payload-filter-boolean | docs/options/boolean/example, docs/recipes/only_run_if_not_draft_runs, docs/recipes/only_run_if_not_draft_draft_skipped | entries: October 12, 2021.
+changelog#payload-filter | docs/filters/payload/example_label_foo, docs/filters/payload/example_not_draft, docs/filters/payload/example_review_state, docs/filters/payload/example_sender_is_author_fail, docs/filters/payload/example_label_foo | entries: September 25, 2021; June 26, 2021. objects in arrays (labels)
+changelog#router-and-check-run-output | runtime/ping/ping_returns_pong, docs/recipes/work_in_progress_fail | entries: September 20, 2021; December 18, 2020. INFERENCE: the getRouter guard (lib/mergeable.js) matters only for hosts that give Probot no router; the harness covers the /ping route. The check run title of a failure lists the failing validators (2020-12-18 entry)
+changelog#2021-08-26-topics-await | filters/repository/topics_must_exclude_fail, filters/repository/topics_must_exclude_pass, filters/repository/topics_must_include_fail | entries: August 26, 2021. topics of the repository filter
+changelog#2021-08-06-request_review-teams | actions/request_review/team_reviewers_added_pass, actions/request_review/requested_team_not_requested_again_pass | entries: August 6, 2021.
+changelog#stale-validator-options | validators/stale/metadata_drafts_false_milestones_false_projects_false_pass, validators/stale/metadata_drafts_false_milestones_false_projects_true_pass, validators/stale/metadata_drafts_false_milestones_true_projects_false_pass, validators/stale/label_match_and_ignore_pass, validators/stale/days_of_week_option_pass, validators/stale/hours_between_option_pass, validators/stale/time_zone_option_pass, docs/recipes/check_stale_pr_and_issues_type_list | entries: July 19, 2021; September 16, 2020; September 16, 2020; May 29, 2020. BUG-036 for the page example
+changelog#approvals-owners-teams-limit | validators/approvals/owners_team_only_owner, validators/approvals/limit_owners_fail, validators/approvals/limit_teams_not_member_fail, validators/approvals/limit_info_validation_pass | entries: March 30, 2021; July 28, 2020; May 12, 2020; February 22, 2021. BUG-008 (team owners are not expanded)
+changelog#2021-03-25-rate-limit-metrics | runtime/ratelimit/disabled_by_default_not_found, runtime/ratelimit/enabled_1_not_enabled, runtime/ratelimit/enabled_capital_true_not_enabled, runtime/metrics/disabled_by_default_not_found, runtime/metrics/enabled_1_not_enabled, runtime/metrics/enabled_capital_true_not_enabled | entries: March 25, 2021.
+changelog#2021-02-25-approval-limit-users | validators/approvals/limit_users_both_pass, validators/approvals/limit_users_one_fail | entries: February 25, 2021.
+changelog#2021-02-25-minor-bugs | not behavioural | entries: February 25, 2021. no behaviour is named
+changelog#cache-env-and-global-cache | configuration/cache/env_use_config_cache_true_caches_config_fail, cache/memory_storage_explicit_second_delivery_not_fetched_fail, docs/changelog/mergeable_enable_config_cache_env_ignored | entries: February 25, 2021; February 10, 2021; October 20, 2020. BUG-059: the variable named by the 2020-10-20 entry (MERGEABLE_ENABLE_CONFIG_CACHE) is not read; USE_CONFIG_CACHE is
+changelog#2021-02-22-age-validator | docs/validators/age/example, docs/validators/age/example_without_slash_comment, validators/age/created_at_one_hour_fail | entries: February 22, 2021.
+changelog#2021-02-21-repository-filter-name | docs/filters/repository/and_or_example, docs/filters/repository/and_or_example_missing_topic_fail | entries: February 21, 2021.
+changelog#scheduler | scheduler/interval_env_variable_seconds_pass, actions/labels/schedule_event_add_pass, actions/close/schedule_event_closed_pass, actions/comment/schedule_event_creates_comment_pass | entries: February 18, 2021; September 22, 2020; September 17, 2020; September 17, 2020. scheduler support, interval variable, schedule.repository for labels, close and comment
+changelog#filters | filters/and/all_tasks_pass, filters/and/filter_empty_error, filters/or/filter_empty_error, filters/or/filter_missing_error, docs/filters/author/and_or_example, filters/filter/nested_unsupported_option_error, filters/filter/nested_valid_options_fail | entries: February 10, 2021; February 10, 2021; January 28, 2021. filter validators, and/or, author filter
+changelog#2021-01-28-global-settings | settings/organization_settings_first_fail, settings/repository_settings_when_organization_has_none_fail, settings/no_settings_file_uses_defaults_fail | entries: January 28, 2021.
+changelog#2021-01-21-request_review-author | actions/request_review/author_removed_pass | entries: January 21, 2021.
+changelog#2021-01-20-deep-validation | validators/milestone/deep_closes_issue_pass, github/api/get_issues_not_found_internal_error | entries: January 20, 2021.
+changelog#jira-and-async-options | docs/options/jira/example, docs/options/jira/example_fixed_indentation, validators/jira/find_issue_error_fail, validators/jira/host_with_port_unreachable_fail, validators/jira/regex_missing_error | entries: January 19, 2021; January 19, 2021.
+changelog#2021-01-19-org-wide-configuration | configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail, configuration/org_default/org_default_config_merged_with_repository_config_fail, configuration/org_default/org_default_disabled_uses_repository_config_only_fail | entries: January 19, 2021.
+changelog#merge-action-refusals | actions/merge/required_status_check_refused_skipped_pass, actions/merge/blocked_state_not_merged_pass, actions/merge/not_mergeable_crash | entries: January 17, 2021; October 6, 2020; October 2, 2020; August 17, 2020. required status checks and blocked state skip the merge; a merge failure that is not caused by them is a crash scenario (the error string of the 2020-08-17 entry is in its golden)
+changelog#validator-events-and-settings | validators/validator/event_exact_list_unsupported_action_closed, validators/validator/event_other_object_not_supported_skipped, validators/validator/event_wildcard_action_supported_pass, validators/validator/setting_type_mismatch_error, validators/validator/unknown_option_error | entries: January 14, 2021; January 14, 2021; May 29, 2020. supported events, unsupported settings
+changelog#2021-01-14-pending-checks | actions/checks/state_in_progress_no_conclusion_fail | entries: January 14, 2021.
+changelog#2021-01-08-comma-on-last-list-element | validators/options/must_include_all_pass | entries: January 8, 2021. INFERENCE: the list outputs of the validators (lib/validators/dependent.js, options/must_include.js) join with ", " and no recorded scenario shows a trailing comma
+changelog#pagination-fixes | github/api/list_comments_pagination_pass, github/api/list_commits_pagination_pass, github/api/list_files_pagination_pass, scheduler/installations_paginated_repository_scheduled_once_pass, scheduler/repositories_paginated_each_scheduled_pass, validators/approvals/required_more_than_30_reviews_pass | entries: January 5, 2021; December 17, 2020. team slug, org member and listing pagination
+changelog#2020-12-14-branch-validator | docs/validators/headRef/example, docs/validators/headRef/jira_ticket_not_found_fail, docs/validators/baseRef/example | entries: December 14, 2020.
+changelog#config-path | configuration/config_path/env_config_path_reads_custom_file_fail, configuration/config_path/env_config_path_special_characters_encoded_fail, configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail, configuration/config_path/settings_config_path_reads_custom_file_fail | entries: December 11, 2020; May 5, 2020.
+changelog#merge-action | docs/actions/merge/example, docs/actions/merge/merge_method_rebase, docs/recipes/auto_merge_pass, actions/merge/pull_request_event_pass | entries: October 15, 2020; May 30, 2020.
+changelog#2020-10-08-forks-config | configuration/fetch/fork_pull_request_reads_default_branch_fail | entries: October 8, 2020.
+changelog#2020-10-06-size-hidden-files | validators/size/hidden_file_fail | entries: October 6, 2020.
+changelog#2020-10-06-blank-validators | flex/empty_validate_pass_action_comment_pass, docs/recipes/greet_new_contributor_pass | entries: October 6, 2020.
+changelog#doc-typos-and-history | not behavioural | entries: October 5, 2020; October 4, 2020; February 24, 2022; April 22, 2020. typos, indentation of the docs and the start of the changelog
+changelog#size-validator | docs/validators/size/match_ignore_example, validators/size/match_glob_pass, validators/size/above_count_fail, validators/size/ignore_comments_js_block_pass | entries: September 16, 2020; August 24, 2020; June 30, 2020. files listed in the check run text, match and ignore_comment
+changelog#2020-07-01-config-change-triggers-all-prs | interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing | entries: July 1, 2020. BUG-017: the Push interceptor fails on every delivery, so the pull requests are not re-run
+changelog#2020-06-17-contents-validator | docs/validators/contents/begins_with_fail, docs/validators/contents/begins_with_pass, validators/contents/content_not_found_fail, validators/contents/default_ignore_skips_mergeable_yml_fail | entries: June 17, 2020. BUG-051 (the pages name it content)
+changelog#2020-06-16-action-error-comment | docs/actions/assign/string_assignees, github/api/add_assignees_error_rethrown, actions/comment/error_comment_replaces_old_error_comment_fail | entries: June 16, 2020. BUG-003 (comment write failures are not reported)
+changelog#2020-06-05-checks-defaults | configuration/v2/checks_defaults_fill_missing_fields_pass, docs/actions/checks/payload_text_only_defaults | entries: June 5, 2020.
+changelog#2020-05-06-named-recipes | actions/checks/named_rule_check_run_name_pass, flex/two_whens_same_events_run_both_fail, docs/recipes/approval_and_title_checks_pass | entries: May 6, 2020. one check run per recipe
+
+## configurable.rst
+
+configurable#APP_NAME | docs/configurable/app_name_env_check_run_name, actions/comment/app_name_env_changes_bot_login_pass | BUG-058: the check run name is not changed, only the bot login
+configurable#MERGEABLE_VERSION | docs/configurable/mergeable_version_env_ignored | BUG-057: the variable is never read
+configurable#MERGEABLE_SCHEDULER | scheduler/scheduler_env_not_true_is_off_pass, scheduler/first_run_at_startup_disable_delay_true_pass, scheduler/installation_created_schedules_repositories_pass | default off; only the exact value true turns it on
+configurable#MERGEABLE_SCHEDULER_INTERVAL | scheduler/interval_env_variable_seconds_pass, scheduler/interval_production_hourly_pass, scheduler/interval_development_2000ms_pass | seconds; default 3600
+configurable#CONFIG_PATH | configuration/config_path/env_config_path_reads_custom_file_fail, configuration/config_path/env_config_path_special_characters_encoded_fail, configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail, configuration/config_path/settings_config_path_reads_custom_file_fail | default mergeable.yml under .github/
+configurable#USE_CONFIG_CACHE | configuration/cache/env_use_config_cache_true_caches_config_fail, configuration/cache/config_cache_second_delivery_not_fetched_fail, cache/memory_settings_and_config_both_cached_fail | default false
+
+## configuration.rst
+
+configuration#basics-recipe-array | flex/multiple_whens_pull_request_then_issues_pass, flex/two_whens_same_events_run_both_fail, configuration/errors/v2_non_array_rule_set_invalid_configuration | an array of independent recipes
+configuration#when | flex/comma_separated_events_pull_request_fail, flex/comma_separated_events_issues_pass, flex/event_in_configuration_fail, flex/event_not_in_configuration_runs_nothing, configuration/errors/v2_missing_when_keyword_invalid_configuration | 
+configuration#name | actions/checks/named_rule_check_run_name_pass, actions/checks/named_rule_fail_text_check_run_name_fail, docs/recipes/approval_and_title_checks_pass | 
+configuration#filter | filters/filter/nested_unsupported_option_error, filters/filter/nested_valid_options_fail, filters/filter/rejecting_filter_cancels_check_run_error, docs/recipes/only_run_if_not_draft_draft_skipped, docs/recipes/only_run_if_not_draft_runs | a failing filter skips the rule
+configuration#validate | configuration/errors/v2_missing_validate_keyword_invalid_configuration, configuration/errors/v2_validate_null_invalid_configuration, configuration/errors/v2_validate_object_invalid_configuration, flex/empty_validate_pass_action_comment_pass | 
+configuration#pass | flex/one_when_custom_checks_on_both_outcomes_pass, configuration/v2/user_pass_checks_kept_pass, flex/empty_validate_pass_action_comment_pass | 
+configuration#fail | configuration/v2/user_fail_checks_kept_fail, configuration/v2/fail_comment_only_no_default_checks_fail, flex/two_whens_same_events_different_actions_fail | 
+configuration#error | configuration/v2/user_error_checks_kept_error, flex/validator_error_runs_error_actions_only_error | 
+configuration#each-recipe-separate-check | flex/two_whens_same_events_run_both_fail, actions/checks/named_rule_check_run_name_pass, docs/recipes/approval_and_title_checks_pass, docs/recipes/approval_and_title_checks_fail | one check run per recipe; a recipe whose pass/fail lists name actions but no checks action gets no check run (configuration/v2/fail_comment_only_no_default_checks_fail, docs/recipes/azure_work_item_ids_pass)
+configuration#full-example | docs/configuration/full_recipe_template | verbatim; the page text is a template with {{...}} placeholders, not a usable configuration: it is not valid YAML and the delivery gets an invalid configuration check run. No BUGS.md entry: the placeholders are meant to be replaced
+configuration#default-actions-note | configuration/v2/pull_request_default_checks_pass, configuration/v2/pull_request_default_checks_fail, configuration/v2/pull_request_default_checks_error, configuration/v2/issue_comment_default_checks_fail, configuration/v2/issues_rule_has_no_default_outputs_fail, configuration/v2/mixed_issues_and_pull_request_defaults_fail | default checks for pull_request, pull_request_review and issue_comment events; none for issues
+configuration#filters-list | docs/filters/author/example, docs/filters/repository/and_or_example, docs/filters/payload/example_label_foo | index of the filter pages (author, repository, payload; the page group also has baseRef and the operators and, or, not): see the filter rows above
+configuration#filters-note-events | filters/filter/nested_unsupported_option_error | the supported events of each filter: see the supported-events rows of the filter pages
+configuration#hint-issue-links | not behavioural | links to the issue tracker
+configuration#validators-list | docs/validators/title/example, docs/validators/size/example | index of the 18 validator pages (rows in the validator group of this file)
+configuration#options-list | docs/options/must_include/commit_unsupported | index of the 10 option pages (rows in the option group)
+configuration#operators-list | docs/operators/and/example, docs/operators/or/example, docs/operators/not/example | index of and, or, not
+configuration#actions-list | docs/actions/comment/example, docs/actions/merge/example | index of the 7 action pages (rows in the action group)
+configuration#reusable-configuration | docs/configuration/reusable_anchors_pull_request_verbatim, docs/configuration/reusable_anchors_issues_verbatim, docs/configuration/reusable_anchors_label_validator_pull_request, docs/configuration/reusable_anchors_label_validator_issues | the example verbatim, plus the example with the validator name label; BUG-055 (the example names a validator that does not exist and the whole configuration is rejected)
+configuration#organisation-wide-defaults-path | configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail, configuration/org_default/org_default_config_merged_with_repository_config_fail, configuration/org_default/org_default_disabled_uses_repository_config_only_fail, settings/organization_settings_first_fail | the organisation repository .github, file .github/mergeable.yml
+configuration#order-1-pull-request-file | configuration/fetch/file_modified_reads_head_branch_fail, configuration/fetch/file_added_reads_head_branch_without_default_config_fail | a mergeable.yml in the pull request is read when the pull request is from the same repository
+configuration#order-1-fork | configuration/fetch/fork_pull_request_reads_default_branch_fail | not loaded for pull requests from forks
+configuration#order-2-repository | configuration/fetch/file_not_modified_reads_default_branch_fail, configuration/fetch/issues_event_reads_default_branch | 
+configuration#note-base-branch-config-change | interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing, configuration/cache/config_cache_push_adding_config_refetches_fail | BUG-017: a push that changes the config does not re-run the pull requests
+configuration#why-weird-default-path | not behavioural | explains the path .github/.github/mergeable.yml (Probot behaviour); the path itself is covered by configuration#organisation-wide-defaults-path
+configuration#order-3-organisation | docs/configuration/organisation_default_used_without_setting, configuration/org_default/org_default_config_merged_with_repository_config_fail, configuration/org_default/org_default_disabled_uses_repository_config_only_fail, configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail | without a config file in the repository the organisation file is used (Probot fallback). With use_org_as_default_config true the rule sets of the organisation file are added to those of the repository (the page does not mention the setting)
+configuration#organisation-default-setting-flip | docs/configuration/organisation_default_with_env_runs_twice | not documented: BUG-060: with USE_ORG_AS_DEFAULT_CONFIG=true and no repository file the organisation rule runs twice (not documented)
+
+## contributing.rst
+
+contributing#invitation | not behavioural | asks for ideas, bug fixes and pull requests
+contributing#note-deploying | not behavioural | a cross-reference to deployment.rst
+
+## deployment.rst
+
+deployment#create-a-github-app | not behavioural | instructions for registering a GitHub App (links)
+deployment#settings-app-name-webhook-url | not behavioural | GitHub App registration form values (app name, webhook URL, webhook secret as entered at GitHub)
+deployment#settings-webhook-secret | runtime/webhook/unsigned_delivery_rejected, runtime/webhook/wrong_signature_rejected, runtime/webhook/signed_ping_accepted, runtime/webhook/signature_without_scheme_rejected | the secret signs the deliveries; unsigned or wrongly signed deliveries are rejected
+deployment#repository-permissions | not behavioural | permissions granted at GitHub (Checks, Issues, Metadata, Pull requests, Commit statuses, single file, Contents, Projects); their effect is the access of the installation token, which the harness grants to every request. The contents/merge write need is exercised only as requests: actions/merge/pull_request_event_pass
+deployment#organization-permissions | not behavioural | Members read: the team and member listings (filters/author/team_member_pass, validators/approvals/limit_teams_other_member_fail) are made with the installation token; the permission itself is a GitHub setting
+deployment#subscribed-events | configuration/v2/issue_comment_default_checks_fail, flex/comma_separated_events_issues_pass, flex/comma_separated_events_pull_request_fail, validators/baseRef/status_exclude_foo_pass, validators/baseRef/check_suite_exclude_foo_pass, actions/merge/check_suite_event_pass, actions/merge/pull_request_review_event_pass, runtime/webhook/unknown_event_accepted | issue comment, issues, pull request, pull request review and status are listed on the page; the app also handles check_suite and push (see the check_suite and interceptors/push scenarios). An event with no handler is accepted
+deployment#private-key | not behavioural | GitHub App private key creation; the harness signs app JWTs with its own key (scheduler scenarios)
+deployment#running-locally-steps-1-2 | not behavioural | clone the repository and install smee-client
+deployment#running-locally-step-3-smee-webhook-proxy | none | pending design decision (proxy parity target): WEBHOOK_PROXY_URL / smee.io forwarding; harness/js-sut/README.md explains why the JS SUT image never contacts the proxy
+deployment#running-locally-step-4-env-template | none | pending design decision (proxy parity target) for WEBHOOK_PROXY_URL; the other variables of .env.template are covered by the configurable rows and the scenarios of settings/, cache/, scheduler/ and runtime/
+deployment#running-locally-steps-5-7 | not behavioural | npm run dev, installing the app on a repository, a test pull request: a manual smoke test (the docs/recipes scenarios replace it)
+deployment#note-config-path | configuration/config_path/env_config_path_reads_custom_file_fail, configuration/config_path/env_config_path_special_characters_encoded_fail, configuration/config_path/settings_config_path_pr_modified_custom_file_not_read_from_head_fail | CONFIG_PATH selects another file name under .github/
+deployment#possible-issue-missing-signature | runtime/webhook/unsigned_delivery_rejected, runtime/webhook/wrong_signature_rejected | 400 for a delivery without a valid X-Hub-Signature
+deployment#possible-issue-integration-not-found | not behavioural | GHE_HOST: the harness sets GHE_HOST for every run (the fake GitHub is reached as a GitHub Enterprise host), so every scenario exercises the variable; the Probot error text is not reproduced
+deployment#note-configurable-variables | not behavioural | a cross-reference to configurable.rst
+
+## index.rst
+
+index#overview | not behavioural | project tagline
+index#toctree | not behavioural | the table of contents of the ten root pages
+
+## recipes.rst
+
+recipes#work-in-progress | docs/recipes/work_in_progress_fail, docs/recipes/work_in_progress_pass | verbatim
+recipes#no-empty-description | docs/recipes/no_empty_description_fail, docs/recipes/no_empty_description_pass | verbatim
+recipes#dependent-files | docs/recipes/dependent_files_fail, docs/recipes/dependent_files_pass | verbatim; the `files` alias is covered by docs/validators/dependent/example
+recipes#must-include-milestone | docs/recipes/must_include_milestone_fail, docs/recipes/must_include_milestone_pass, validators/milestone/deep_closes_issue_pass, validators/milestone/deep_closes_issue_other_milestone_fail | verbatim; the closing-an-issue sentence of the page is covered by the deep_closes_issue scenarios
+recipes#small-pr-size | docs/recipes/small_pr_size_pass, docs/recipes/small_pr_size_fail | verbatim; ignored files are not counted
+recipes#comment-if-guidelines-not-met | docs/recipes/comment_if_guidelines_fail, docs/recipes/comment_if_guidelines_pass | verbatim, issues.opened
+recipes#check-stale-pr-and-issues | docs/recipes/check_stale_pr_and_issues_type_not_a_list, docs/recipes/check_stale_pr_and_issues_type_list | verbatim (type is not a list: nothing happens, BUG-036) and with a list
+recipes#greet-a-new-contributor | docs/recipes/greet_new_contributor_pass | verbatim
+recipes#react-on-a-comment-to-merge-pull-requests | docs/recipes/react_on_comment_to_merge_verbatim, docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges, docs/recipes/react_on_comment_to_merge_fixed_apostrophe_unchecked_item_fails | BUG-056: the verbatim recipe is not valid YAML; the two variants double the apostrophe
+recipes#auto-merge-pull-requests-once-all-checks-pass | docs/recipes/auto_merge_pass, actions/merge/status_event_pass, actions/merge/check_suite_event_pass, actions/merge/pull_request_review_event_pass | verbatim on pull_request; the other events of the when line have scenarios of the merge action
+recipes#approval-check--title-check-if-certain-files-are-changed | docs/recipes/approval_and_title_checks_pass, docs/recipes/approval_and_title_checks_fail | verbatim, two rules and two check runs
+recipes#only-run-rules-if-pr-is-not-a-draft | docs/recipes/only_run_if_not_draft_runs, docs/recipes/only_run_if_not_draft_draft_skipped | verbatim
+recipes#allow-commits-only-if-they-contain-a-issue-id | docs/recipes/azure_work_item_ids_pass, docs/recipes/azure_work_item_ids_fail | verbatim; the rule has no checks action, so no check run is created (the page text under the heading repeats the draft recipe sentence)
+recipes#note-annotations-link | not behavioural | a cross-reference to annotations.rst
+
+## support.rst
+
+support#gitter-and-issues | not behavioural | links to the chat room and the issue tracker
+
+## usage.rst
+
+usage#install-the-app | not behavioural | a link to the GitHub App page
+usage#create-recipes | docs/recipes/work_in_progress_fail, docs/configuration/reusable_anchors_label_validator_pull_request | recipes in .github/mergeable.yml of the repository
+usage#default-organisation-configuration | docs/configuration/organisation_default_used_without_setting, configuration/org_default/org_default_config_merged_with_repository_config_fail | 
+usage#own-server-note | not behavioural | a cross-reference to deployment.rst
+
+## Page index
+
+All 52 `reference/mergeable/docs/**/*.rst` pages with the number of rows above that carry the page name as prefix (checked by script: no page has zero rows).
+
+actions/assign.rst | 5 | 
+actions/checks.rst | 9 | 
+actions/close.rst | 2 | 
+actions/comment.rst | 4 | 
+actions/labels.rst | 10 | 
+actions/merge.rst | 4 | 
+actions/request_review.rst | 4 | 
+annotations.rst | 8 | 
+changelog.rst | 64 | 
+configurable.rst | 6 | 
+configuration.rst | 27 | 
+contributing.rst | 2 | 
+deployment.rst | 15 | 
+filters/author.rst | 19 | rows of the filter and the validator page share the prefix
+filters/baseRef.rst | 15 | rows of the filter and the validator page share the prefix
+filters/payload.rst | 12 | 
+filters/repository.rst | 8 | 
+index.rst | 2 | 
+operators/and.rst | 4 | 
+operators/not.rst | 4 | 
+operators/or.rst | 4 | 
+options/begins_with.rst | 4 | 
+options/boolean.rst | 4 | 
+options/ends_with.rst | 4 | 
+options/jira.rst | 11 | 
+options/max.rst | 4 | 
+options/min.rst | 4 | 
+options/must_exclude.rst | 6 | 
+options/must_include.rst | 6 | 
+options/no_empty.rst | 4 | 
+options/required.rst | 7 | 
+recipes.rst | 14 | 
+support.rst | 1 | 
+usage.rst | 4 | 
+validators/age.rst | 6 | 
+validators/approval.rst | 18 | 
+validators/assignee.rst | 6 | 
+validators/author.rst | 19 | rows of the filter and the validator page share the prefix
+validators/baseRef.rst | 15 | rows of the filter and the validator page share the prefix
+validators/changeset.rst | 12 | 
+validators/commit.rst | 10 | 
+validators/contents.rst | 8 | 
+validators/dependent.rst | 5 | 
+validators/description.rst | 11 | 
+validators/headRef.rst | 7 | 
+validators/label.rst | 11 | 
+validators/lastComment.rst | 11 | 
+validators/milestone.rst | 12 | 
+validators/project.rst | 6 | 
+validators/size.rst | 8 | 
+validators/stale.rst | 7 | 
+validators/title.rst | 11 | 

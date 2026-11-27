@@ -1,0 +1,108 @@
+source:
+  - "doc:configuration#full-example"
+notes: "Verbatim: the \"full example\" of a recipe, which is a template with {{...}} placeholders and not a usable configuration. Its text is not valid YAML, so the delivery gets an invalid configuration check run."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: {{event}}, {{event}} # can be one or more
+          name: check name A
+          filter:
+            # list of filters (optional). Specify one or more.
+            - do: {{filter}}
+              {{option}}: # name of an option supported by the validator.
+                {{sub-option}}: {{value}} # an option will have one or more sub-options.
+          validate:
+            # list of validators. Specify one or more.
+            - do: {{validator}}
+              {{option}}: # name of an option supported by the validator.
+                {{sub-option}}: {{value}} # an option will have one or more sub-options.
+          pass: # list of actions to be executed if all validation passes. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+          fail: # list of actions to be executed when at least one validation fails. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+          error: # list of actions to be executed when at least one validator throws an error. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+
+        - when: {{event}}, {{event}} # example for second recipe
+          name: check name B
+          filter:
+            # list of filters (optional). Specify one or more.
+            - do: {{filter}}
+              {{option}}: # name of an option supported by the validator.
+                {{sub-option}}: {{value}} # an option will have one or more sub-options.
+          validate:
+            # list of validators. Specify one or more.
+            - do: {{validator}}
+              {{option}}: # name of an option supported by the validator.
+                {{sub-option}}: {{value}} # an option will have one or more sub-options.
+          pass: # list of actions to be executed if all validation passes. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+          fail: # list of actions to be executed when at least one validation fails. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+          error: # list of actions to be executed when at least one validator throws an error. Specify one or more. Omit this tag if no actions are needed.
+            - do: {{action}}
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: cancelled
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: |-
+          Errors were found in the configuration (.github/mergeable.yml):
+          - Github API Error occurred while fetching the config file at .github/mergeable.yml 
+           Error from api: <config-plugin-error>
+
+          See the [documentation](https://github.com/mergeability/mergeable) for details on configuration.
+        title: Invalid Configuration
+      status: completed
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

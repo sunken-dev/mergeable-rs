@@ -1,0 +1,140 @@
+source:
+  - "doc:configuration#reusable-configuration"
+notes: "The example with the validator name label instead of labels; everything else is verbatim. pull_request event without approvals or labels: the fail actions (the merged alias and the assign action) run."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      on_fail_comment: &default_fail_comment
+        - do: comment
+          payload:
+            body: >
+              This issue fails to meet the guidelines, please check the contribution guideline and make sure all the necessary items are in place.
+
+      version: 2
+      mergeable:
+        - when: pull_request.*
+          validate:
+            - do: approvals
+              min:
+                count: 1
+            - do: label
+          fail:
+            - <<: *default_fail_comment
+            - do: assign
+              assignees: ['@author']
+        - when: issues.*
+          validate:
+            - do: description
+              no_empty:
+                enabled: true
+          fail: *default_fail_comment
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    responses:
+      - status: 200
+        body: []
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/labels
+    responses:
+      - status: 200
+        body: []
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 201
+        body_fixture: issues.create-comment
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    responses:
+      - status: 201
+        body_fixture: issues.get
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/reviews
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/labels
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/assignees
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      assignees:
+      - shine2lay
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      body: |
+        This issue fails to meet the guidelines, please check the contribution guideline and make sure all the necessary items are in place.
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

@@ -280,3 +280,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Doc-mismatches: BUG-052 (the comment example's folded block posts its remarks as text), BUG-053 (`labels` given as a string is forwarded although the page accepts only arrays; the real-GitHub outcome is not shown because the fake accepts it), BUG-054 (the checks error example folds its template into one line). The "re-run on config change" note is BUG-017. Filter `message` options and the checks statuses `cancelled`/`timed_out` are noted as not separately observed.
 - Task review: needs fixes (a labels scenario claimed an overwrite that only the static stub produced) — reworded and renamed; stubs are not stateful. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 45 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 39 — Task 15.4: root documentation pages
+- 35 scenarios: all 13 recipes and both configuration.rst examples verbatim (plus pass/fail and fixed variants), `MERGEABLE_VERSION`, `APP_NAME`, the changelog's cache variable, and organisation defaults. `docs/migration/doc-coverage.md` now covers all 52 pages, every changelog entry in exactly one row; the `WEBHOOK_PROXY_URL` rows are pending the user's design decision on the proxy parity target.
+- Bugs: BUG-055 to BUG-059 doc-mismatches (reusable example uses `labels`, comment-to-merge recipe is invalid YAML, `MERGEABLE_VERSION` and `MERGEABLE_ENABLE_CONFIG_CACHE` are never read, `APP_NAME` does not rename check runs); BUG-060 (behaviour): with `use_org_as_default_config` and no repository config the organisation rules run twice (merge mechanism inside Probot marked inference).
+- Task review: approved; minors fixed (source tags aligned with rows, line numbers, notes). Pair reviewer: CONTINUE; the proxy decision must be taken before Task 18.
+- REVIEW-LOOP: REQUIRED — 35 goldens; the task reviewer confirms the staged set including this entry.

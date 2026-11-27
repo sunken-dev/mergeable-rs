@@ -324,7 +324,7 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 
 - Kind: doc-mismatch
 - Found in: reference/mergeable/docs/validators/stale.rst:6 (the example); reference/mergeable/lib/validators/stale.js:25-37 (`type: 'array'` in the supported settings)
-- Scenario(s): docs/validators/stale/example (the example verbatim), docs/validators/stale/example_type_as_array (the example with `type: [pull_request, issues]`)
+- Scenario(s): docs/validators/stale/example (the example verbatim), docs/validators/stale/example_type_as_array (the example with `type: [pull_request, issues]`), docs/recipes/check_stale_pr_and_issues_type_not_a_list (the recipe "Check Stale PR and Issues" has the same text), docs/recipes/check_stale_pr_and_issues_type_list (the recipe with a list)
 - Behaviour (JS 2.17.3): INFERENCE (a scheduled run has no check run, an `error` action on it ends the process (BUG-027), and in a pull_request rule the validator is skipped as an unsupported event before its settings are checked, so the rejection itself cannot be made visible; the same check is visible for another validator in validators/validator/setting_type_mismatch_error): with the example verbatim, the scheduled run makes no search request and no comment, while the version with the list makes the search request and comments on both stale items. The reason is inferred from the settings type check, which expects an array for `type`.
 - Expected per docs: `docs/validators/stale.rst` writes `type: pull_request, issues` and describes it as "what items to search for".
 - Status: preserved (phase 2)
@@ -489,4 +489,58 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Scenario(s): docs/actions/checks/example_error
 - Behaviour (JS 2.17.3): the double-quoted multi-line YAML scalar folds line breaks into spaces, so the check run text is one line, not the per-validator list the template layout suggests. Same kind as BUG-052.
 - Expected per docs: the template layout implies one line per item.
+- Status: preserved (phase 2)
+
+## BUG-055: the reusable-configuration doc example uses the validator `labels`, which does not exist, and the whole configuration is rejected
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/configuration.rst:206 (the "Reusable Configuration" example, `- do: labels`); the validator is registered as `label` (reference/mergeable/lib/validators/label.js)
+- Scenario(s): docs/configuration/reusable_anchors_pull_request_verbatim, docs/configuration/reusable_anchors_issues_verbatim (the example verbatim), docs/configuration/reusable_anchors_label_validator_pull_request, docs/configuration/reusable_anchors_label_validator_issues (the example with `label`)
+- Behaviour (JS 2.17.3): the unknown validator name makes the configuration invalid as a whole, not only its first rule. A pull_request delivery gets a check run (conclusion cancelled, title "Invalid Filters or Validators or Actions") and no action runs; an issues delivery, whose second rule would post the `*default_fail_comment` comment, gets no reaction at all (the configuration error of an event the checks action does not support is not reported). With `label` the anchors work: the merged alias and the assign action run for the pull request, and the alias posts the comment for the issue.
+- Expected per docs: the example is offered as working reusable configuration; it names the validator `labels`.
+- Status: preserved (phase 2)
+
+## BUG-056: the comment-to-merge recipe is not valid YAML
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/recipes.rst:175 ("React on a comment to merge pull requests", `message: 'Comment contains unchecked items, can't merge yet.'`)
+- Scenario(s): docs/recipes/react_on_comment_to_merge_verbatim (the recipe verbatim), docs/recipes/react_on_comment_to_merge_fixed_apostrophe_merges and docs/recipes/react_on_comment_to_merge_fixed_apostrophe_unchecked_item_fails (the recipe with the apostrophe doubled)
+- Behaviour (JS 2.17.3): the apostrophe ends the single-quoted YAML scalar, so the configuration cannot be parsed. The delivery gets a check run with conclusion cancelled and title "Invalid Configuration" and the pull request is never merged. With the apostrophe doubled (`can''t`) the recipe works: the member of the team who is not the author merges with the comment "merge", and a comment that starts with an unchecked item does not.
+- Expected per docs: the recipe is presented as working configuration.
+- Status: preserved (phase 2)
+
+## BUG-057: MERGEABLE_VERSION is documented but never read
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/configurable.rst:6; no code in the reference reads `MERGEABLE_VERSION` (the only match of the name in the repository is the page)
+- Scenario(s): docs/configurable/mergeable_version_env_ignored
+- Behaviour (JS 2.17.3): with `MERGEABLE_VERSION=v1` the run is identical to a run without the variable; only the flex engine exists.
+- Expected per docs: "Specify the version of mergeable to be used. Default (also latest): 'flex'".
+- Status: preserved (phase 2)
+
+## BUG-058: APP_NAME does not name the check runs
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/configurable.rst:5; reference/mergeable/lib/actions/lib/createCheckName.js (the name is the literal `Mergeable`, with the rule name appended); `APP_NAME` is read only by lib/actions/comment.js:16 and lib/actions/lib/searchAndReplaceSpecialAnnotation.js:4
+- Scenario(s): docs/configurable/app_name_env_check_run_name
+- Behaviour (JS 2.17.3): with `APP_NAME=MyApp` the check run is created and completed with the name `Mergeable`. The variable changes only the bot login used by the comment action (the comments to delete) and by the `@bot` annotation (`MyApp[bot]`).
+- Expected per docs: "when checks are created, the app name will be utilized".
+- Status: preserved (phase 2)
+
+## BUG-059: the config cache variable named by the changelog is not read
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/changelog.rst:86 ("Add a config cache which can be enabled via MERGEABLE_ENABLE_CONFIG_CACHE env var"); the variable is read nowhere, the cache default comes from `USE_CONFIG_CACHE` (reference/mergeable/lib/settings/lib/consts.js:3)
+- Scenario(s): docs/changelog/mergeable_enable_config_cache_env_ignored
+- Behaviour (JS 2.17.3): with `MERGEABLE_ENABLE_CONFIG_CACHE=true` the second delivery fetches the configuration again; the cache is off.
+- Expected per docs: the changelog entry names MERGEABLE_ENABLE_CONFIG_CACHE as the switch (configurable.rst names USE_CONFIG_CACHE).
+- Status: preserved (phase 2)
+
+## BUG-060: with use_org_as_default_config and no repository config the organisation rules run twice
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/configuration.js:166-178 (the organisation file is passed as the default of `context.probotContext.config(configPath, orgConfig)`, which already falls back to the organisation `.github` repository when the repository has no file)
+- Scenario(s): docs/configuration/organisation_default_with_env_runs_twice (docs/configuration/organisation_default_used_without_setting is the run without the setting: one check run)
+- Behaviour (JS 2.17.3): INFERENCE from the recorded requests (the merge happens inside Probot): with `USE_ORG_AS_DEFAULT_CONFIG=true` (or the setting) and a repository without `.github/mergeable.yml`, the organisation file is both the fallback file and the default that is merged in, so its single rule is executed twice and two check runs are created.
+- Expected per docs: configuration.rst describes the organisation file as the default used when the repository has none; it does not describe duplicate rules.
 - Status: preserved (phase 2)

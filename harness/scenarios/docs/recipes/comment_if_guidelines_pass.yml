@@ -1,0 +1,79 @@
+source:
+  - "doc:recipes#comment-if-guidelines-not-met"
+notes: "Verbatim recipe, issues.opened. The title begins with AUTH and the issue is labeled bug: no action runs."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: issues.opened
+          validate:
+            - do: title
+              begins_with:
+                match: ['AUTH', 'SOCIAL', 'CORE']
+            - do: label
+              must_include:
+                regex: bug|enhancement
+          fail:
+            - do: comment
+              payload:
+                body: >
+                  The following problems were found with this issue:
+                    - Title must begin with `AUTH`, `SOCIAL` or `CORE`
+                    - The issue should either be labeled `bug` or `enhancement`
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/issues/49/labels
+    responses:
+      - status: 200
+        body_fixture: issues.list-labels-on-issue
+        body_items: [{"name":"bug"}]
+events:
+  - event: issues
+    fixture: issues.payload
+    patch: {"issue":{"title":"AUTH login fails"}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/labels
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []
