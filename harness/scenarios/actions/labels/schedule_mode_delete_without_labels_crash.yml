@@ -1,0 +1,94 @@
+source:
+  - "fuzz:seed-20261127-case-2.176"
+notes: "The scheduled run's labels action has mode delete but no labels setting. Code path of the crashing delivery for the pair reviewer (decision 2 C6): one installation.created delivery: scheduler/index.js:25-30 lists the installation's repositories (GET /installation/repositories) and schedules octocat/Hello-World without delay (DISABLE_DELAY, scheduler/index.js:16 and 61), receiving the first schedule event at once (scheduler/index.js:78); the startup scan (GET /app/installations) finds no installation, and the next interval run is an hour away with no tick in the scenario. The schedule event reads the settings and the config, and the stale validator searches (GET /search/issues) and finds issue 1. The pass action labels takes that issue from the schedule result (action.js:59-68) and calls deleteLabels (labels.js:63 and 69-79), which reads GET .../issues/1/labels (labels.js:13, api.js:120-133) and then calls matchesPatterns with patterns undefined (labels.js:5-7 and 16): the TypeError rejects deleteLabels before its PUT. labels.js:69-79 neither returns nor awaits that promise, so the rejection is unhandled and ends the Node 20 process (BUG-012). The workflow's Promise.all(promises) (processWorkflow.js:138) resolves at once; removeErrorComments (processWorkflow.js:162) returns before any request because a schedule event has no issue or pull request payload (comment.js:50), so no racy read follows. The delivery makes no write at all. No later trigger. The pull_request form of this crash (diff-fuzz seed 20261127, case 2.176) is not recordable: there removeErrorComments sends a GET of the comments that races the exit in a crash without a write."
+bugs: [BUG-012]
+env:
+  MERGEABLE_SCHEDULER: "true"
+  DISABLE_DELAY: "true"
+files:
+  - repo: octocat/Hello-World
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: schedule.repository
+          validate:
+            - do: stale
+              days: 10
+          pass:
+            - do: labels
+              mode: delete
+  - repo: octocat/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: []
+stubs:
+  - {"request":{"method":"GET","path":"/app/installations"},"responses":[{"status":200,"body":[]}]}
+  - {"request":{"method":"GET","path":"/installation/repositories"},"responses":[{"status":200,"body_fixture":"apps.list-repos-accessible-to-installation","body_patch":{"total_count":1,"repositories":[{"id":1296269,"node_id":"MDEwOlJlcG9zaXRvcnkxNTEwNDQ5M269","name":"Hello-World","full_name":"octocat/Hello-World","private":false,"owner":{"login":"octocat","id":1,"node_id":"MDQ6VXNlcjE=","avatar_url":"https://avatars1.githubusercontent.com/u/1?v=4","gravatar_id":"","url":"https://api.github.com/users/octocat","html_url":"https://github.com/octocat","followers_url":"https://api.github.com/users/octocat/followers","following_url":"https://api.github.com/users/octocat/following{/other_user}","gists_url":"https://api.github.com/users/octocat/gists{/gist_id}","starred_url":"https://api.github.com/users/octocat/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/octocat/subscriptions","organizations_url":"https://api.github.com/users/octocat/orgs","repos_url":"https://api.github.com/users/octocat/repos","events_url":"https://api.github.com/users/octocat/events{/privacy}","received_events_url":"https://api.github.com/users/octocat/received_events","type":"User","site_admin":false},"html_url":"https://github.com/octocat/Hello-World","description":null,"fork":false,"url":"https://api.github.com/repos/octocat/Hello-World","forks_url":"https://api.github.com/repos/octocat/Hello-World/forks","keys_url":"https://api.github.com/repos/octocat/Hello-World/keys{/key_id}","collaborators_url":"https://api.github.com/repos/octocat/Hello-World/collaborators{/collaborator}","teams_url":"https://api.github.com/repos/octocat/Hello-World/teams","hooks_url":"https://api.github.com/repos/octocat/Hello-World/hooks","issue_events_url":"https://api.github.com/repos/octocat/Hello-World/issues/events{/number}","events_url":"https://api.github.com/repos/octocat/Hello-World/events","assignees_url":"https://api.github.com/repos/octocat/Hello-World/assignees{/user}","branches_url":"https://api.github.com/repos/octocat/Hello-World/branches{/branch}","tags_url":"https://api.github.com/repos/octocat/Hello-World/tags","blobs_url":"https://api.github.com/repos/octocat/Hello-World/git/blobs{/sha}","git_tags_url":"https://api.github.com/repos/octocat/Hello-World/git/tags{/sha}","git_refs_url":"https://api.github.com/repos/octocat/Hello-World/git/refs{/sha}","trees_url":"https://api.github.com/repos/octocat/Hello-World/git/trees{/sha}","statuses_url":"https://api.github.com/repos/octocat/Hello-World/statuses/{sha}","languages_url":"https://api.github.com/repos/octocat/Hello-World/languages","stargazers_url":"https://api.github.com/repos/octocat/Hello-World/stargazers","contributors_url":"https://api.github.com/repos/octocat/Hello-World/contributors","subscribers_url":"https://api.github.com/repos/octocat/Hello-World/subscribers","subscription_url":"https://api.github.com/repos/octocat/Hello-World/subscription","commits_url":"https://api.github.com/repos/octocat/Hello-World/commits{/sha}","git_commits_url":"https://api.github.com/repos/octocat/Hello-World/git/commits{/sha}","comments_url":"https://api.github.com/repos/octocat/Hello-World/comments{/number}","issue_comment_url":"https://api.github.com/repos/octocat/Hello-World/issues/comments{/number}","contents_url":"https://api.github.com/repos/octocat/Hello-World/contents/{+path}","compare_url":"https://api.github.com/repos/octocat/Hello-World/compare/{base}...{head}","merges_url":"https://api.github.com/repos/octocat/Hello-World/merges","archive_url":"https://api.github.com/repos/octocat/Hello-World/{archive_format}{/ref}","downloads_url":"https://api.github.com/repos/octocat/Hello-World/downloads","issues_url":"https://api.github.com/repos/octocat/Hello-World/issues{/number}","pulls_url":"https://api.github.com/repos/octocat/Hello-World/pulls{/number}","milestones_url":"https://api.github.com/repos/octocat/Hello-World/milestones{/number}","notifications_url":"https://api.github.com/repos/octocat/Hello-World/notifications{?since,all,participating}","labels_url":"https://api.github.com/repos/octocat/Hello-World/labels{/name}","releases_url":"https://api.github.com/repos/octocat/Hello-World/releases{/id}","deployments_url":"https://api.github.com/repos/octocat/Hello-World/deployments","created_at":"2018-10-01T06:24:24Z","updated_at":"2019-02-12T03:44:05Z","pushed_at":"2019-09-03T21:57:22Z","git_url":"git://github.com/octocat/Hello-World.git","ssh_url":"git@github.com:octocat/Hello-World.git","clone_url":"https://github.com/octocat/Hello-World.git","svn_url":"https://github.com/octocat/Hello-World","homepage":null,"size":90,"stargazers_count":0,"watchers_count":0,"language":"HTML","has_issues":true,"has_projects":true,"has_downloads":true,"has_wiki":true,"has_pages":false,"forks_count":0,"mirror_url":null,"archived":false,"disabled":false,"open_issues_count":39,"license":null,"forks":0,"open_issues":39,"watchers":0,"default_branch":"master"}]}}]}
+  - {"request":{"method":"GET","path":"/search/issues","query":{"q":"repo:octocat/Hello-World is:open updated:<2023-12-22T00:00:00"}},"responses":[{"status":200,"body_fixture":"search.issues-and-pull-requests","body_patch":{"total_count":1,"items":[{"url":"https://api.github.com/repos/octocat/Hello-World/issues/1","repository_url":"https://api.github.com/repos/octocat/Hello-World","labels_url":"https://api.github.com/repos/octocat/Hello-World/issues/1/labels{/name}","comments_url":"https://api.github.com/repos/octocat/Hello-World/issues/1/comments","events_url":"https://api.github.com/repos/octocat/Hello-World/issues/1/events","html_url":"https://github.com/octocat/Hello-World/issues/1","id":275944100,"node_id":"MDExOlB1bGxSZXF1ZXN0MzI2OTYyOTAw1","number":1,"title":"Item 1","user":{"login":"shine2lay","id":5243508,"node_id":"MDQ6VXNlcjUyNDM1MDg=","avatar_url":"https://avatars1.githubusercontent.com/u/5243508?v=4","gravatar_id":"","url":"https://api.github.com/users/shine2lay","html_url":"https://github.com/shine2lay","followers_url":"https://api.github.com/users/shine2lay/followers","following_url":"https://api.github.com/users/shine2lay/following{/other_user}","gists_url":"https://api.github.com/users/shine2lay/gists{/gist_id}","starred_url":"https://api.github.com/users/shine2lay/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/shine2lay/subscriptions","organizations_url":"https://api.github.com/users/shine2lay/orgs","repos_url":"https://api.github.com/users/shine2lay/repos","events_url":"https://api.github.com/users/shine2lay/events{/privacy}","received_events_url":"https://api.github.com/users/shine2lay/received_events","type":"User","user_view_type":"public","site_admin":false},"labels":[],"state":"open","locked":false,"assignee":null,"assignees":[],"milestone":null,"comments":1,"created_at":"2019-05-04T19:46:32Z","updated_at":"2019-12-27T20:10:09Z","closed_at":null,"author_association":"OWNER","active_lock_reason":null,"body":"wwwsk","reactions":{"url":"https://api.github.com/repos/octocat/Hello-World/issues/1/reactions","total_count":0,"+1":0,"-1":0,"laugh":0,"hooray":0,"confused":0,"heart":0,"rocket":0,"eyes":0},"timeline_url":"https://api.github.com/repos/octocat/Hello-World/issues/1/timeline","performed_via_github_app":null,"state_reason":null,"score":1}]}}]}
+  - {"request":{"method":"GET","path":"/repos/octocat/Hello-World/issues/1/labels"},"responses":[{"status":200,"body_fixture":"issues.list-labels-on-issue","body_items":[{"name":"stale"}]}]}
+steps:
+  - delivery: {event: installation, fixture: installation.payload}
+expected:
+  requests:
+  - method: GET
+    path: /app/installations
+    query:
+      per_page:
+      - "100"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: bearer <app-jwt>
+  - method: GET
+    path: /installation/repositories
+    query:
+      per_page:
+      - "100"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:2>
+  - method: GET
+    path: /repos/octocat/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:2>
+  - method: GET
+    path: /repos/octocat/Hello-World/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:2>
+  - method: GET
+    path: /search/issues
+    query:
+      order:
+      - desc
+      per_page:
+      - "20"
+      q:
+      - repo:octocat/Hello-World is:open updated:<2023-12-22T00:00:00
+      sort:
+      - updated
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:2>
+  - method: GET
+    path: /repos/octocat/Hello-World/issues/1/labels
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:2>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 0
+    body: <sut-exited>
+  http: []
+  ordering: []
+  sut_exited: 1
