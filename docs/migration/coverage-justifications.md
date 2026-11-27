@@ -55,3 +55,6 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/github/api.js:427-428 — the catch of getPR: the returned, not awaited, octokit promise rejects past the try, as for addAssignees (github/api/get_pr_error_rethrown)
 - lib/github/api.js:426 (branch) — the catch arm of getPR, same reason
 - lib/github/api.js:448-459 — listPR: its only caller is lib/interceptors/push.js:32, which never runs (see the push.js entry)
+- lib/interceptors/interceptor.js:22-23 — the base `process`: the three registered interceptors (checkReRun, milestoned, push; lib/interceptors/index.js) override it
+- lib/interceptors/push.js:29-43 — re-running the checks of the open pull requests: interceptors run (flex.js:16) before context.globalSettings is set (flex.js:19), so Configuration.instanceWithContext fails on `globalSettings.use_config_from_pull_request` (configuration.js:123), returns a configuration with errors and the interceptor returns at line 27 (BUG-017, interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing)
+- lib/interceptors/push.js:29 (branch) — the no-errors arm after `config.hasErrors()`, same reason
