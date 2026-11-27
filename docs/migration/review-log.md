@@ -250,3 +250,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - ioredis' "ReplyError: …" (for example WRONGPASS from BUG-001) is library-authored (design §5.4, same class as checkpoint 31a): at every known error site it becomes `<redis-error>`, which matches the port's own one-line message there but never mergeable-authored text. The HttpError masking now shares the same helper; behaviour unchanged.
 - Controller ruling under the pre-approved class; tests written and run red before the code. No committed golden changes (the affected golden is a new Task 14.3 scenario).
 - REVIEW-LOOP: REQUIRED — the Task 6 reviewer reviews the exact set including this entry. Verified to pass `cargo xtask ci` on its own.
+
+## Checkpoint 34 — Task 14.3: config cache scenarios (memory and Redis)
+- 9 scenarios: memory storage (explicit and as fallback), TTL on the fake clock (59 s cached, 61 s refetched), settings and config caches together, Redis without a password and with DB/TTL/threshold variables set. BUG-001 is pinned both ways: a `requirepass` equal to the host name works, `CACHE_REDIS_PASSWORD` is ignored (WRONGPASS, masked per e02c19f; the error surfaces in the config fetch's "Error from api" item).
+- BUG-030: a non-empty `CACHE_MEMORY_MAX` crashes JS at startup (lru-cache gets a string); not recordable; until the tag the port starts normally with a numeric value (decision 2 reasoning), noted for the differences chapter. Redis server-side expiry and key inspection are not covered.
+- Task review: approved; minors fixed (BUG-001 wording, BUG-030 title, scenario name). Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 9 goldens; the task reviewer confirms the staged set including this entry.

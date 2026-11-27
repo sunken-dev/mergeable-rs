@@ -498,7 +498,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | configuration/configuration.test.js::v2: missing/typo in "when" keyword rule sets | configuration/errors/v2_missing_when_keyword_invalid_configuration |
 | configuration/configuration.test.js::multiple errors | configuration/errors/multiple_errors_invalid_configuration |
 | configuration/configuration.test.js::fetch from main branch if event is not pull_request | configuration/fetch/issues_event_reads_default_branch |
-| configuration/configuration.test.js::check config cache | configuration/cache/config_cache_second_delivery_not_fetched_fail, configuration/cache/env_use_config_cache_true_caches_config_fail |
+| configuration/configuration.test.js::check config cache | configuration/cache/config_cache_second_delivery_not_fetched_fail, configuration/cache/env_use_config_cache_true_caches_config_fail; with the cache env vars: cache/memory_storage_explicit_second_delivery_not_fetched_fail, cache/unknown_storage_falls_back_to_memory_fail, cache/memory_ttl_not_elapsed_second_delivery_cached_fail, cache/memory_ttl_elapsed_config_refetched_fail, cache/memory_settings_and_config_both_cached_fail, cache/redis_storage_second_delivery_not_fetched_fail, cache/redis_db_ttl_threshold_set_still_caches_fail, cache/redis_requirepass_equal_to_host_works_fail, cache/redis_password_env_ignored_fail (BUG-001) |
 | configuration/configuration.test.js::check config cache fetch | configuration/cache/config_cache_second_delivery_not_fetched_fail |
 | configuration/configuration.test.js::check config cache invalidated on push events | configuration/cache/config_cache_push_adding_config_refetches_fail (BUG-017), configuration/cache/config_cache_push_without_config_change_keeps_cache_fail |
 | configuration/configuration.test.js::check config cache for org invalidated on push events | configuration/cache/config_cache_org_repository_push_drops_all_organization_keys_fail |
@@ -547,7 +547,7 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | settings/settings.test.js::missing mergeable node | settings/missing_mergeable_node_uses_defaults_fail |
 | settings/settings.test.js::missing rule sets | settings/missing_rule_sets_uses_defaults_fail |
 | settings/settings.test.js::fetch the settings from first repo | settings/organization_settings_first_fail, settings/repository_settings_when_organization_has_none_fail |
-| settings/settings.test.js::check settings cache | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
+| settings/settings.test.js::check settings cache | settings/env_use_settings_cache_second_delivery_not_fetched_fail, cache/memory_settings_and_config_both_cached_fail |
 | settings/settings.test.js::check settings cache fetch | settings/env_use_settings_cache_second_delivery_not_fetched_fail |
 | settings/settings.test.js::check settings cache invalidated on push events | settings/push_adding_settings_does_not_drop_cached_settings_fail (BUG-018) |
 | flex/flex.test.js::when event is in configuration | flex/event_in_configuration_fail |
@@ -645,3 +645,4 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | metaData.test.js::#serialize | the serialized meta data is the last line of every check run text: interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
 | metaData.test.js::#exists | not observable: MetaData.exists has no caller in lib/ |
 | scheduler/test.js::Schedules intervals for a repository gets a page of repositories | scheduler/installation_created_schedules_repositories_pass, scheduler/installations_paginated_repository_scheduled_once_pass, scheduler/repositories_paginated_each_scheduled_pass, scheduler/first_run_at_startup_disable_delay_true_pass, scheduler/installation_repositories_added_schedules_new_repository_pass |
+| (no JS test) lib/cache/cache.js provider selection, TTL, Redis connection | cache/* (see the rows of configuration.test.js::check config cache); CACHE_MEMORY_MAX: BUG-030, the app exits at startup, no scenario; the Redis expiry and refresh threshold are server time and not scenario-observable |

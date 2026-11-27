@@ -8,8 +8,8 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 
 - Kind: security
 - Found in: reference/mergeable/lib/cache/cache.js:10
-- Scenario(s): none yet (Task 14 covers cache with Redis)
-- Behaviour (JS 2.17.3): with `CACHE_STORAGE=redis`, the `cache-manager-ioredis` store is created with `password: process.env.CACHE_REDIS_HOST`. `CACHE_REDIS_PASSWORD` is never read. The Redis host name is sent as the AUTH password, and a real Redis password cannot be configured.
+- Scenario(s): cache/redis_requirepass_equal_to_host_works_fail (a Redis with requirepass equal to the host value authenticates), cache/redis_password_env_ignored_fail (CACHE_REDIS_PASSWORD is ignored: WRONGPASS), cache/redis_storage_second_delivery_not_fetched_fail (works despite the bogus AUTH because the server has no password)
+- Behaviour (JS 2.17.3): with `CACHE_STORAGE=redis`, the `cache-manager-ioredis` store is created with `password: process.env.CACHE_REDIS_HOST`. `CACHE_REDIS_PASSWORD` is never read. The Redis host name is sent as the AUTH password, and a real Redis password cannot be configured. The Redis error (WRONGPASS) surfaces in the "Github API Error occurred while fetching the config file ... Error from api:" item of the check run because the cache error goes through the config fetch's catch.
 - Expected per docs: `.env.template:47` documents `CACHE_REDIS_PASSWORD` as the Redis password setting.
 - Status: preserved (phase 2)
 
@@ -264,4 +264,13 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Scenario(s): scheduler/ignored_accounts_not_applied_to_installation_created_pass (the skipped case: scheduler/ignored_accounts_skip_installation_pass)
 - Behaviour (JS 2.17.3): with `IGNORED_ACCOUNTS=octocat` the installation of that account is skipped at startup (no repository listing), but a later `installation.created` delivery for the same account lists its repositories and schedules them, so their stale runs happen.
 - Expected per docs: `IGNORED_ACCOUNTS` is not documented (not in reference/mergeable/docs or .env.template); the check in `setupInstallation` shows the intent that no run happens for an ignored account.
+- Status: preserved (phase 2)
+
+## BUG-030: a non-empty CACHE_MEMORY_MAX value makes the app exit at startup
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/cache/cache.js:20 and :25
+- Scenario(s): none (the SUT exits during start, which the recorder cannot record); observed with `CACHE_MEMORY_MAX=1` in the JS SUT container
+- Behaviour (JS 2.17.3): the memory store is created with `max: process.env.CACHE_MEMORY_MAX`, a string. cache-manager hands it to lru-cache, which throws `TypeError: max must be a non-negative number` at `new LRUCache` while `lib/configuration/configuration.js` is loaded, so the process exits before it serves a webhook. The documented limit of objects in the cache (`.env.template:33`) therefore cannot be set to a number; only leaving it unset works. INFERENCE (not run): the same holds for the default and `memory` branches alike, as both pass the string. The startup exit is not recordable (a process exit before /ping is a harness error). Until the parity tag the Rust port must start normally with a numeric CACHE_MEMORY_MAX and never copy the process exit (divergence decision 2 reasoning); to be noted in the differences chapter.
+- Expected per docs: `.env.template:32` documents `CACHE_MEMORY_MAX` as the number of objects kept in the cache before older ones are garbage collected.
 - Status: preserved (phase 2)
