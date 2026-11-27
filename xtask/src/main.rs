@@ -110,6 +110,7 @@ fn ci_steps(with_js: bool, jobs: u16) -> Vec<Step> {
             env: &[("RUSTDOCFLAGS", "-D warnings")],
             ..step("doc", &["doc", "--workspace", "--no-deps"])
         },
+        step("traceability", &["xtask", "traceability"]),
     ];
     if with_js {
         steps.extend(js_steps(jobs));
@@ -187,8 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn ci_runs_the_five_checks_in_order() {
-        assert_eq!(names(false), ["fmt", "clippy", "test", "deny", "doc"]);
+    fn ci_runs_the_six_checks_in_order() {
+        assert_eq!(
+            names(false),
+            ["fmt", "clippy", "test", "deny", "doc", "traceability"]
+        );
     }
 
     #[test]
@@ -201,6 +205,7 @@ mod tests {
                 "test",
                 "deny",
                 "doc",
+                "traceability",
                 "js-image",
                 "docker-tests",
                 "record-check",
@@ -209,8 +214,9 @@ mod tests {
             ]
         );
         let steps = ci_steps(true, 1);
+        assert_eq!(steps[5].args, ["xtask", "traceability"]);
         assert_eq!(
-            steps[6].args,
+            steps[7].args,
             [
                 "test",
                 "--locked",
@@ -220,9 +226,9 @@ mod tests {
                 "--ignored"
             ]
         );
-        assert_eq!(steps[7].args, ["xtask", "record", "--check", "--jobs", "1"]);
-        assert_eq!(steps[8].args, steps[7].args);
-        assert_eq!(steps[9].args, ["xtask", "corpora", "--check"]);
+        assert_eq!(steps[8].args, ["xtask", "record", "--check", "--jobs", "1"]);
+        assert_eq!(steps[9].args, steps[8].args);
+        assert_eq!(steps[10].args, ["xtask", "corpora", "--check"]);
     }
 
     #[test]

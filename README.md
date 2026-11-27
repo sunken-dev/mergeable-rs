@@ -11,7 +11,7 @@ There is no Rust implementation yet.
 ## Checks
 
 ```sh
-cargo xtask ci            # fmt, clippy (-D warnings), tests, cargo-deny, rustdoc (-D warnings)
+cargo xtask ci            # fmt, clippy (-D warnings), tests, cargo-deny, rustdoc (-D warnings), traceability
 cargo xtask ci --with-js  # also builds the JS SUT image and runs the Docker tests, record --check (twice) and corpora --check
                           # (needs Docker and the submodule; --jobs N runs N scenarios at a time)
 cargo xtask coverage      # JS coverage gate: every uncovered reference line or branch is justified (needs the JS image)
