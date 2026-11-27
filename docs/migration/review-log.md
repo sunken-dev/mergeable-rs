@@ -262,3 +262,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - BUG-031: rate-limit gauges become NaN when responses lack `x-ratelimit-*` headers; prom-client prints `Nan`, which the port must reproduce. BUG-032: the rate-limit endpoint answers 200 with a JSON string on every error. Unreachable endpoint branches have coverage justifications (not yet confirmed by the gate, which runs in CI from Task 18).
 - Task review: needs fixes (a scenario name contradicting its golden, unexplained unreachable branches) — fixed. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 34 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 36 — Task 15.1: validator documentation coverage
+- `docs/migration/doc-coverage.md` started: rows for every option, example and documented behaviour on the 18 validator pages, mapped to scenarios; 82 new scenarios under `docs/validators/`, each documented YAML example used verbatim (examples that cannot work get a second scenario isolating the faulty line). Supported-event lists were compared statically against each validator's `supportedEvents`; only lastComment differs.
+- Bugs: BUG-033 to BUG-036 and BUG-038 to BUG-042 are doc-mismatches (age example comment text, baseRef previews, dependent YAML, stale `type` string, commit `jira` never evaluated, approvals and project messages ignored, lastComment `issue_comment.deleted`, size `match: ['src']`); BUG-037: `ends_with` uses the first `indexOf` match. BUG-036's rejection is not observable (an error action crashes per BUG-027); it points to the generic settings-type scenario.
+- Task review: needs fixes (unlogged lastComment mismatch) — fixed. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 82 goldens; the task reviewer confirms the staged set including this entry.

@@ -1,0 +1,142 @@
+source:
+  - "doc:validators/description#example"
+notes: "Verbatim doc example."
+env:
+  JIRA_USERNAME: "jira-user"
+  JIRA_PASSWORD: "jira-password"
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: description
+              no_empty:
+                 enabled: false # Cannot be empty when true.
+                 message: 'Custom message...' # this is optional, a default message is used when not specified.
+              must_include:
+                 regex: '### Goals|### Changes'
+                 regex_flag: 'none' # Optional. Specify the flag for Regex. default is 'i', to disable default use 'none'
+                 message: >
+                  Please describe the goals (why) and changes (what) of the PR.
+                # message is is optional, a default message is used when not specified.
+              must_exclude:
+                 regex: 'DO NOT MERGE'
+                 regex_flag: 'none' # Optional. Specify the flag for Regex. default is 'i', to disable default use 'none'
+                 message: 'Custom message...' # optional
+              begins_with:
+                 match: '### Goals' # or array of strings
+                 message: 'Some message...' #optional
+              ends_with:
+                 match: 'Any last sentence' # array of strings
+                 message: 'Come message...' # optional
+              jira:
+                regex: '[A-Z][A-Z0-9]+-\d+'
+                regex_flag: none
+                message: 'The Jira ticket does not exist'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+jira:
+  - request:
+      method: GET
+      path: /rest/api/2/issue/ABC-12
+    responses:
+      - status: 200
+        body: {"id":"10001","key":"ABC-12"}
+events:
+  - event: pull_request
+    fixture: pr.payload
+    patch: {"pull_request":{"body":"### Goals\nship it\n### Changes\nstuff ABC-12\nAny last sentence"}}
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests:
+  - method: GET
+    path: /rest/api/2/issue/ABC-12
+    query:
+      expand:
+      - ""
+      fields:
+      - "*all"
+      fieldsByKeys:
+      - "false"
+      properties:
+      - "*all"
+    headers:
+      accept: application/json
+      authorization: Basic amlyYS11c2VyOmppcmEtcGFzc3dvcmQ=
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 4

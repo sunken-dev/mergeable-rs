@@ -292,3 +292,93 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): every failure is reported with `res.json(<string>)`, so the status is 200 and the body a JSON string. The `.catch` at line 19-21 labels any failure of `octokit.rateLimit.get()` as `installation error: <message>`, including a failed GET /rate_limit and, because probot.auth mints the installation token lazily, a failed installation token request. The two earlier branches (`missing parameter`, `invalid parameter`) cannot be reached (see docs/migration/coverage-justifications.md).
 - Expected per docs: none (the endpoint is not documented); an error status would be the usual contract.
 - Status: preserved (phase 2)
+
+## BUG-033: the age doc example's "// validate based on the age of PR" turns into part of the validator name
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/validators/age.rst:4 (the example); the validator is loaded by name in reference/mergeable/lib/register.js (`registerValidators` at :16-24, wrapped by `registerAll` at :53-57)
+- Scenario(s): docs/validators/age/example (the example verbatim), docs/validators/age/example_without_slash_comment (the same example without the "// ..." text)
+- Behaviour (JS 2.17.3): YAML has no `//` comment, so the example's first line gives `do: "age // validate based on the age of PR"`. Loading a validator of that name fails, and the pull request gets a check run with conclusion cancelled, title "Invalid Filters or Validators or Actions" and the summary "Error: Validators have thrown ..." (masked runtime text, design 5.4). The same example without the "// ..." text runs the age validator.
+- Expected per docs: `docs/validators/age.rst` presents the example as a working configuration.
+- Status: preserved (phase 2)
+
+## BUG-034: the baseRef doc example's `mediaType.previews: 'array'` is rejected by the baseRef settings check
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/validators/baseRef.rst:13-14 (the example); the check is the settings type check in reference/mergeable/lib/validators/validator.js (`validateSettings`) against reference/mergeable/lib/validators/baseRef.js
+- Scenario(s): docs/validators/baseRef/example (the example verbatim), docs/validators/baseRef/example_without_media_type (the example without `mediaType`), docs/validators/baseRef/groot_example (the groot example from the same page, which works)
+- Behaviour (JS 2.17.3): the example writes the type name (`previews: 'array'`) where a list is expected. The validator reports an error: `UnSupportedSettingError: validator/baseRef: mediaType.previews is expected to be of type: array`, and the check run concludes action_required. Without the `mediaType` block, the same example passes. See also BUG-014 (a valid `mediaType.previews` never reaches GitHub).
+- Expected per docs: `docs/validators/baseRef.rst` presents the example (`previews: 'array'`, "Optional") as valid configuration.
+- Status: preserved (phase 2)
+
+## BUG-035: the dependent doc example for `changed` is invalid YAML
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/validators/dependent.rst:15-20 (the example indents `changed:` below `do: dependent` by more than the key `do`)
+- Scenario(s): docs/validators/dependent/changed_example (the example verbatim), docs/validators/dependent/changed_example_fixed_indentation (the example with `changed` and `message` as keys of the validator)
+- Behaviour (JS 2.17.3): the indentation makes the YAML invalid. The pull request gets a check run with conclusion cancelled, title "Invalid Configuration" and the summary that reports the config as a GitHub API error (the mislabelling of BUG-022). The corrected example runs the validator: package.json is part of the pull request, package-lock.json and yarn.lock are not, so it fails with the custom message.
+- Expected per docs: `docs/validators/dependent.rst` presents the example as a working configuration.
+- Status: preserved (phase 2)
+
+## BUG-036: the stale doc example's `type: pull_request, issues` is not a list and the validator does not search
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/validators/stale.rst:6 (the example); reference/mergeable/lib/validators/stale.js:25-37 (`type: 'array'` in the supported settings)
+- Scenario(s): docs/validators/stale/example (the example verbatim), docs/validators/stale/example_type_as_array (the example with `type: [pull_request, issues]`)
+- Behaviour (JS 2.17.3): INFERENCE (a scheduled run has no check run, an `error` action on it ends the process (BUG-027), and in a pull_request rule the validator is skipped as an unsupported event before its settings are checked, so the rejection itself cannot be made visible; the same check is visible for another validator in validators/validator/setting_type_mismatch_error): with the example verbatim, the scheduled run makes no search request and no comment, while the version with the list makes the search request and comments on both stale items. The reason is inferred from the settings type check, which expects an array for `type`.
+- Expected per docs: `docs/validators/stale.rst` writes `type: pull_request, issues` and describes it as "what items to search for".
+- Status: preserved (phase 2)
+
+## BUG-037: ends_with compares the first occurrence of the match with the end of the input
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/options/ends_with.js:44-50 (`input.indexOf(item) === (input.length - item.length)`)
+- Scenario(s): docs/validators/title/ends_with_repeated_text, docs/validators/title/ends_with_match_longer_than_title, docs/validators/milestone/example (the doc example, whose title begins and ends with the match)
+- Behaviour (JS 2.17.3): `ends_with` passes only when the first occurrence of the match sits at the end of the input, so an input that ends with the match but contains it earlier fails (title "A String and A String" with match "A String": fail). It passes an input that is exactly one character shorter than the match and does not end with it (title "A Strin" with match "A String": `indexOf` is -1 and so is the length difference: pass). The same comparison is used for array inputs (labels) per element.
+- Expected per docs: the validator pages describe `ends_with` as validating that the value ends with the given string(s).
+- Status: preserved (phase 2)
+
+## BUG-038: the commit validator never evaluates its documented `jira` option
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/commit.js:21-38 (`jira` is a supported setting) and :40-48 (`validate` only reads `message`; :41 throws when `message` is missing); reference/mergeable/docs/validators/commit.rst:12-15
+- Scenario(s): docs/validators/commit/example (the doc example verbatim), docs/validators/commit/jira_option_ignored_pass
+- Behaviour (JS 2.17.3): the `jira` block passes the settings check, but no code uses it: the commits are validated against `message.regex` only and the app makes no Jira request (no jira_requests in either scenario). In docs/validators/commit/jira_option_ignored_pass the first commit message carries the key ABC-123 and Jira would answer 404, yet jira_requests stays empty and the validation passes. A `commit` validator with a `jira` block and no `message` block ends in the internal-error output (commit.js:41: "Failed to run the 'commit' validator because 'message' option is not found"; recorded once in a scratch scenario, not kept).
+- Expected per docs: `docs/validators/commit.rst` lists `jira` ("The Jira ticket does not exist") next to `message` as a check of the commit validator.
+- Status: preserved (phase 2)
+
+## BUG-039: the approvals `required.message` is accepted but never used
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/approvals.js:30-36 (`required.message` is a supported setting) and :87-96 (when reviewers are required, the `required` settings are rebuilt from the collected lists without `message`)
+- Scenario(s): docs/validators/approval/required_message_fail, docs/validators/approval/example (its failing "shineTest(Assignee) required" item)
+- Behaviour (JS 2.17.3): with `required: {reviewers: [user1], message: 'Custom message...'}` and no review, the failing item reads "approvals: user1 required"; the configured message does not appear. `min.message` and `block.message` are applied (validators/approvals/min_message_fail, docs/validators/approval/block_message_fail).
+- Expected per docs: `docs/validators/approval.rst` shows `message: 'Custom message...'` under `required`.
+- Status: preserved (phase 2)
+
+## BUG-040: the project validator ignores the `message` of `must_include`
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/project.js:30-31 (the description is taken from a top-level `message`, not from `must_include.message`)
+- Scenario(s): docs/validators/project/must_include_message_fail
+- Behaviour (JS 2.17.3): with `must_include: {regex: 'zzz', message: 'Custom message...'}` the failing item reads `Must be in the "zzz" project.`; the configured message is not shown.
+- Expected per docs: `docs/validators/project.rst` shows `message: 'Custom message...'` under `must_include`.
+- Status: preserved (phase 2)
+
+## BUG-041: lastComment does not run on issue_comment.deleted although the page lists issue_comment.*
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/lastComment.js:9-15 (`supportedEvents` lists `issue_comment.created` and `issue_comment.edited`, with a comment that deleted comments are deliberately not validated); reference/mergeable/docs/validators/lastComment.rst (Supported Events: `issue_comment.*`)
+- Scenario(s): docs/validators/lastComment/issue_comment_deleted_skipped
+- Behaviour (JS 2.17.3): for an issue_comment.deleted delivery to a rule `when: issue_comment.deleted` with a lastComment validator, the validator is skipped: the check run reports "0 validations were run" and concludes success; the validator does not fetch the comments (the only comments request is the usual one after the check run).
+- Expected per docs: `issue_comment.*` includes the deleted action.
+- Status: preserved (phase 2)
+
+## BUG-042: size `match: ['src']` matches only a file named src, not the directory the page implies
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/validators/size.js :65 and :257-259 (`minimatch(filename, pattern, { dot: true })` on the full file path; minimatch ^3.0.4 per package.json); reference/mergeable/docs/validators/size.rst (example `match: ['src']`, "include certain files from the total size")
+- Scenario(s): docs/validators/size/match_ignore_example
+- Behaviour (JS 2.17.3): minimatch 3 matches the pattern `src` only against the path `src`, so no file of the directory is selected. In the scenario src/big.js (600 lines, limit 500) is not counted and the validator passes. A pattern such as `src/**` would select the directory.
+- Expected per docs: the example reads as limiting the size count to files under src; the page says glob patterns select "either the path to a specific file or whole patterns" and gives no directory rule.
+- Status: preserved (phase 2)
