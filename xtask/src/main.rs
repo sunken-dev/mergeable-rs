@@ -27,7 +27,7 @@ enum Task {
         /// Also run the checks that need Docker (JS image, docker tests).
         #[arg(long)]
         with_js: bool,
-        /// Number of scenarios `record --check` runs at the same time.
+        /// Number of scenarios `record --check` and the JS scenario tests run at the same time.
         #[arg(long, default_value_t = 1, requires = "with_js", value_parser = clap::value_parser!(u16).range(1..))]
         jobs: u16,
     },
@@ -52,7 +52,7 @@ struct Step {
     name: &'static str,
     program: &'static str,
     args: Vec<String>,
-    env: &'static [(&'static str, &'static str)],
+    env: Vec<(&'static str, String)>,
 }
 
 fn step(name: &'static str, args: &[&str]) -> Step {
@@ -60,12 +60,14 @@ fn step(name: &'static str, args: &[&str]) -> Step {
         name,
         program: "cargo",
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
-        env: &[],
+        env: Vec::new(),
     }
 }
 
-/// Steps that need Docker. `record --check` runs twice: a scenario whose SUT
-/// crashes only on some runs can pass a single check (plan Task 18 step 1).
+/// Steps that need Docker. The scenario tests run every scenario against the
+/// JS SUT (`MERGEABLE_JOBS` at a time). `record --check` runs twice: a
+/// scenario whose SUT crashes only on some runs can pass a single check
+/// (plan Task 18 step 1).
 fn js_steps(jobs: u16) -> Vec<Step> {
     let jobs = jobs.to_string();
     let record_check = ["xtask", "record", "--check", "--jobs", jobs.as_str()];
@@ -82,6 +84,23 @@ fn js_steps(jobs: u16) -> Vec<Step> {
                 "--ignored",
             ],
         ),
+        Step {
+            env: vec![
+                ("MERGEABLE_SUT", "js".to_owned()),
+                ("MERGEABLE_JOBS", jobs.clone()),
+            ],
+            ..step(
+                "js-scenarios",
+                &[
+                    "test",
+                    "--locked",
+                    "--package",
+                    "harness",
+                    "--test",
+                    "scenarios",
+                ],
+            )
+        },
         step("record-check", &record_check),
         step("record-check-again", &record_check),
         step("corpora-check", &["xtask", "corpora", "--check"]),
@@ -107,7 +126,7 @@ fn ci_steps(with_js: bool, jobs: u16) -> Vec<Step> {
         step("test", &["test", "--locked", "--workspace"]),
         step("deny", &["deny", "check"]),
         Step {
-            env: &[("RUSTDOCFLAGS", "-D warnings")],
+            env: vec![("RUSTDOCFLAGS", "-D warnings".to_owned())],
             ..step("doc", &["doc", "--workspace", "--no-deps"])
         },
         step("traceability", &["xtask", "traceability"]),
@@ -128,7 +147,7 @@ fn run_steps(steps: &[Step]) -> ExitCode {
         );
         let status = Command::new(step.program)
             .args(&step.args)
-            .envs(step.env.iter().copied())
+            .envs(step.env.iter().map(|(key, value)| (key, value)))
             .status();
         match status {
             Ok(s) if s.success() => {}
@@ -196,7 +215,8 @@ mod tests {
     }
 
     #[test]
-    fn with_js_builds_the_image_then_runs_the_docker_tests_record_twice_and_corpora_checks() {
+    fn with_js_builds_the_image_then_runs_the_docker_and_scenario_tests_record_twice_and_corpora_checks()
+     {
         assert_eq!(
             names(true),
             [
@@ -208,6 +228,7 @@ mod tests {
                 "traceability",
                 "js-image",
                 "docker-tests",
+                "js-scenarios",
                 "record-check",
                 "record-check-again",
                 "corpora-check"
@@ -226,14 +247,33 @@ mod tests {
                 "--ignored"
             ]
         );
-        assert_eq!(steps[8].args, ["xtask", "record", "--check", "--jobs", "1"]);
-        assert_eq!(steps[9].args, steps[8].args);
-        assert_eq!(steps[10].args, ["xtask", "corpora", "--check"]);
+        assert_eq!(
+            steps[8].args,
+            [
+                "test",
+                "--locked",
+                "--package",
+                "harness",
+                "--test",
+                "scenarios"
+            ]
+        );
+        assert_eq!(steps[9].args, ["xtask", "record", "--check", "--jobs", "1"]);
+        assert_eq!(steps[10].args, steps[9].args);
+        assert_eq!(steps[11].args, ["xtask", "corpora", "--check"]);
     }
 
     #[test]
-    fn jobs_reach_both_record_checks() {
+    fn jobs_reach_both_record_checks_and_the_js_scenario_tests() {
         let steps = ci_steps(true, 4);
+        let scenarios = steps.iter().find(|s| s.name == "js-scenarios").unwrap();
+        assert_eq!(
+            scenarios.env,
+            [
+                ("MERGEABLE_SUT", "js".to_owned()),
+                ("MERGEABLE_JOBS", "4".to_owned())
+            ]
+        );
         for name in ["record-check", "record-check-again"] {
             let step = steps.iter().find(|s| s.name == name).unwrap();
             assert_eq!(step.args, ["xtask", "record", "--check", "--jobs", "4"]);
@@ -260,6 +300,6 @@ mod tests {
     fn doc_step_denies_rustdoc_warnings() {
         let steps = ci_steps(false, 1);
         let doc = steps.iter().find(|s| s.name == "doc").unwrap();
-        assert_eq!(doc.env, [("RUSTDOCFLAGS", "-D warnings")]);
+        assert_eq!(doc.env, [("RUSTDOCFLAGS", "-D warnings".to_owned())]);
     }
 }
