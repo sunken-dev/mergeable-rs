@@ -216,7 +216,7 @@ pub struct Scenario {
     #[serde(default)]
     pub racy_reads: Vec<RacyRead>,
     /// Recorded golden; written by the recorder only.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<Expected>,
 }
 
@@ -271,7 +271,7 @@ pub struct StubResponse {
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
     /// JSON response body; excludes `body_fixture`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub body: serde_json::Value,
     /// GitHub response fixture serving as the body; see the module docs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -924,13 +924,30 @@ fn read(path: &Path) -> Result<String, ScenarioError> {
 }
 
 fn load_with_id(path: &Path, id: String, stubsets: &Path) -> Result<Scenario, ScenarioError> {
-    let text = read(path)?;
+    parse_with_presets(&read(path)?, path, id, stubsets)
+}
+
+/// Parses and validates scenario text exactly as [`load`] does a file's;
+/// `path` only names the text in errors.
+///
+/// # Errors
+/// As [`load`], except for reading the file.
+pub fn parse(text: &str, path: &Path, id: String) -> Result<Scenario, ScenarioError> {
+    parse_with_presets(text, path, id, &stubset_dir())
+}
+
+fn parse_with_presets(
+    text: &str,
+    path: &Path,
+    id: String,
+    stubsets: &Path,
+) -> Result<Scenario, ScenarioError> {
     let mut scenario: Scenario =
-        serde_saphyr::from_str(&text).map_err(|source| ScenarioError::Parse {
+        serde_saphyr::from_str(text).map_err(|source| ScenarioError::Parse {
             path: path.to_path_buf(),
             source: Box::new(source),
         })?;
-    expected_offset(&text, path)?;
+    expected_offset(text, path)?;
     validate_stubs_have_responses(&scenario, path)?;
     validate_racy_reads(&scenario, path)?;
     validate_steps(&scenario, path)?;

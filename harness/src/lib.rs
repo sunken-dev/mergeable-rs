@@ -6,6 +6,7 @@ pub mod expected;
 pub mod fake_github;
 pub mod fake_jira;
 pub mod fixtures;
+pub mod fuzz;
 pub mod keys;
 pub mod normalize;
 pub mod observe;

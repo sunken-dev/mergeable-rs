@@ -9,7 +9,9 @@ description = "Project automation: `cargo xtask <command>`"
 
 [dependencies]
 clap.workspace = true
+anyhow.workspace = true
 harness.workspace = true
+proptest.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true

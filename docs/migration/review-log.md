@@ -293,3 +293,11 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Phase-2 design correction (before any Rust YAML code): design §6.2 chose serde-saphyr for yes/no booleans, but both js-yaml versions keep those as strings; the port must reproduce each dialect per source, with the corpora as the spec.
 - Task review: approved; minors fixed (stale.js time-zone cases added, glob evaluator wrapped, cases validated without Docker).
 - REVIEW-LOOP: REQUIRED — new CI gate and the corpora phase 2 is specified against; the task reviewer confirms the staged sets (corpora commit including this entry, then BUG-061 scenarios).
+
+## Checkpoint 41 — Task 17: fuzz generators and JS-vs-JS shakedown
+- proptest generators (`harness/src/fuzz`) produce scenarios in the pull_request world (validators, filters, actions, logical operators) that go through the normal loader; `cargo xtask diff-fuzz --duration --sut-a --sut-b` records SUT A through the regular recorder and compares SUT B, shrinking mismatches into `harness/scenarios/fuzz/` without goldens. Record errors are typed (crash-rule refusal, not reproducible, runs differ, harness), and any harness error fails the run.
+- 30-minute JS-vs-JS run (`--jobs 4`, seed 20261127): 1096 cases, 0 mismatches, no instability, one refused crash. After the fix round (typed errors, grammar options), a 2-minute smoke run: 75 cases, 0 mismatches, 0 harness errors. Task 18 re-runs the 30 minutes on the final grammar.
+- The refused crash is BUG-015 with a new trigger: an invalid `commit_title` template fails lazily inside the unawaited merge chain. Pinned by `actions/merge/invalid_commit_title_template_crash` in the next commit.
+- Phase-2 items: extend the grammar beyond the pull_request world (issues, check_suite, status, schedule; Jira, teams, CODEOWNERS), compare the port with `Side::Port`.
+- Task review: needs fixes (harness errors counted as refusals with exit 0) — fixed. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — new harness module, xtask driver, proptest dependency and scenario serialization; the task reviewer confirms the harness set including this entry, then the crash-scenario set (pair reviewer gives the C6 reading).

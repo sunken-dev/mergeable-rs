@@ -14,6 +14,7 @@ hmac.workspace = true
 jiff.workspace = true
 json-patch.workspace = true
 percent-encoding.workspace = true
+proptest.workspace = true
 rand.workspace = true
 regex.workspace = true
 rsa.workspace = true

@@ -423,6 +423,31 @@ pub struct Recording {
     pub runs: Vec<Expected>,
 }
 
+/// Why a scenario could not be recorded.
+#[derive(Debug, thiserror::Error)]
+pub enum RecordError {
+    /// The SUT exited in every run, but the scenario breaks a crash rule
+    /// ([`check_crash_rules`]).
+    #[error("{0:#}")]
+    CrashRuleRefused(anyhow::Error),
+    /// The SUT exited in some runs only.
+    #[error("crash is not reproducible: the SUT exited in {exits} of {runs} runs")]
+    NotReproducible {
+        /// Runs in which the SUT exited.
+        exits: usize,
+        /// Runs made.
+        runs: usize,
+    },
+    /// The runs differ from the golden built from the first ([`ensure_consistent`]).
+    #[error("{0:#}")]
+    RunsDiffer(anyhow::Error),
+    /// Any other failure: a run failed, `racy_reads` are declared for a SUT
+    /// that does not exit, or the declared reads do not fit the runs
+    /// ([`golden_from_runs`]).
+    #[error("{0:#}")]
+    Harness(anyhow::Error),
+}
+
 /// Records `scenario` against `sut`.
 ///
 /// Every scenario is run twice. Two surviving runs that agree are the
@@ -434,14 +459,14 @@ pub struct Recording {
 /// surviving runs is not detected.
 ///
 /// # Errors
-/// As [`run_scenario`], or when a crash rule is broken, the runs disagree,
-/// the crash is not reproducible, or a scenario declares `racy_reads` but its
-/// SUT does not exit.
+/// A [`RecordError`]: as [`run_scenario`], or when a crash rule is broken,
+/// the runs disagree, the crash is not reproducible, or a scenario declares
+/// `racy_reads` but its SUT does not exit.
 pub async fn record_scenario(
     scenario: &Scenario,
     sut: &impl Sut,
     coverage_dir: Option<&Path>,
-) -> anyhow::Result<Recording> {
+) -> Result<Recording, RecordError> {
     record_runs(scenario, |index| {
         run(scenario, sut, if index == 0 { coverage_dir } else { None })
     })
@@ -452,33 +477,38 @@ pub async fn record_scenario(
 ///
 /// # Errors
 /// As [`record_scenario`].
-async fn record_runs<F, Fut>(scenario: &Scenario, mut run_once: F) -> anyhow::Result<Recording>
+async fn record_runs<F, Fut>(scenario: &Scenario, mut run_once: F) -> Result<Recording, RecordError>
 where
     F: FnMut(usize) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<Expected>>,
 {
-    let mut runs = vec![run_once(0).await?, run_once(1).await?];
+    let mut runs = vec![
+        run_once(0).await.map_err(RecordError::Harness)?,
+        run_once(1).await.map_err(RecordError::Harness)?,
+    ];
     let stable_survival = runs.iter().all(|run| run.sut_exited.is_none())
         && compare(&runs[0], &runs[1], Side::Reference).is_ok();
     if !stable_survival {
         while runs.len() < CRASH_RUNS {
-            runs.push(run_once(runs.len()).await?);
+            runs.push(run_once(runs.len()).await.map_err(RecordError::Harness)?);
         }
     }
     let exits = runs.iter().filter(|run| run.sut_exited.is_some()).count();
     if exits > 0 && exits < runs.len() {
-        bail!(
-            "crash is not reproducible: the SUT exited in {exits} of {} runs",
-            runs.len()
-        );
+        return Err(RecordError::NotReproducible {
+            exits,
+            runs: runs.len(),
+        });
     }
     if exits > 0 {
-        check_crash_rules(scenario)?;
+        check_crash_rules(scenario).map_err(RecordError::CrashRuleRefused)?;
     } else if !scenario.racy_reads.is_empty() {
-        bail!("racy_reads is only for scenarios in which the SUT exits, and this SUT did not");
+        return Err(RecordError::Harness(anyhow::anyhow!(
+            "racy_reads is only for scenarios in which the SUT exits, and this SUT did not"
+        )));
     }
-    let golden = golden_from_runs(&runs, &scenario.racy_reads)?;
-    ensure_consistent(&golden, &runs)?;
+    let golden = golden_from_runs(&runs, &scenario.racy_reads).map_err(RecordError::Harness)?;
+    ensure_consistent(&golden, &runs).map_err(RecordError::RunsDiffer)?;
     Ok(Recording { golden, runs })
 }
 
@@ -975,7 +1005,7 @@ mod tests {
     async fn record_sequence(
         scenario: &Scenario,
         sequence: &[Expected],
-    ) -> (anyhow::Result<Recording>, usize) {
+    ) -> (Result<Recording, RecordError>, usize) {
         let made = std::cell::Cell::new(0);
         let outcome = record_runs(scenario, |index| {
             made.set(made.get() + 1);
@@ -984,6 +1014,45 @@ mod tests {
         })
         .await;
         (outcome, made.get())
+    }
+
+    #[tokio::test]
+    async fn recording_errors_say_which_rule_refused_the_scenario() {
+        let (outcome, _) =
+            record_sequence(&comment_crash(1, &["BUG-003"]), &[result(200), crashed()]).await;
+        assert!(
+            matches!(
+                outcome,
+                Err(RecordError::NotReproducible { exits: 4, runs: 5 })
+            ),
+            "{outcome:?}"
+        );
+        let (outcome, _) = record_sequence(&comment_crash(1, &[]), &[crashed()]).await;
+        assert!(
+            matches!(outcome, Err(RecordError::CrashRuleRefused(_))),
+            "{outcome:?}"
+        );
+        let (outcome, _) =
+            record_sequence(&comment_crash(1, &[]), &[result(200), result(500)]).await;
+        assert!(
+            matches!(outcome, Err(RecordError::RunsDiffer(_))),
+            "{outcome:?}"
+        );
+        let outcome = record_runs(&comment_crash(1, &[]), |_| async {
+            Err(anyhow::anyhow!("quiescence timeout"))
+        })
+        .await;
+        assert!(
+            matches!(outcome, Err(RecordError::Harness(_))),
+            "{outcome:?}"
+        );
+        let mut declared = comment_crash(1, &["BUG-003"]);
+        declared.racy_reads = vec![comment_reads()];
+        let (outcome, _) = record_sequence(&declared, &[result(200), result(200)]).await;
+        assert!(
+            matches!(outcome, Err(RecordError::Harness(_))),
+            "{outcome:?}"
+        );
     }
 
     #[tokio::test]

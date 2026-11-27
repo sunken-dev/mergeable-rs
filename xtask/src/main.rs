@@ -2,6 +2,7 @@
 
 mod corpora;
 mod coverage;
+mod diff_fuzz;
 mod github_schemas;
 mod js_image;
 mod record;
@@ -37,6 +38,8 @@ enum Task {
     Coverage(coverage::Args),
     /// Evaluate the library differential corpora in the JS image and write their results.
     Corpora(corpora::Args),
+    /// Generate scenarios, run them against two SUTs and write the cases where they differ.
+    DiffFuzz(diff_fuzz::Args),
 }
 
 struct Step {
@@ -143,6 +146,7 @@ fn main() -> ExitCode {
         Task::Record(args) => record::run(&workspace_root().join("harness/scenarios"), &args),
         Task::Coverage(args) => coverage::run(workspace_root(), &args),
         Task::Corpora(args) => corpora::run(workspace_root(), &args),
+        Task::DiffFuzz(args) => diff_fuzz::run(workspace_root(), &args),
         Task::GithubSchemas => match github_schemas::run(workspace_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(message) => {
