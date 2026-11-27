@@ -553,3 +553,12 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): when a pull request modifies `.github/mergeable.yml`, the regexes become the numbers 493 (YAML 1.1 octal) and 90 (sexagesimal): the check run says `title does not include "493, 90"` with Settings `{"must_include":{"regex":[493,90]}}`. When the same file is read from the default branch they are 755 and the string "1:30": `title does not include "755, 1:30"`, Settings `{"must_include":{"regex":[755,"1:30"]}}`. A configuration can therefore validate differently in the pull request that changes it than after it is merged.
 - Expected per docs: docs/configuration.rst describes one configuration format; it does not say that the file is parsed with different YAML dialects depending on where it is read from.
 - Status: preserved (phase 2)
+
+## BUG-062: an owner without @ in CODEOWNERS makes the approvals validator fail with an internal error
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/validators/options_processor/owners.js:59 (`EMAIL_REGEX.test(owner)`), with EMAIL_REGEX defined as a string at owners.js:99
+- Scenario(s): validators/approvals/owners_email_owner_internal_error
+- Behaviour (JS 2.17.3): with `required: owners: true`, an owner of a matching CODEOWNERS rule that does not start with @ (an e-mail address or a bare user name) reaches `EMAIL_REGEX.test(owner)`. A string has no `test` method, so a TypeError is thrown and the check run reports the "Internal error!" validator error instead of a result.
+- Expected per docs: docs/validators/approval.rst:12 says that with `owners: true` the file .github/CODEOWNERS is read and its owners are made required reviewers; it does not restrict owners to @ names, and owners.js itself has an e-mail branch (EMAIL_REGEX) meant to accept them.
+- Status: preserved (phase 2)

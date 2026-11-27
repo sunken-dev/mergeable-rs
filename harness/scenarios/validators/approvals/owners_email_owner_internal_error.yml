@@ -1,7 +1,8 @@
 source:
   - "code:lib/validators/options_processor/owners.js#process"
   - "code:lib/validators/options_processor/gitPattern.js#parseOwnerFile"
-notes: "CODEOWNERS with a comment, a blank line, a root path rule and an e-mail owner. The later rule wins, and its owner without @ reaches the e-mail check, which calls test on a string pattern: the TypeError ends in the internal-error check run."
+notes: "CODEOWNERS with a comment, a blank line, a root path rule and an e-mail owner. The later rule wins, and its owner without @ reaches the e-mail check, which calls test on a string pattern: the TypeError ends in the internal-error check run (BUG-062)."
+bugs: [BUG-062]
 files:
   - repo: shine2lay/MergeableTest
     path: .github/mergeable.yml
