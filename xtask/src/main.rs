@@ -26,6 +26,9 @@ enum Task {
         /// Also run the checks that need Docker (JS image, docker tests).
         #[arg(long)]
         with_js: bool,
+        /// Number of scenarios `record --check` runs at the same time.
+        #[arg(long, default_value_t = 1, requires = "with_js", value_parser = clap::value_parser!(u16).range(1..))]
+        jobs: u16,
     },
     /// Build the JS SUT image (`mergeable-js-sut:<short reference commit>`).
     JsImage,
@@ -45,21 +48,24 @@ enum Task {
 struct Step {
     name: &'static str,
     program: &'static str,
-    args: &'static [&'static str],
+    args: Vec<String>,
     env: &'static [(&'static str, &'static str)],
 }
 
-const fn step(name: &'static str, args: &'static [&'static str]) -> Step {
+fn step(name: &'static str, args: &[&str]) -> Step {
     Step {
         name,
         program: "cargo",
-        args,
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         env: &[],
     }
 }
 
-/// Steps that need Docker; extended as the JS harness gains commands.
-fn js_steps() -> Vec<Step> {
+/// Steps that need Docker. `record --check` runs twice: a scenario whose SUT
+/// crashes only on some runs can pass a single check (plan Task 18 step 1).
+fn js_steps(jobs: u16) -> Vec<Step> {
+    let jobs = jobs.to_string();
+    let record_check = ["xtask", "record", "--check", "--jobs", jobs.as_str()];
     vec![
         step("js-image", &["xtask", "js-image"]),
         step(
@@ -73,12 +79,13 @@ fn js_steps() -> Vec<Step> {
                 "--ignored",
             ],
         ),
-        step("record-check", &["xtask", "record", "--check"]),
+        step("record-check", &record_check),
+        step("record-check-again", &record_check),
         step("corpora-check", &["xtask", "corpora", "--check"]),
     ]
 }
 
-fn ci_steps(with_js: bool) -> Vec<Step> {
+fn ci_steps(with_js: bool, jobs: u16) -> Vec<Step> {
     let mut steps = vec![
         step("fmt", &["fmt", "--all", "--check"]),
         step(
@@ -102,7 +109,7 @@ fn ci_steps(with_js: bool) -> Vec<Step> {
         },
     ];
     if with_js {
-        steps.extend(js_steps());
+        steps.extend(js_steps(jobs));
     }
     steps
 }
@@ -116,7 +123,7 @@ fn run_steps(steps: &[Step]) -> ExitCode {
             step.args.join(" ")
         );
         let status = Command::new(step.program)
-            .args(step.args)
+            .args(&step.args)
             .envs(step.env.iter().copied())
             .status();
         match status {
@@ -142,7 +149,7 @@ fn workspace_root() -> &'static Path {
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Task::Ci { with_js } => run_steps(&ci_steps(with_js)),
+        Task::Ci { with_js, jobs } => run_steps(&ci_steps(with_js, jobs)),
         Task::Record(args) => record::run(&workspace_root().join("harness/scenarios"), &args),
         Task::Coverage(args) => coverage::run(workspace_root(), &args),
         Task::Corpora(args) => corpora::run(workspace_root(), &args),
@@ -172,7 +179,7 @@ mod tests {
     use super::*;
 
     fn names(with_js: bool) -> Vec<&'static str> {
-        ci_steps(with_js).iter().map(|s| s.name).collect()
+        ci_steps(with_js, 1).iter().map(|s| s.name).collect()
     }
 
     #[test]
@@ -181,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn with_js_builds_the_image_then_runs_the_docker_tests_record_and_corpora_checks() {
+    fn with_js_builds_the_image_then_runs_the_docker_tests_record_twice_and_corpora_checks() {
         assert_eq!(
             names(true),
             [
@@ -193,10 +200,11 @@ mod tests {
                 "js-image",
                 "docker-tests",
                 "record-check",
+                "record-check-again",
                 "corpora-check"
             ]
         );
-        let steps = ci_steps(true);
+        let steps = ci_steps(true, 1);
         assert_eq!(
             steps[6].args,
             [
@@ -208,13 +216,39 @@ mod tests {
                 "--ignored"
             ]
         );
-        assert_eq!(steps[7].args, ["xtask", "record", "--check"]);
-        assert_eq!(steps[8].args, ["xtask", "corpora", "--check"]);
+        assert_eq!(steps[7].args, ["xtask", "record", "--check", "--jobs", "1"]);
+        assert_eq!(steps[8].args, steps[7].args);
+        assert_eq!(steps[9].args, ["xtask", "corpora", "--check"]);
+    }
+
+    #[test]
+    fn jobs_reach_both_record_checks() {
+        let steps = ci_steps(true, 4);
+        for name in ["record-check", "record-check-again"] {
+            let step = steps.iter().find(|s| s.name == name).unwrap();
+            assert_eq!(step.args, ["xtask", "record", "--check", "--jobs", "4"]);
+        }
+    }
+
+    #[test]
+    fn jobs_need_with_js_and_must_be_positive() {
+        let jobs = |args: &[&str]| match Cli::try_parse_from(args).map(|cli| cli.command) {
+            Ok(Task::Ci { with_js, jobs }) => Ok((with_js, jobs)),
+            Ok(_) => panic!("not the ci command"),
+            Err(error) => Err(error.kind()),
+        };
+        assert_eq!(jobs(&["xtask", "ci"]), Ok((false, 1)));
+        assert_eq!(
+            jobs(&["xtask", "ci", "--with-js", "--jobs", "4"]),
+            Ok((true, 4))
+        );
+        assert!(jobs(&["xtask", "ci", "--jobs", "4"]).is_err());
+        assert!(jobs(&["xtask", "ci", "--with-js", "--jobs", "0"]).is_err());
     }
 
     #[test]
     fn doc_step_denies_rustdoc_warnings() {
-        let steps = ci_steps(false);
+        let steps = ci_steps(false, 1);
         let doc = steps.iter().find(|s| s.name == "doc").unwrap();
         assert_eq!(doc.env, [("RUSTDOCFLAGS", "-D warnings")]);
     }
