@@ -41,3 +41,4 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/actions/checks.js:15 (branch) — the `context.payload.check_suite` arm of the same createChecks, for the reason of the 16-17 entry
 - lib/actions/handlebars/populateTemplate.js:24-25 — the catch around `new Date(str)` in the formatDate helper: the Date constructor does not throw for a string (an unparsable one gives an Invalid Date)
 - lib/actions/handlebars/populateTemplate.js:23 (branch) — the arm of that catch, same reason
+- lib/configuration/configuration.js:191-192 — `Configuration.getCache`: nothing calls it (the settings module uses its own getCache, lib/settings/settings.js:86 and 134)
