@@ -67,3 +67,14 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/mergeable.js:27 (branch) — the arm of that check, same reason
 - lib/mergeable.js:30-32 — the repositories of a bare `installation_repositories` event: getEvent (lib/context.js:16) returns `installation_repositories.<action>`, and GitHub sends an action with every such event, so `event === 'installation_repositories'` (line 29) is never true with real payloads (mergeable/installation_repositories_added_without_scheduler_no_requests)
 - lib/mergeable.js:29 (branch) — the arm of that check, same reason
+- lib/settings/settings.js:17 (branch) — the `!this.settings.mergeable` operand: `this.settings` is still undefined when the constructor reaches line 17, so `!this.settings` is always true and the second operand is never evaluated
+- lib/settings/settings.js:37-42 — the missing-mergeable error: the constructor gets either undefined (line 142, returns at line 14) or the result of fetchSettingsFile, which replaces settings without a truthy `mergeable` by the defaults (lines 116-121)
+- lib/settings/settings.js:36 (branch) — the arm of that check, same reason
+- lib/settings/settings.js:45-49 — the null-mergeable error, for the reason of the 37-42 entry
+- lib/settings/settings.js:44 (branch) — the arm of that check, same reason
+- lib/settings/settings.js:61-62 — resetCache after its first check: lib/context.js sets eventName, not event, so `context.event !== 'push'` (line 60) is always true and the method returns there (BUG-018)
+- lib/settings/settings.js:64-67 — the rest of resetCache, for the reason of the 61-62 entry
+- lib/settings/settings.js:70-76 — the rest of resetCache, for the reason of the 61-62 entry
+- lib/settings/settings.js:61 (branch) — a branch arm of resetCache after its first check, for the reason of the 61-62 entry
+- lib/settings/settings.js:63 (branch) — the arms of the head_commit check of resetCache, for the reason of the 61-62 entry
+- lib/settings/settings.js:68-69 (branch) — the SETTINGS_PATH and path-check arms of resetCache, for the reason of the 61-62 entry
