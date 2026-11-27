@@ -34,14 +34,34 @@ const BRANCH_SUFFIX: &str = " (branch)";
 /// Runs inside the report container: flattens the per-scenario coverage
 /// directories (c8 reads one flat directory) and reports on the reference's
 /// own sources only.
-const REPORT_SCRIPT: &str = r#"set -e
+///
+/// c8 holds every input file in memory at once; with all scenarios that is
+/// gigabytes, mostly `node_modules` and Node internals, and the container is
+/// OOM-killed. So each file is first cut down to the scripts below `/app/`
+/// outside `node_modules` (a superset of what the `--include` globs keep;
+/// c8 merges per script URL, so the dropped scripts never influence the
+/// kept ones). c8's `--merge-async` is not used: its pairwise merging
+/// changes which branches the report lists.
+const REPORT_SCRIPT: &str = r"set -e
 mkdir -p /v8 /out
-i=0
-for f in $(find /cov -type f -name '*.json' | sort); do cp "$f" "/v8/$i.json"; i=$((i+1)); done
+cat > /tmp/prefilter.cjs <<'EOF'
+const fs = require('fs')
+const isAppSource = (url) => url.startsWith('file:///app/') && !url.includes('/node_modules/')
+const paths = fs.readFileSync(0, 'utf8').split('\n').filter(Boolean)
+paths.forEach((path, index) => {
+  const coverage = JSON.parse(fs.readFileSync(path, 'utf8'))
+  coverage.result = coverage.result.filter((script) => isAppSource(script.url))
+  const sourceMaps = coverage['source-map-cache'] || {}
+  for (const url of Object.keys(sourceMaps)) if (!isAppSource(url)) delete sourceMaps[url]
+  fs.writeFileSync('/v8/' + index + '.json', JSON.stringify(coverage))
+  fs.rmSync(path)
+})
+EOF
+find /cov -type f -name '*.json' | sort | node /tmp/prefilter.cjs
 cd /app
 exec /harness/node_modules/.bin/c8 report --temp-directory /v8 --reports-dir /out \
   --reporter=json --reporter=text --all --src /app \
-  --include index.js --include 'lib/**' --include scheduler/index.js"#;
+  --include index.js --include 'lib/**' --include scheduler/index.js";
 
 /// Coverage facts of one source file; line numbers are 1-based.
 #[derive(Debug, Default, PartialEq, Eq)]
