@@ -1,0 +1,126 @@
+source:
+  - "doc:filters/repository#example"
+notes: "The example with values the repository satisfies (name regexes mergeabletest and other-repo-name, topic my-topic present, other-topic absent); everything else verbatim."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          filter:
+            - do: repository
+              visibility: 'public' # Can be public or private
+              name:
+                must_include:
+                  regex: 'mergeabletest'
+                must_exclude:
+                  regex: 'other-repo-name'
+              topics:
+                must_include:
+                  regex: 'my-topic'
+                  message: 'Custom message...'
+                must_exclude:
+                  regex: 'other-topic'
+                  message: 'Custom message...'
+                # all of the message sub-option is optional
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: GET
+      path: /repos/shine2lay/MergeableTest/topics
+    responses:
+      - status: 200
+        body_fixture: repos.get-all-topics
+        body_patch: {"names":["my-topic"]}
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/topics
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: success
+      name: Mergeable
+      output:
+        summary: |-
+          All the validators have returned 'pass'! 
+           Here are some stats of the run: 
+           1 validations were run
+        title: Mergeable Run has been Completed!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 4
+    after: 5

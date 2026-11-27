@@ -463,3 +463,30 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): the validator is registered as `contents`.
 - Expected per docs: the lists name `content`.
 - Status: preserved (phase 2)
+
+## BUG-052: the comment doc example posts its "# ..." remarks and folds the annotation list into one line
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/actions/comment.rst (the example block); reference/mergeable/lib/actions/comment.js:71 (the rendered body is posted as given)
+- Scenario(s): docs/actions/comment/example
+- Behaviour (JS 2.17.3): the `body` of the example is a YAML folded scalar (`>`). The lines "- @author", "- @sender" and so on have the same indentation as the text before them, so YAML folds them into one line, and the trailing "# today's date and time" style remarks are part of the scalar, not YAML comments. The posted comment is one line: `Your very long comment can go here. Annotations are replaced: - shine2lay - shine2lay - Mergeable[bot] - shine2lay/MergeableTest - edited - Jan 1, 2024, 12:00 AM # today's date and time - May 4, 2019, 7:46 PM # PR/issue creation date and time - [WIP] Test3 # PR/issue title - wwwsk # PR/issue description`. Every annotation is replaced as documented.
+- Expected per docs: the example presents the annotations as a list, and the "# ..." text reads as an explanation of each entry, not as comment content.
+- Status: preserved (phase 2)
+
+## BUG-053: labels given as a string is forwarded unchanged although the page says only arrays are accepted
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/lib/actions/labels.js (`actions[settings.mode || 'add'](context, issue.number, settings.labels, this)`, no type check); reference/mergeable/docs/actions/labels.rst ("Only arrays are accepted")
+- Scenario(s): docs/actions/labels/labels_string_with_mode_add
+- Behaviour (JS 2.17.3): `labels: 'Triage'` is sent as is (request body `labels: Triage`), not rejected. The outcome against real GitHub (likely a 422, which in the mode form would hit the unawaited-write crash of BUG-012) is not shown, because the fake accepts the request.
+- Expected per docs: "Only arrays are accepted".
+- Status: preserved (phase 2)
+
+## BUG-054: the checks error doc example folds its multi-line text template into one line
+
+- Kind: doc-mismatch
+- Found in: reference/mergeable/docs/actions/checks.rst (the error example, `text: "{{#each validationSuites}} ...` over several lines)
+- Scenario(s): docs/actions/checks/example_error
+- Behaviour (JS 2.17.3): the double-quoted multi-line YAML scalar folds line breaks into spaces, so the check run text is one line, not the per-validator list the template layout suggests. Same kind as BUG-052.
+- Expected per docs: the template layout implies one line per item.
+- Status: preserved (phase 2)

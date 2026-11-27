@@ -1,0 +1,94 @@
+source:
+  - "doc:actions/comment#example"
+bugs: [BUG-052]
+notes: "Verbatim; leave_old_comment is true, so no old comment is deleted. Every annotation of the body is rendered."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              must_exclude:
+                regex: 'never-in-title'
+          pass:
+            - do: comment
+              payload:
+                body: >
+                  Your very long comment can go here.
+                  Annotations are replaced:
+                  - @author
+                  - @sender
+                  - @bot
+                  - @repository
+                  - @action
+                  - {{formatDate}} # today's date and time
+                  - {{formatDate created_at}} # PR/issue creation date and time
+                  - {{title}} # PR/issue title
+                  - {{body}} # PR/issue description
+              leave_old_comment: true # Optional, by default old comments are deleted, if true, old comments will be left alone
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+stubs:
+  - request:
+      method: POST
+      path: /repos/shine2lay/MergeableTest/issues/49/comments
+    responses:
+      - status: 201
+        body_fixture: issues.create-comment
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      body: |
+        Your very long comment can go here. Annotations are replaced: - shine2lay - shine2lay - Mergeable[bot] - shine2lay/MergeableTest - edited - Jan 1, 2024, 12:00 AM # today's date and time - May 4, 2019, 7:46 PM # PR/issue creation date and time - [WIP] Test3 # PR/issue title - wwwsk # PR/issue description
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering: []

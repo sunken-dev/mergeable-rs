@@ -274,3 +274,9 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Doc-mismatches BUG-043 to BUG-051: `min` means "at least"; Supported Validators lists name validators that reject the option (BUG-044) or misspell `contents` (BUG-051); operator examples use string option values (BUG-045: the filter side ends in "Invalid Filters", the validator side in an internal error); `not` takes exactly one item; the jira example is invalid YAML; several default messages differ from the pages. The https and strictSSL defaults are not observable with the plain-HTTP Jira fake.
 - Task review: approved; minors fixed. Pair reviewer: CONTINUE.
 - REVIEW-LOOP: REQUIRED — 31 goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 38 — Task 15.3: action and filter documentation coverage
+- Rows for the 7 action pages and 4 filter pages; 45 scenarios use every documented example verbatim (the close example already existed). Documented supported events match every class's `supportedEvents`.
+- Doc-mismatches: BUG-052 (the comment example's folded block posts its remarks as text), BUG-053 (`labels` given as a string is forwarded although the page accepts only arrays; the real-GitHub outcome is not shown because the fake accepts it), BUG-054 (the checks error example folds its template into one line). The "re-run on config change" note is BUG-017. Filter `message` options and the checks statuses `cancelled`/`timed_out` are noted as not separately observed.
+- Task review: needs fixes (a labels scenario claimed an overwrite that only the static stub produced) — reworded and renamed; stubs are not stateful. Pair reviewer: CONTINUE.
+- REVIEW-LOOP: REQUIRED — 45 goldens; the task reviewer confirms the staged set including this entry.
