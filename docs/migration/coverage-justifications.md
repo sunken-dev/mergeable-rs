@@ -48,3 +48,10 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/filters/options_processor/options.js:40 — the unsupported-option error: only the and, not and or filters set supportedOptions, and they never call this processor (they use filters/lib/logicalConnectiveValidatorProcessor.js); the filters that do (author, baseRef and payload through Filter.processOptions, repository through topics.js and name.js) pass an undefined supportedOptions
 - lib/filters/options_processor/options.js:39 (branch) — the true arm of the same check, same reason
 - lib/flex/lib/processWorkflow.js:123 (branch) — the `err.toString()` arm for a validator rejection without a stack: lib/validators throws only `Error`, `new Error(...)`, UnSupportedSettingError or TeamNotFoundError (both extend Error, lib/errors) or rethrows a caught error, and the GitHub client rejects with Error subclasses. ASSUMPTION (unverified for every dependency): no library a validator awaits rejects with a value that is not an Error
+- lib/github/api.js:62-63 — the catch of addAssignees: the octokit call is returned without await, and Probot's octokit runs every request inside `Promise.resolve().then` (node_modules/before-after-hook/lib/register.js), so a failed request is a rejection that passes the try (github/api/add_assignees_error_rethrown) and the call never throws synchronously
+- lib/github/api.js:61 (branch) — the catch arm of addAssignees, same reason
+- lib/github/api.js:234-235 — the catch of updateIssues: the returned, not awaited, octokit promise rejects past the try, as for addAssignees (actions/close/write_failure_crash)
+- lib/github/api.js:233 (branch) — the catch arm of updateIssues, same reason
+- lib/github/api.js:427-428 — the catch of getPR: the returned, not awaited, octokit promise rejects past the try, as for addAssignees (github/api/get_pr_error_rethrown)
+- lib/github/api.js:426 (branch) — the catch arm of getPR, same reason
+- lib/github/api.js:448-459 — listPR: its only caller is lib/interceptors/push.js:32, which never runs (see the push.js entry)
