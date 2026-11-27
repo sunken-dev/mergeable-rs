@@ -410,6 +410,7 @@ impl Respond for Handler {
         let (response, matched) = self.answer(&mut recorded, request);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let mut served = None;
+        let mut unservable = false;
         let response = match response {
             Answer::Stub(index) => {
                 let hits = &mut state.hits[index];
@@ -421,14 +422,18 @@ impl Respond for Handler {
                 if !response.body.is_null() {
                     recorded.response_body = Some(response.body.clone());
                 }
-                template(response, request_host(request))
+                template(response, request_host(request)).unwrap_or_else(|message| {
+                    unservable = true;
+                    served = None;
+                    ResponseTemplate::new(UNMATCHED_STATUS).set_body_string(message)
+                })
             }
             Answer::Ready(response) => response,
         };
         let trigger = state.trigger;
         state.entries.push(Entry {
             request: recorded,
-            unmatched: !matched,
+            unmatched: !matched || unservable,
             trigger,
             served,
         });
@@ -710,24 +715,31 @@ fn request_host(request: &Request) -> Option<&str> {
 
 /// Builds the wiremock response of a stub.
 ///
-/// `{{fake_server}}` in a header value becomes `http://<Host of the request>`.
+/// `{{fake_server}}` in a header value becomes `http://<Host of the request>`;
+/// without a `Host` header such a response cannot be served and the error
+/// says why (the request is then listed as unmatched, which fails the run).
 /// A JSON string body served with a non-JSON content type is sent as the raw
 /// string; every other body is sent as JSON, with `application/json` unless the
 /// stub sets a content type. A null body is empty.
-fn template(response: &StubResponse, host: Option<&str>) -> ResponseTemplate {
+fn template(response: &StubResponse, host: Option<&str>) -> Result<ResponseTemplate, String> {
     let mut template = ResponseTemplate::new(response.status);
     let mut content_type = None;
     for (name, value) in &response.headers {
         if name.eq_ignore_ascii_case("content-type") {
             content_type = Some(value.as_str());
-        } else if let Some(host) = host {
+        } else if value.contains(SERVER_PLACEHOLDER) {
+            let host = host.ok_or_else(|| {
+                format!(
+                    "header {name} uses {SERVER_PLACEHOLDER}, but the request has no Host header"
+                )
+            })?;
             let value = value.replace(SERVER_PLACEHOLDER, &format!("http://{host}"));
             template = template.insert_header(name.as_str(), value.as_str());
         } else {
             template = template.insert_header(name.as_str(), value.as_str());
         }
     }
-    match (&response.body, content_type) {
+    Ok(match (&response.body, content_type) {
         (serde_json::Value::Null, None) => template,
         (serde_json::Value::Null, Some(content_type)) => {
             template.set_body_raw(Vec::new(), content_type)
@@ -741,7 +753,7 @@ fn template(response: &StubResponse, host: Option<&str>) -> ResponseTemplate {
             serde_json::to_vec(body).expect("a JSON value serializes"),
             content_type.unwrap_or("application/json"),
         ),
-    }
+    })
 }
 
 /// Builds a scenario from YAML for the fakes' tests.

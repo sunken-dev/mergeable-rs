@@ -376,6 +376,43 @@ stubs:
     }
 
     #[tokio::test]
+    async fn fake_server_placeholder_without_host_header_is_unmatched() {
+        use std::io::{Read as _, Write as _};
+        let scenario = scenario_from_yaml(
+            "
+stubs:
+  - request: {method: GET, path: /items}
+    responses:
+      - status: 200
+        headers: {link: '<{{fake_server}}/api/v3/items?page=2>; rel=\"next\"'}
+        body: [1]
+",
+        );
+        let fake = FakeGithub::start(&scenario).await;
+        let address = fake
+            .base(HostView::Local)
+            .trim_start_matches("http://")
+            .to_owned();
+        let response = tokio::task::spawn_blocking(move || {
+            let mut stream = std::net::TcpStream::connect(address).unwrap();
+            stream
+                .write_all(b"GET /api/v3/items HTTP/1.0\r\n\r\n")
+                .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        })
+        .await
+        .unwrap();
+        let status_line = response.lines().next().unwrap_or_default();
+        assert!(status_line.contains(" 599"), "{response}");
+        assert!(response.contains("{{fake_server}}"), "{response}");
+        let unmatched = fake.unmatched().await;
+        assert_eq!(unmatched.len(), 1);
+        assert_eq!(unmatched[0].path, "/items");
+    }
+
+    #[tokio::test]
     #[should_panic(expected = "retryable or rate-limited")]
     async fn refuses_retryable_then_different_stub() {
         let scenario = scenario_from_yaml(
