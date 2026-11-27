@@ -68,6 +68,34 @@ pub const DEFAULT_NOW: &str = "2024-01-01T00:00:00Z";
 /// How long a SUT whose delivery or HTTP call failed may take to show up as exited.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 
+/// Scenarios the test runner runs at the same time when neither
+/// `--test-threads` nor [`JOBS_VAR`] is given. Each run starts a JS SUT
+/// container (40 to 90 MiB); the default libtest thread count, one per CPU,
+/// starts enough of them to get SUTs OOM-killed in a small Docker VM
+/// (2 CPUs, 1.9 GiB).
+pub const DEFAULT_JOBS: usize = 4;
+
+/// Environment variable of the scenario test runner that mirrors
+/// `cargo xtask record --jobs`.
+pub const JOBS_VAR: &str = "MERGEABLE_JOBS";
+
+/// Number of scenarios the test runner runs at the same time, from the value
+/// of [`JOBS_VAR`]; [`DEFAULT_JOBS`] when it is unset.
+///
+/// # Errors
+/// Fails when the value is not a positive integer.
+pub fn scenario_jobs(value: Option<&str>) -> Result<usize, String> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_JOBS);
+    };
+    match value.trim().parse::<usize>() {
+        Ok(jobs) if jobs > 0 => Ok(jobs),
+        _ => Err(format!(
+            "{JOBS_VAR} must be a positive integer, not `{value}`"
+        )),
+    }
+}
+
 /// Whether `id` names a schema example (`_examples/...`): those have no
 /// golden and are neither recorded nor run.
 #[must_use]
@@ -347,7 +375,7 @@ async fn fire(
 fn check_not_still_processing(result: &DeliveryResult) -> anyhow::Result<()> {
     if result.status == 202 && result.body == "still processing\n" {
         bail!(
-            "harness error: the SUT answered 202 `still processing`, its handlers ran past Probot's 9 s timeout; the harness host is overloaded, retry with a lower --jobs"
+            "harness error: the SUT answered 202 `still processing`, its handlers ran past Probot's 9 s timeout; the harness host is overloaded, retry with a lower --jobs (MERGEABLE_JOBS for the scenario tests)"
         );
     }
     Ok(())
@@ -1136,6 +1164,16 @@ mod tests {
             assert_eq!(env["PLAIN"], "value");
         }
         assert_eq!(fakes.proxy.base(HostView::Container), "http://relay:8083");
+    }
+
+    #[test]
+    fn scenario_jobs_default_and_reject_non_positive_values() {
+        assert_eq!(scenario_jobs(None), Ok(DEFAULT_JOBS));
+        assert_eq!(scenario_jobs(Some("2")), Ok(2));
+        for bad in ["0", "-1", "", "four"] {
+            let error = scenario_jobs(Some(bad)).unwrap_err();
+            assert!(error.contains(JOBS_VAR), "{error}");
+        }
     }
 
     #[test]

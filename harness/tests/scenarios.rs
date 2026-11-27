@@ -6,17 +6,26 @@
 //! with one message. Each scenario's run is compared with its golden; a
 //! scenario without one fails. The schema examples under `_examples/` have
 //! no golden and are not run.
+//!
+//! At most `MERGEABLE_JOBS` scenarios (default 4, `harness::run::DEFAULT_JOBS`)
+//! run at the same time; `--test-threads` overrides it. libtest-mimic does
+//! not read `RUST_TEST_THREADS`.
 
 use std::path::Path;
 
 use harness::compare::{Side, compare, report};
-use harness::run::{is_example, run_scenario};
+use harness::run::{JOBS_VAR, is_example, run_scenario, scenario_jobs};
 use harness::scenario::{Scenario, load_all};
 use harness::sut::JsSut;
 use libtest_mimic::{Arguments, Failed, Trial};
 
 fn main() {
-    let args = Arguments::from_args();
+    let mut args = Arguments::from_args();
+    if args.test_threads.is_none() {
+        let jobs = scenario_jobs(std::env::var(JOBS_VAR).ok().as_deref())
+            .unwrap_or_else(|error| panic!("{error}"));
+        args.test_threads = Some(jobs);
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios");
     let scenarios: Vec<Scenario> = load_all(&root)
         .unwrap_or_else(|error| panic!("loading scenarios: {error}"))
