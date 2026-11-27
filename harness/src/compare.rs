@@ -40,8 +40,12 @@
 //! GitHub API error item stands for the same kind of message as `<js-error>`
 //! there: the port's own one-line, non-mergeable message up to the item's end.
 //!
-//! A golden `<js-error>` or `<octokit-error>` (Octokit's `HttpError` text) that
-//! makes up a whole text (the Invalid Filters summary of reference
+//! The library-text placeholders `<octokit-error>` (Octokit's `HttpError` text)
+//! and `<redis-error>` (ioredis' `ReplyError` text) stand for the same message
+//! as `<js-error>` at each of the sites above.
+//!
+//! A golden `<js-error>`, `<octokit-error>` or `<redis-error>` that makes up a
+//! whole text (the Invalid Filters summary of reference
 //! `lib/flex/lib/processWorkflow.js:47-79`), or the whole error of Probot's
 //! handler-error response `{"error":"<js-error>"}`, stands for the port's own
 //! one-line, non-mergeable message (JSON-decoded in the response).
@@ -57,9 +61,9 @@ use crate::expected::{
 use crate::normalize::{
     ACTION_ERROR_OPEN, AND_OR_ERROR_OPEN, AND_OR_ITEM_CLOSE, AND_OR_ITEM_OPEN, CONFIG_PLUGIN_ERROR,
     DESCRIPTION_CLOSE, ERROR_DESCRIPTION_OPEN, ERROR_LINE_LABEL, HANDLER_ERROR_CLOSE,
-    HANDLER_ERROR_OPEN, JS_ERROR, JS_STACK, OCTOKIT_ERROR, REGISTER_ERROR_OPENS, STACK_CLOSE,
-    STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN, ends_with_github_api_error_open, is_mergeable_authored,
-    summary_item_len,
+    HANDLER_ERROR_OPEN, JS_ERROR, JS_STACK, OCTOKIT_ERROR, REDIS_ERROR, REGISTER_ERROR_OPENS,
+    STACK_CLOSE, STACK_OPEN, UNSUPPORTED_VALIDATOR_OPEN, ends_with_github_api_error_open,
+    is_mergeable_authored, summary_item_len,
 };
 
 /// The fake a request was sent to.
@@ -597,6 +601,7 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
         .chain(expected.match_indices(JS_STACK))
         .chain(expected.match_indices(CONFIG_PLUGIN_ERROR))
         .chain(expected.match_indices(OCTOKIT_ERROR))
+        .chain(expected.match_indices(REDIS_ERROR))
         .filter(|&(at, _)| at >= from)
         .collect();
     placeholders.sort_unstable();
@@ -607,7 +612,7 @@ fn next_error_site(expected: &str, from: usize) -> Option<(usize, usize, SiteEnd
 }
 
 fn site_end(placeholder: &str, before: &str, after: &str) -> Option<SiteEnd> {
-    if placeholder == OCTOKIT_ERROR || placeholder == JS_ERROR {
+    if [OCTOKIT_ERROR, REDIS_ERROR, JS_ERROR].contains(&placeholder) {
         if before.is_empty() && after.is_empty() {
             return Some(SiteEnd::TextEnd);
         }

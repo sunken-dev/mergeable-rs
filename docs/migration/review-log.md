@@ -245,3 +245,8 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Decision 2 C6, pair reviewer's code reading for both BUG-027 crash scenarios: the schedule payload has no issue, so `comment.afterValidate` throws before any request, `handleError` throws unhandled, and Node exits — no write, no concurrent request, no racy read; no tick and `DISABLE_DELAY` set (decision 2 C1).
 - Task review: approved; minors fixed. The coverage gate ran out of memory locally at the report step; it runs in CI from Task 18.
 - REVIEW-LOOP: REQUIRED — 48 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.
+
+## Checkpoint 34a — ioredis ReplyError text at error sites (normalizer)
+- ioredis' "ReplyError: …" (for example WRONGPASS from BUG-001) is library-authored (design §5.4, same class as checkpoint 31a): at every known error site it becomes `<redis-error>`, which matches the port's own one-line message there but never mergeable-authored text. The HttpError masking now shares the same helper; behaviour unchanged.
+- Controller ruling under the pre-approved class; tests written and run red before the code. No committed golden changes (the affected golden is a new Task 14.3 scenario).
+- REVIEW-LOOP: REQUIRED — the Task 6 reviewer reviews the exact set including this entry. Verified to pass `cargo xtask ci` on its own.

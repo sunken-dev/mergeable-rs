@@ -82,6 +82,9 @@ const CONFIG_PLUGIN_TAG: &str = "[@probot/octokit-plugin-config] ";
 /// Placeholder of Octokit's error text (`HttpError: <message> - <documentation_url>`);
 /// see [`crate::compare`].
 pub(crate) const OCTOKIT_ERROR: &str = "<octokit-error>";
+/// Placeholder of ioredis' error text (`ReplyError: <server reply>`); see
+/// [`crate::compare`].
+pub(crate) const REDIS_ERROR: &str = "<redis-error>";
 /// How Probot's response to a webhook whose handler threw starts:
 /// `{"error":"<err.toString()>"}` as compact JSON.
 pub(crate) const HANDLER_ERROR_OPEN: &str = r#"{"error":""#;
@@ -300,6 +303,11 @@ pub const RULES: &[Rule] = &[
         name: "metrics_timing",
         reason: "http_request_duration_seconds bucket counts and _sum in GET /metrics depend on wall-clock request duration; names, labels, bucket boundaries and _count stay compared",
         apply: metrics_timing,
+    },
+    Rule {
+        name: "redis_error",
+        reason: "ioredis' ReplyError text (the Redis server's reply) is library-authored (design section 5.4); masked at the same error sites as octokit_error (e.g. the GitHub API error item of configuration.js:202-205 when the config cache fails)",
+        apply: redis_error,
     },
     Rule {
         name: "format_date_space",
@@ -931,21 +939,35 @@ fn config_plugin_error(observed: &mut Observed, _: &NormalizeCtx) {
 }
 
 fn octokit_error(observed: &mut Observed, _: &NormalizeCtx) {
-    let octokit = |text: &str| is_octokit_error(text).then_some(OCTOKIT_ERROR);
-    rewrite_texts(observed, |text| {
-        let text = mask_one_line_and_or_items(text, octokit);
-        let text = mask_action_error(&text, octokit);
-        let text = mask_github_api_errors(&text, octokit);
-        let text = mask_stack_headers(&text, octokit);
-        mask_error_lines(&mask_bold_descriptions(&text, octokit), octokit)
-    });
-    mask_whole_error_sites(observed, octokit);
+    mask_library_error_sites(observed, "HttpError: ", OCTOKIT_ERROR);
 }
 
-/// Whether `text` is Octokit's one-line `HttpError` text
-/// (`HttpError: <message> - <documentation_url>`).
-fn is_octokit_error(text: &str) -> bool {
-    text.starts_with("HttpError: ") && !text.contains('\n') && !is_mergeable_authored(text)
+fn redis_error(observed: &mut Observed, _: &NormalizeCtx) {
+    mask_library_error_sites(observed, "ReplyError: ", REDIS_ERROR);
+}
+
+/// Replaces one-line library error text (`<class>: <message>`, starting with
+/// `class_prefix`, never mergeable-authored) by `placeholder` at every known
+/// error site: errored descriptions, and/or items, `Error : ` lines, the
+/// internal-error stack header, the action-error comment, GitHub API error
+/// items, Probot's handler-error response and the Invalid Filters summary.
+fn mask_library_error_sites(
+    observed: &mut Observed,
+    class_prefix: &str,
+    placeholder: &'static str,
+) {
+    let library = |text: &str| {
+        (text.starts_with(class_prefix) && !text.contains('\n') && !is_mergeable_authored(text))
+            .then_some(placeholder)
+    };
+    rewrite_texts(observed, |text| {
+        let text = mask_one_line_and_or_items(text, library);
+        let text = mask_action_error(&text, library);
+        let text = mask_github_api_errors(&text, library);
+        let text = mask_stack_headers(&text, library);
+        mask_error_lines(&mask_bold_descriptions(&text, library), library)
+    });
+    mask_whole_error_sites(observed, library);
 }
 
 /// Masks the first line of a fenced stack whose frames are already
@@ -1895,6 +1917,62 @@ mod tests {
             internal_error(&format!("{HTTP_ERROR}\nnot a frame")),
             action_error_comment("HttpError Server Error"),
             "       Error : Error: HttpError: a\n".to_owned(),
+        ] {
+            assert_eq!(text_after_normalize(&kept), kept);
+        }
+    }
+
+    const REDIS_ERROR: &str =
+        "ReplyError: WRONGPASS invalid username-password pair or user is disabled.";
+
+    #[test]
+    fn redis_error_placeholdered_at_every_error_site() {
+        let cases = [
+            (
+                format!(" * :heavy_exclamation_mark: ***{REDIS_ERROR}***\n"),
+                " * :heavy_exclamation_mark: ***<redis-error>***\n".to_owned(),
+            ),
+            (
+                format!(" * :heavy_exclamation_mark: ***Error occurred: \n- {REDIS_ERROR} \n***"),
+                " * :heavy_exclamation_mark: ***Error occurred: \n- <redis-error> \n***".to_owned(),
+            ),
+            (
+                format!("       Error : {REDIS_ERROR}\n"),
+                "       Error : <redis-error>\n".to_owned(),
+            ),
+            (
+                internal_error(&format!(
+                    "{REDIS_ERROR}\n    at f (/app/lib/cache/cache.js:1:1)"
+                )),
+                internal_error("<redis-error><js-stack>"),
+            ),
+            (
+                action_error_comment(REDIS_ERROR),
+                action_error_comment("<redis-error>"),
+            ),
+            (
+                github_api_error_summary(".github/mergeable.yml", "config", REDIS_ERROR),
+                github_api_error_summary(".github/mergeable.yml", "config", "<redis-error>"),
+            ),
+        ];
+        for (raw, masked) in cases {
+            assert_eq!(text_after_normalize(&raw), masked, "{raw}");
+        }
+        assert_eq!(
+            delivery_body_after_normalize(&format!(r#"{{"error":"{REDIS_ERROR}"}}"#)),
+            r#"{"error":"<redis-error>"}"#
+        );
+    }
+
+    #[test]
+    fn redis_error_text_kept_outside_error_sites() {
+        for kept in [
+            format!(" * :x: ***{REDIS_ERROR}***\n"),
+            format!("note: {REDIS_ERROR}"),
+            format!("       Errors : {REDIS_ERROR}\n"),
+            github_api_error_summary(".github/mergeable.yml", "config", "ReplyError WRONGPASS"),
+            github_api_error_summary(".github/mergeable.yml", "config", "Error: ReplyError: x"),
+            action_error_comment(&format!("{REDIS_ERROR}\nmore")),
         ] {
             assert_eq!(text_after_normalize(&kept), kept);
         }

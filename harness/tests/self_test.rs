@@ -997,9 +997,9 @@ fn rule_octokit_error_near_miss_kept() {
     );
 }
 
-#[test]
-fn octokit_error_golden_matches_the_ports_own_message_at_every_site() {
-    const HTTP_ERROR: &str = "HttpError: Server Error - https://docs.github.com/rest";
+/// Asserts that a golden made from library `error` text matches the port's own
+/// message, and not mergeable text, at each of the six text error sites.
+fn assert_library_error_matches_port_message_at_every_site(error: &str) {
     let port = Side::Port { undefined: false };
     let error_line = |error: &str| {
         let mut run = observed();
@@ -1024,7 +1024,7 @@ fn octokit_error_golden_matches_the_ports_own_message_at_every_site() {
         &github_api_error,
     ];
     for (index, site) in sites.iter().enumerate() {
-        let golden = site(HTTP_ERROR);
+        let golden = site(error);
         assert_eq!(
             compare(&golden, &site("GitHub answered 500"), port),
             Ok(()),
@@ -1032,6 +1032,42 @@ fn octokit_error_golden_matches_the_ports_own_message_at_every_site() {
         );
         find_body_diff(&mismatches(&golden, &site("Failed to run the test")));
     }
+}
+
+#[test]
+fn octokit_error_golden_matches_the_ports_own_message_at_every_site() {
+    assert_library_error_matches_port_message_at_every_site(
+        "HttpError: Server Error - https://docs.github.com/rest",
+    );
+}
+
+#[test]
+fn redis_error_golden_matches_the_ports_own_message_at_every_site() {
+    assert_library_error_matches_port_message_at_every_site(
+        "ReplyError: WRONGPASS invalid username-password pair or user is disabled.",
+    );
+}
+
+#[test]
+fn rule_redis_error_near_miss_kept() {
+    let changed = "note: ReplyError: WRONGPASS b";
+    assert_eq!(
+        text_near_miss("note: ReplyError: WRONGPASS a", changed),
+        changed
+    );
+    let golden = github_api_error("ReplyError: WRONGPASS a");
+    assert_eq!(
+        compare(
+            &golden,
+            &github_api_error("ReplyError: NOAUTH b"),
+            Side::Reference
+        ),
+        Ok(())
+    );
+    find_body_diff(&mismatches(
+        &golden,
+        &github_api_error("Failed to run the test"),
+    ));
 }
 
 #[test]
