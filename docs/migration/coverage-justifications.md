@@ -78,3 +78,7 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/settings/settings.js:61 (branch) — a branch arm of resetCache after its first check, for the reason of the 61-62 entry
 - lib/settings/settings.js:63 (branch) — the arms of the head_commit check of resetCache, for the reason of the 61-62 entry
 - lib/settings/settings.js:68-69 (branch) — the SETTINGS_PATH and path-check arms of resetCache, for the reason of the 61-62 entry
+- lib/utils/githubRateLimitEndpoint.js:8 — the `return` of the empty-installationId guard, unreachable for the reason of the 6-7 entry
+- lib/utils/githubRateLimitEndpoint.js:5 (branch) — the arm of the empty-installationId guard, for the reason of the 6-7 entry
+- lib/utils/githubRateLimitEndpoint.js:15 — the `return` of the catch of `probot.auth`, unreachable for the reason of the 13-14 entry
+- lib/utils/githubRateLimitEndpoint.js:12 (branch) — the catch arm of `probot.auth`, for the reason of the 13-14 entry
