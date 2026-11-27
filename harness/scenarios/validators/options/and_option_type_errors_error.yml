@@ -1,0 +1,124 @@
+source:
+  - "code:lib/validators/options_processor/options/lib/andOrProcessor.js#andOrProcessor"
+notes: "The settings check skips 'and', so its items reach the option processors unchecked: begins_with and ends_with with a number match, min and required on the string title, none_of and one_of with a string list each report an error."
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      version: 2
+      mergeable:
+        - when: pull_request.edited
+          validate:
+            - do: title
+              and:
+                - begins_with:
+                    match: 5
+                - ends_with:
+                    match: 5
+                - min:
+                    count: 1
+                - required:
+                    reviewers: ['someone']
+                - none_of: 'x'
+                - one_of: 'x'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: [pr_payload_flow]
+events:
+  - event: pull_request
+    fixture: pr.payload
+expected:
+  requests:
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/pulls/49/files
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  - method: POST
+    path: /repos/shine2lay/MergeableTest/check-runs
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      head_branch: test3
+      head_sha: 9c66d957e026260fb6725c54b631991a54028672
+      name: Mergeable
+      output:
+        summary: Please be patient. We'll get you the results as soon as possible.
+        title: Mergeable is running.
+      started_at: "2024-01-01T00:00:00.000Z"
+      status: in_progress
+  - method: PATCH
+    path: /repos/shine2lay/MergeableTest/check-runs/4
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+      content-type: application/json; charset=utf-8
+    body:
+      completed_at: "2024-01-01T00:00:00.000Z"
+      conclusion: action_required
+      name: Mergeable
+      output:
+        summary: |-
+          ### Status: ERROR
+                Some or All of the validators have returned 'error' status, please check below for details
+                
+                Here are some stats of the run: 
+                1 validations were run. 
+                0 ***PASSED***
+                0 ***FAILED***
+                1 ***ERRORED***
+        text: |-
+          #### :heavy_exclamation_mark: Validator: TITLE
+          Status ERROR
+           * :heavy_exclamation_mark: ***Error occurred: 
+          - Input type invalid, expected string or Array as input 
+          - Input type invalid, expected string or Array as input 
+          - Input type invalid, expected Array as input 
+          - Input type invalid, expected array of string as input 
+          - Failed to run the test because 'none_of' option is not present. Please check README for more information about configuration 
+          - Failed to run the test because 'one_of' option is not present. Please check README for more information about configuration 
+          ***
+                 Input : [WIP] Test3
+                 Settings : ```{"and":[{"begins_with":{"match":5}},{"ends_with":{"match":5}},{"min":{"count":1}},{"required":{"reviewers":["someone"]}},{"none_of":"x"},{"one_of":"x"}]}```
+          <!-- #mergeable-data {"id":4,"eventName":"pull_request","action":"edited"} #mergeable-data -->
+        title: Mergeable found some failed checks!
+      status: completed
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/issues/49/comments
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries:
+  - status: 200
+    body: |
+      ok
+  http: []
+  ordering:
+  - before: 3
+    after: 4

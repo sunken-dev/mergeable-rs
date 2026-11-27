@@ -86,3 +86,19 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/validators/validator.js:38-39 — the base `validate`: every registered validator overrides it
 - lib/validators/validator.js:43-44 — the missing-supportedSettings guard: every registered validator sets supportedSettings in its constructor
 - lib/validators/validator.js:42 (branch) — the throwing arm of that guard, same reason
+- lib/validators/options_processor/gitPattern.js:127 (branch) — arrayify's wrapping arm: parse is only called by parseGitPatten with the array returned by String.split
+- lib/validators/options_processor/gitPattern.js:43-44 — dropping a leading slash of the changed file path: GitHub sends repo-relative file names, which never start with '/' (Task 10.3 review decision, docs/migration/review-log.md:120), so no realistic payload reaches it
+- lib/validators/options_processor/gitPattern.js:42 (branch) — the arm of that check, same reason
+- lib/validators/options_processor/owners.js:60-63 — the arms after the e-mail check: EMAIL_REGEX is a string (owners.js:99), so `EMAIL_REGEX.test(owner)` throws a TypeError for every owner without a leading @ (validators/approvals/owners_email_owner_internal_error)
+- lib/validators/options_processor/owners.js:59 (branch) — the arms of that check, same reason
+- lib/validators/options_processor/teams.js:10 (branch) — the empty-teams return of extractTeamMembers: its only caller (listProcessor.js:26) passes a one-element list
+- lib/validators/options_processor/options/begins_with.js:35-36 — the input type error: every validator passes a string (author, baseRef, contents, description, headRef, lastComment, milestone, title) or an array (approvals, assignee, changeset, label) to its options, and the payload filter, which passes any payload value, does not offer begins_with
+- lib/validators/options_processor/options/begins_with.js:34 (branch) — the arm of that check, same reason
+- lib/validators/options_processor/options/ends_with.js:35-36 — the input type error, for the reason of the begins_with.js:35-36 entry
+- lib/validators/options_processor/options/ends_with.js:34 (branch) — the arm of that check, same reason
+- lib/validators/options_processor/options/jira.js:38-39 — the catch of checkTicketStatus: it throws only when `new JiraApi` throws (line 69), and the jira-client constructor only assigns fields (node_modules/jira-client/lib/jira.js)
+- lib/validators/options_processor/options/jira.js:37 (branch) — the arm of that catch, same reason
+- lib/validators/options_processor/options/jira.js:69-70 — the catch around `new JiraApi`: the constructor does not throw, as above
+- lib/validators/options_processor/options/jira.js:68 (branch) — the arm of that catch, same reason
+- lib/validators/options_processor/options/max.js:22 — the integer input: every validator passes a string or an array to its options (see the begins_with.js:35-36 entry), so `Number.isInteger(input)` is never true
+- lib/validators/options_processor/options/max.js:21 (branch) — the arm of that check, same reason
