@@ -1,0 +1,347 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "description": "Rate limit status for the applicable requester and resource category. Requests\nauthenticated as a user share the user's rate limit across credentials. Requests\nwithout authentication use the requesting IP address. API requests routed through\neither an API hostname or a web hostname can count against the same applicable limit.",
+  "properties": {
+    "rate": {
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "remaining": {
+          "type": "integer"
+        },
+        "reset": {
+          "type": "integer"
+        },
+        "used": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit",
+        "remaining",
+        "reset",
+        "used"
+      ],
+      "title": "Rate Limit",
+      "type": "object"
+    },
+    "resources": {
+      "properties": {
+        "actions_runner_registration": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "code_scanning_autofix": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "code_search": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "copilot_usage_records": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "core": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "dependency_sbom": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "dependency_snapshots": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "graphql": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "integration_manifest": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "scim": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "search": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        },
+        "source_import": {
+          "properties": {
+            "limit": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "reset": {
+              "type": "integer"
+            },
+            "used": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "limit",
+            "remaining",
+            "reset",
+            "used"
+          ],
+          "title": "Rate Limit",
+          "type": "object"
+        }
+      },
+      "required": [
+        "core",
+        "search"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "rate",
+    "resources"
+  ],
+  "title": "Rate Limit Overview",
+  "type": "object",
+  "x-github-breaking-changes": [
+    {
+      "changeset": "remove_rate_limit_rate",
+      "patch": {
+        "properties": {
+          "rate": null
+        },
+        "required": [
+          "resources"
+        ]
+      },
+      "version": "2026-03-10"
+    }
+  ]
+}

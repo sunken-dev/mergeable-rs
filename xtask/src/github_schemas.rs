@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 pub const COMMIT: &str = "36dd877176930e2f62cba7f678b818a7af1dad65";
 
 /// Schema name, operation id and response status.
-pub const SCHEMAS: [(&str, &str, &str); 23] = [
+pub const SCHEMAS: [(&str, &str, &str); 24] = [
     (
         "apps.create-installation-access-token",
         "apps/create-installation-access-token",
@@ -52,6 +52,7 @@ pub const SCHEMAS: [(&str, &str, &str); 23] = [
     ("pulls.list-reviews", "pulls/list-reviews", "200"),
     ("pulls.merge", "pulls/merge", "200"),
     ("pulls.request-reviewers", "pulls/request-reviewers", "201"),
+    ("rate-limit.get", "rate-limit/get", "200"),
     ("repos.compare-commits", "repos/compare-commits", "200"),
     ("repos.get-all-topics", "repos/get-all-topics", "200"),
     ("repos.get-content", "repos/get-content", "200"),
