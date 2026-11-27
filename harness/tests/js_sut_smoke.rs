@@ -203,6 +203,23 @@ async fn relay_counts_the_connections_its_listeners_dropped() {
 
 #[tokio::test]
 #[ignore = "needs docker"]
+async fn relay_accepts_a_burst_of_connections_without_drops() {
+    let listener = harness::observe::bind_fake_listener();
+    let host_port = listener.local_addr().unwrap().port();
+    let _fake = MockServer::builder().listener(listener).start().await;
+    let topology = Topology::start(&[Forward {
+        relay_port: RELAY_GITHUB_PORT,
+        host_port,
+    }])
+    .await;
+
+    connection_burst(&topology, RELAY_GITHUB_PORT, 64).await;
+
+    assert_eq!(topology.relay.listen_drops().await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
 async fn js_sut_ping_through_relay() {
     let topology = Topology::start(&[]).await;
     let response = topology.wait_for_ping().await;

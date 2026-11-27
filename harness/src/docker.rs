@@ -56,6 +56,15 @@ pub const RELAY_PROXY_PORT: u16 = 8083;
 
 const HOST_ALIAS: &str = "host.docker.internal";
 
+/// Accept-queue length of every relay listener. socat's default is 5: a
+/// burst of more concurrent connection attempts than the queue holds (the
+/// SUT opens one connection per concurrent request) gets SYNs dropped, and
+/// the client retries only after its retransmission timeout (1 s), past the
+/// quiescence wait. Linux caps the value at `net.core.somaxconn` (4096
+/// since 5.4); a drop that still happens fails the run
+/// (`RunningSut::verify_relay_accepted`).
+const RELAY_BACKLOG: u32 = 4096;
+
 /// A name fragment unique to this call within the machine.
 #[must_use]
 pub fn run_id() -> String {
@@ -529,12 +538,15 @@ fn relay_script(outbound: &[Forward], sut_ports: &[u16]) -> anyhow::Result<Strin
     for f in outbound {
         let _ = write!(
             script,
-            "socat TCP-LISTEN:{},fork,reuseaddr TCP:{HOST_ALIAS}:{} & ",
+            "socat TCP-LISTEN:{},fork,reuseaddr,backlog={RELAY_BACKLOG} TCP:{HOST_ALIAS}:{} & ",
             f.relay_port, f.host_port
         );
     }
     for p in sut_ports {
-        let _ = write!(script, "socat TCP-LISTEN:{p},fork,reuseaddr TCP:sut:{p} & ");
+        let _ = write!(
+            script,
+            "socat TCP-LISTEN:{p},fork,reuseaddr,backlog={RELAY_BACKLOG} TCP:sut:{p} & "
+        );
     }
     script.push_str("wait");
     Ok(script)
@@ -749,8 +761,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             script,
-            "socat TCP-LISTEN:8080,fork,reuseaddr TCP:host.docker.internal:41000 & \
-             socat TCP-LISTEN:3000,fork,reuseaddr TCP:sut:3000 & wait"
+            "socat TCP-LISTEN:8080,fork,reuseaddr,backlog=4096 TCP:host.docker.internal:41000 & \
+             socat TCP-LISTEN:3000,fork,reuseaddr,backlog=4096 TCP:sut:3000 & wait"
         );
     }
 
