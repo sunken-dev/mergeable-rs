@@ -82,3 +82,7 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 - lib/utils/githubRateLimitEndpoint.js:5 (branch) — the arm of the empty-installationId guard, for the reason of the 6-7 entry
 - lib/utils/githubRateLimitEndpoint.js:15 — the `return` of the catch of `probot.auth`, unreachable for the reason of the 13-14 entry
 - lib/utils/githubRateLimitEndpoint.js:12 (branch) — the catch arm of `probot.auth`, for the reason of the 13-14 entry
+- lib/validators/stale.js:58 (branch) — the `[typeSetting]` fallback: `type` must be an array (stale supportedSettings, checked by Validator.validateSettings) and defaults to one, so `types` is always an array
+- lib/validators/validator.js:38-39 — the base `validate`: every registered validator overrides it
+- lib/validators/validator.js:43-44 — the missing-supportedSettings guard: every registered validator sets supportedSettings in its constructor
+- lib/validators/validator.js:42 (branch) — the throwing arm of that guard, same reason
