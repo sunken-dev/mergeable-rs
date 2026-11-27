@@ -24,11 +24,17 @@ use serde_json::{Map, Value};
 pub const COMMIT: &str = "36dd877176930e2f62cba7f678b818a7af1dad65";
 
 /// Schema name, operation id and response status.
-pub const SCHEMAS: [(&str, &str, &str); 21] = [
+pub const SCHEMAS: [(&str, &str, &str); 23] = [
     (
         "apps.create-installation-access-token",
         "apps/create-installation-access-token",
         "201",
+    ),
+    ("apps.list-installations", "apps/list-installations", "200"),
+    (
+        "apps.list-repos-accessible-to-installation",
+        "apps/list-repos-accessible-to-installation",
+        "200",
     ),
     ("checks.create", "checks/create", "201"),
     ("checks.update", "checks/update", "200"),
@@ -78,9 +84,10 @@ pub const SCHEMAS: [(&str, &str, &str); 21] = [
 
 /// Schema name and key in the `x-webhooks` section of each webhook the payload
 /// fixtures stand for.
-pub const WEBHOOK_SCHEMAS: [(&str, &str); 6] = [
+pub const WEBHOOK_SCHEMAS: [(&str, &str); 7] = [
     ("webhooks.check-run-rerequested", "check-run-rerequested"),
     ("webhooks.check-suite-completed", "check-suite-completed"),
+    ("webhooks.installation-created", "installation-created"),
     ("webhooks.issues-opened", "issues-opened"),
     ("webhooks.pull-request-edited", "pull-request-edited"),
     ("webhooks.push", "push"),

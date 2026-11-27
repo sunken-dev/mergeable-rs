@@ -16,10 +16,15 @@ const DESCRIPTIONS: [&str; 2] = ["ghes-3.23", "api.github.com"];
 
 /// Fixture name and the schema (`schemas/<description>/<schema>.schema.json`)
 /// of the response it stands for. Every fixture has one.
-const SCHEMAS: [(&str, &str); 24] = [
+const SCHEMAS: [(&str, &str); 26] = [
     (
         "apps.create-installation-access-token",
         "apps.create-installation-access-token",
+    ),
+    ("apps.list-installations", "apps.list-installations"),
+    (
+        "apps.list-repos-accessible-to-installation",
+        "apps.list-repos-accessible-to-installation",
     ),
     ("checks.create", "checks.create"),
     ("checks.update", "checks.update"),
@@ -157,10 +162,9 @@ const PR_PAYLOAD_KNOWN_ERRORS: [&str; 4] = [
     "/pull_request/requested_teams/*: \"type\" is a required property",
 ];
 
-#[test]
-fn pr_payload_fails_its_webhook_schema_only_in_the_known_fields() {
-    let payload = read_json(&fixture_dir().join("pr.payload.json"));
-    let found: BTreeSet<String> = schema_errors("webhooks.pull-request-edited", &payload)
+/// The schema errors of `payload` against `schema_name` as `path: message`, array indexes shown as `*`.
+fn error_set(schema_name: &str, payload: &serde_json::Value) -> BTreeSet<String> {
+    schema_errors(schema_name, payload)
         .into_iter()
         .map(|error| {
             let (_, rest) = error.split_once(": ").unwrap();
@@ -177,12 +181,39 @@ fn pr_payload_fails_its_webhook_schema_only_in_the_known_fields() {
                 .collect();
             format!("{}: {message}", path.join("/"))
         })
-        .collect();
-    let known: BTreeSet<String> = PR_PAYLOAD_KNOWN_ERRORS
-        .iter()
-        .map(|e| (*e).to_owned())
-        .collect();
-    assert_eq!(found, known);
+        .collect()
+}
+
+fn known(errors: &[&str]) -> BTreeSet<String> {
+    errors.iter().map(|e| (*e).to_owned()).collect()
+}
+
+#[test]
+fn pr_payload_fails_its_webhook_schema_only_in_the_known_fields() {
+    let payload = read_json(&fixture_dir().join("pr.payload.json"));
+    assert_eq!(
+        error_set("webhooks.pull-request-edited", &payload),
+        known(&PR_PAYLOAD_KNOWN_ERRORS)
+    );
+}
+
+/// Schema errors of the reference's `installation-created.json` (scheduler tests), kept unchanged: its 2018 payload lacks fields and has Unix timestamps.
+const INSTALLATION_PAYLOAD_KNOWN_ERRORS: [&str; 6] = [
+    "/installation: \"app_slug\" is a required property",
+    "/installation: \"suspended_at\" is a required property",
+    "/installation: \"suspended_by\" is a required property",
+    "/installation/created_at: 1525109898 is not of type \"string\"",
+    "/installation/updated_at: 1525109899 is not of type \"string\"",
+    "/repositories/*: \"node_id\" is a required property",
+];
+
+#[test]
+fn installation_payload_fails_its_webhook_schema_only_in_the_known_fields() {
+    let payload = read_json(&fixture_dir().join("installation.payload.json"));
+    assert_eq!(
+        error_set("webhooks.installation-created", &payload),
+        known(&INSTALLATION_PAYLOAD_KNOWN_ERRORS)
+    );
 }
 
 #[test]
@@ -281,7 +312,12 @@ fn list_fixtures_hold_exactly_one_element() {
         .filter(|name| name.contains(".list-"))
     {
         let value = read_json(&github_fixture_dir().join(format!("{name}.json")));
-        assert_eq!(value.as_array().map(Vec::len), Some(1), "{name}");
+        let elements = if name == "apps.list-repos-accessible-to-installation" {
+            &value["repositories"]
+        } else {
+            &value
+        };
+        assert_eq!(elements.as_array().map(Vec::len), Some(1), "{name}");
     }
 }
 

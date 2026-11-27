@@ -1,0 +1,57 @@
+[
+  {
+    "id": 176535,
+    "client_id": "Iv1.8b3c1d5a9e2f4a61",
+    "account": {
+      "login": "shine2lay",
+      "id": 5243508,
+      "node_id": "MDQ6VXNlcjUyNDM1MDg=",
+      "avatar_url": "https://avatars1.githubusercontent.com/u/5243508?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/shine2lay",
+      "html_url": "https://github.com/shine2lay",
+      "followers_url": "https://api.github.com/users/shine2lay/followers",
+      "following_url": "https://api.github.com/users/shine2lay/following{/other_user}",
+      "gists_url": "https://api.github.com/users/shine2lay/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/shine2lay/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/shine2lay/subscriptions",
+      "organizations_url": "https://api.github.com/users/shine2lay/orgs",
+      "repos_url": "https://api.github.com/users/shine2lay/repos",
+      "events_url": "https://api.github.com/users/shine2lay/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/shine2lay/received_events",
+      "type": "User",
+      "site_admin": false
+    },
+    "repository_selection": "selected",
+    "access_tokens_url": "https://api.github.com/app/installations/176535/access_tokens",
+    "repositories_url": "https://api.github.com/installation/repositories",
+    "html_url": "https://github.com/settings/installations/176535",
+    "app_id": 5725,
+    "app_slug": "mergeable",
+    "target_id": 5243508,
+    "target_type": "User",
+    "permissions": {
+      "checks": "write",
+      "contents": "read",
+      "issues": "write",
+      "metadata": "read",
+      "pull_requests": "write",
+      "statuses": "read"
+    },
+    "events": [
+      "issues",
+      "issue_comment",
+      "pull_request",
+      "pull_request_review",
+      "status"
+    ],
+    "created_at": "2019-05-04T19:40:12.000Z",
+    "updated_at": "2019-05-04T19:40:13.000Z",
+    "single_file_name": null,
+    "has_multiple_single_files": false,
+    "single_file_paths": [],
+    "suspended_by": null,
+    "suspended_at": null,
+    "contact_email": null
+  }
+]

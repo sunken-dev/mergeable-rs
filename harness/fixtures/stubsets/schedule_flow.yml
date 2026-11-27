@@ -1,0 +1,16 @@
+# GitHub stubs of the scheduler's listings for the payload fixture pr.payload's
+# world: the app has one installation (176535, user shine2lay) with one
+# repository (shine2lay/MergeableTest). Configuration, settings and the
+# search/comment traffic of a scheduled run differ per scenario.
+- request:
+    method: GET
+    path: /app/installations
+  responses:
+    - status: 200
+      body_fixture: apps.list-installations
+- request:
+    method: GET
+    path: /installation/repositories
+  responses:
+    - status: 200
+      body_fixture: apps.list-repos-accessible-to-installation
