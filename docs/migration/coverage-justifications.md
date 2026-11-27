@@ -27,3 +27,8 @@ V8 writes coverage when the SUT process ends normally or by an unhandled-rejecti
 ## Entries
 
 - lib/validators/approvals.js:152-156 — TeamNotFoundError branch of required.owners: Owner.process never throws it (the membership lookup turns a 404 into "not a member", teams.js getMembershipForUserInOrg), and the branch's return value is destructured as a reviewer list by the caller, so it is dead code
+- scheduler/index.js:21 (branch) — the `options || {}` fallback: lib/mergeable.js always passes `{ interval }`, so the scheduler is never created without options
+- scheduler/index.js:61 (branch) — the random first-run delay `options.interval * Math.random()` (DISABLE_DELAY unset or empty): the delay is a real-time `setTimeout` of a random length up to one interval (setTimeout is not faked, see harness/js-sut/preload.cjs), so a recorded scenario would have a non-deterministic order of runs against ticks; the recorder refuses non-deterministic scenarios. The arm is one line (`delay` is 0 or the product), and the semantics of the variable (any non-empty value disables the delay) are pinned by scheduler/disable_delay_false_disables_delay_pass
+- scheduler/index.js:91 (branch) — `options.filter` for installations: no caller passes a `filter` option (lib/mergeable.js passes only `interval`)
+- scheduler/index.js:108 (branch) — `options.filter` for repositories: no caller passes a `filter` option
+- scheduler/index.js:117-120 — `stop`: the scheduler returns it, but lib/mergeable.js discards the return value of `createScheduler`, so nothing calls it

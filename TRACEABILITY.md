@@ -4,6 +4,8 @@ Each row maps a JS unit test (path relative to `__tests__/unit/`, then `::` and 
 
 Scenarios of the options processors `owners`, `teams` and `assignees` live under `validators/approvals/` (`owners_*`, `required_assignees_*`, `limit_*`) and `validators/author/` (`one_of_*team*`), because those processors are only reachable through the `approvals` and `author` validators.
 
+The row for `scheduler/test.js` carries its path relative to the reference root.
+
 Row labels in the second column:
 
 - scenario ids (comma separated): the scenarios that reproduce the test through a webhook;
@@ -203,26 +205,26 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | validators/age.test.js::checks that days is validated properly | validators/age/created_at_one_hour_fail, validators/age/created_at_two_days_pass, validators/age/created_at_exactly_one_day_pass, validators/age/created_at_one_minute_short_of_one_day_fail, validators/age/created_at_crossing_midnight_fail |
 | validators/age.test.js::that updated_at option is working | validators/age/updated_at_one_hour_fail, validators/age/updated_at_two_days_pass |
 | validators/age.test.js::that message option works properly | validators/age/created_at_message_fail |
-| validators/stale.test.js::will set the issues and pulls appropriately when both types are specified | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set the issues and pulls appropriately when no type is set | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: true) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: false) | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set label matches and ignores correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set label matches correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set label ignores correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will not add any label queries when no label is specified in match settings | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set the issues and pulls even when unsupported type is set | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set the issues and pulls correctly when type is issue only | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::will set the issues and pulls correctly when type is pull_request only | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::time_zone option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::days_of_week option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
-| validators/stale.test.js::hours_between option works correctly | deferred: observable only via schedule.repository (scheduler tick) — Task 14 |
+| validators/stale.test.js::will set the issues and pulls appropriately when both types are specified | validators/stale/both_types_no_type_query_pass |
+| validators/stale.test.js::will set the issues and pulls appropriately when no type is set | validators/stale/no_type_or_label_set_pass |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: true) | validators/stale/metadata_drafts_true_milestones_true_projects_true_pass |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: true) | validators/stale/metadata_drafts_false_milestones_true_projects_true_pass |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: true) | validators/stale/metadata_drafts_true_milestones_false_projects_true_pass |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: true, projects: false) | validators/stale/metadata_drafts_true_milestones_true_projects_false_pass |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: true) | validators/stale/metadata_drafts_false_milestones_false_projects_true_pass |
+| validators/stale.test.js::will set %s correctly (draft: true, milestones: false, projects: false) | validators/stale/metadata_drafts_true_milestones_false_projects_false_pass |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: true, projects: false) | validators/stale/metadata_drafts_false_milestones_true_projects_false_pass |
+| validators/stale.test.js::will set %s correctly (draft: false, milestones: false, projects: false) | validators/stale/metadata_drafts_false_milestones_false_projects_false_pass |
+| validators/stale.test.js::will set label matches and ignores correctly | validators/stale/label_match_and_ignore_pass |
+| validators/stale.test.js::will set label matches correctly | validators/stale/label_match_pass |
+| validators/stale.test.js::will set label ignores correctly | validators/stale/label_ignore_pass |
+| validators/stale.test.js::will not add any label queries when no label is specified in match settings | validators/stale/no_type_or_label_set_pass |
+| validators/stale.test.js::will set the issues and pulls even when unsupported type is set | validators/stale/unsupported_types_ignored_pass |
+| validators/stale.test.js::will set the issues and pulls correctly when type is issue only | validators/stale/type_issues_only_pass |
+| validators/stale.test.js::will set the issues and pulls correctly when type is pull_request only | validators/stale/type_pull_request_only_pass |
+| validators/stale.test.js::time_zone option works correctly | validators/stale/time_zone_option_pass |
+| validators/stale.test.js::days_of_week option works correctly | validators/stale/days_of_week_option_pass |
+| validators/stale.test.js::hours_between option works correctly | validators/stale/hours_between_option_pass |
 | validators/lastComment.test.js::validate returns correctly | validators/lastComment/must_exclude_last_comment_match_fail, validators/lastComment/must_exclude_other_comments_pass |
 | validators/lastComment.test.js::validate applies user exclusions correctly | validators/lastComment/none_of_excluded_author_pass, validators/lastComment/none_of_excluded_bot_pass, validators/lastComment/none_of_no_match_pass, validators/lastComment/none_of_other_author_fail |
 | validators/lastComment.test.js::validate applies bot exclusions correctly | validators/lastComment/no_bots_true_bot_comment_pass, validators/lastComment/no_bots_true_human_comment_fail, validators/lastComment/no_bots_true_no_match_pass |
@@ -423,32 +425,32 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/comment.test.js::check that comment is called for pull_request events | actions/comment/pull_request_event_creates_comment_pass |
 | actions/comment.test.js::check that comment is called for issues events | actions/comment/issues_event_creates_comment_pass |
 | actions/comment.test.js::check that comment is called for issue_comment events | actions/comment/issue_comment_event_creates_comment_pass |
-| actions/comment.test.js::check that comment is called for schedule events | deferred: the schedule event is observable through the scheduler's comments — Task 14 |
+| actions/comment.test.js::check that comment is called for schedule events | actions/comment/schedule_event_creates_comment_pass |
 | actions/comment.test.js::check that comment created when afterValidate is called with proper parameter | actions/comment/pull_request_event_creates_comment_pass, actions/comment/post_failure_crash |
-| actions/comment.test.js::that comment is created three times when result contain three issues found to be acted on | deferred: three comments on the issues a scheduled run found — Task 14 |
+| actions/comment.test.js::that comment is created three times when result contain three issues found to be acted on | actions/comment/schedule_three_issues_three_comments_pass |
 | actions/comment.test.js::check that old comments from Mergeable are deleted if they exists | actions/comment/old_bot_comment_deleted_pass |
 | actions/comment.test.js::check that old comments checks toLowerCase of the Bot name | actions/comment/old_bot_comment_lowercase_login_deleted_pass, actions/comment/app_name_env_changes_bot_login_pass |
 | actions/comment.test.js::error handling includes removing old error comments and creating new error comment | actions/comment/error_comment_replaces_old_error_comment_fail |
 | actions/comment.test.js::remove error comments only remove comments that includes "error"  | actions/comment/success_removes_old_error_comments_pass |
 | actions/comment.test.js::check that leave_old_comment option works | actions/comment/leave_old_comment_keeps_bot_comments_pass |
-| actions/comment.test.js::remove Error comment fail gracefully if payload does not exists | deferred: only a schedule event reaches removeErrorComments without an issue or pull request payload object (context.payload.schedule is undefined) — Task 14 |
+| actions/comment.test.js::remove Error comment fail gracefully if payload does not exists | actions/comment/schedule_event_skips_error_comment_cleanup_pass |
 | actions/comment.test.js::special annotations are replaced | actions/comment/special_annotations_replaced_pass |
 | actions/action.test.js::Returns correctly with one supported event | actions/action/checks_listed_action_supported_pass, actions/action/comment_pull_request_review_unsupported_pass, validators/validator/event_exact_list_unsupported_action_closed |
 | actions/action.test.js::Returns correctly with more than one supported event | actions/action/comment_wildcard_pull_request_labeled_pass, actions/action/comment_pull_request_review_unsupported_pass, validators/validator/event_exact_list_unsupported_action_closed |
 | actions/action.test.js::Returns correctly with a wildcard in the event name | actions/action/comment_wildcard_pull_request_labeled_pass, actions/action/comment_pull_request_review_unsupported_pass |
-| actions/action.test.js::Returns an item when there is no validation defined | deferred: schedule events are driven by the scheduler — Task 14 |
-| actions/action.test.js::Returns correct items when there is validation and the event is schedule | deferred: schedule events are driven by the scheduler (comments on the issues of a scheduled run) — Task 14 |
+| actions/action.test.js::Returns an item when there is no validation defined | actions/action/schedule_without_validation_crash (BUG-027) |
+| actions/action.test.js::Returns correct items when there is validation and the event is schedule | actions/action/schedule_without_schedule_result_crash (BUG-027), actions/comment/schedule_three_issues_three_comments_pass |
 | actions/action.test.js::when event is not schedule | actions/action/get_actionables_pull_request_comment_pass |
 | actions/action.test.js::Extracts event properties from pull_request correctly | actions/action/event_attributes_pull_request_pass |
 | actions/action.test.js::Extracts event properties from issues correctly | actions/action/event_attributes_issues_pass |
-| actions/action.test.js::Defaults event properties on schedule event | deferred: schedule events are driven by the scheduler (@action, @repository and @sender render empty) — Task 14 |
+| actions/action.test.js::Defaults event properties on schedule event | actions/action/schedule_event_annotations_render_empty_pass |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::does not affect input if no special annotations are found | actions/annotations/no_annotation_unchanged |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the beginning of string works properly | actions/annotations/at_start_of_text_replaced |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::escape character works properly | actions/annotations/escaped_annotation_kept |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::special annotation at the end of string works properly | actions/annotations/at_end_of_text_replaced |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::@@annotation is replaced, prepending @ remains | actions/annotations/double_at_prefix_kept |
 | actions/lib/searchAndReplaceSpecialAnnotation.test.js::replaces special annotation anywhere in the text | actions/annotations/inside_word_replaced |
-| actions/labels.test.js::check that close is called for %s events | actions/labels/add_appends_to_existing_pass, actions/labels/add_issues_event_pass, actions/labels/add_issue_comment_event_pass (pull_request, issues, issue_comment); schedule: deferred: schedule events are driven by the scheduler — Task 14; undefined: not observable: a delivered webhook always has an event name |
+| actions/labels.test.js::check that close is called for %s events | actions/labels/add_appends_to_existing_pass, actions/labels/add_issues_event_pass, actions/labels/add_issue_comment_event_pass (pull_request, issues, issue_comment); schedule: actions/labels/schedule_event_add_pass; undefined: not observable: a delivered webhook always has an event name |
 | actions/labels.test.js::check that replace replaces existing labels | actions/labels/replace_replaces_existing_pass |
 | actions/labels.test.js::check that add appends to existing labels | actions/labels/add_appends_to_existing_pass |
 | actions/labels.test.js::check that delete removes from existing labels | actions/labels/delete_removes_from_existing_pass, actions/labels/special_characters_in_names_pass |
@@ -459,16 +461,16 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | actions/labels.test.js::check that labels setting defaults to add mode | actions/labels/labels_default_mode_add_pass |
 | actions/labels.test.js::check that set mode works | actions/labels/labels_mode_replace_pass |
 | actions/labels.test.js::check that delete mode works | actions/labels/labels_mode_delete_glob_pass |
-| actions/labels.test.js::check that issues from scheduler are labelled | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
-| actions/labels.test.js::check that labels from scheduler are deleted | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
-| actions/labels.test.js::check that labels from scheduler are set | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/labels.test.js::check that issues from scheduler are labelled | actions/labels/schedule_issues_labeled_pass |
+| actions/labels.test.js::check that labels from scheduler are deleted | actions/labels/schedule_labels_deleted_pass |
+| actions/labels.test.js::check that labels from scheduler are set | actions/labels/schedule_labels_set_pass |
 | actions/assign.test.js::check that assign is called for %s events | actions/assign/empty_assignees_pull_request_pass, actions/assign/empty_assignees_issues_pass, actions/assign/empty_assignees_issue_comment_pass (pull_request, issues, issue_comment); undefined: not observable: a delivered webhook always has an event name |
 | actions/assign.test.js::check that assignees are added when afterValidate is called with proper parameter | actions/assign/assignees_added_pass |
 | actions/assign.test.js::check that creator is added when assignee is @author or @sender or @bot | actions/assign/annotations_author_sender_bot_pass |
 | actions/assign.test.js::check only authorized users are added as assignee  | actions/assign/only_authorized_assignees_pass, actions/assign/no_authorized_assignees_pass, actions/assign/check_user_special_characters_encoded |
-| actions/close.test.js::check that close is called for %s events | actions/close/pull_request_closed_pass, actions/close/issues_event_closed_pass, actions/close/issue_comment_event_closed_pass (pull_request, issues, issue_comment); schedule: deferred: schedule events are driven by the scheduler — Task 14; undefined: not observable: a delivered webhook always has an event name |
+| actions/close.test.js::check that close is called for %s events | actions/close/pull_request_closed_pass, actions/close/issues_event_closed_pass, actions/close/issue_comment_event_closed_pass (pull_request, issues, issue_comment); schedule: actions/close/schedule_event_closed_pass; undefined: not observable: a delivered webhook always has an event name |
 | actions/close.test.js::check that issue is closed | actions/close/pull_request_closed_pass, actions/close/write_failure_crash (BUG-012) |
-| actions/close.test.js::check that issues from scheduler are closed | deferred: schedule events are driven by the scheduler (labels/issues of a scheduled run) — Task 14 |
+| actions/close.test.js::check that issues from scheduler are closed | actions/close/schedule_three_issues_closed_pass |
 | actions/request_review.test.js::check that user is requested a review if user is an collaborator | actions/request_review/collaborator_requested_pass, actions/request_review/request_rejected_swallowed_pass |
 | actions/request_review.test.js::check that author is removed from list of reviewer to request | actions/request_review/author_removed_pass |
 | actions/request_review.test.js::that requested Reviewers are not requested again | actions/request_review/already_requested_not_requested_again_pass |
@@ -510,10 +512,10 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | configuration/configuration.test.js::that instanceWithContext returns the right Configuration | configuration/v1/flat_config_default_pull_request_validators_fail |
 | configuration/configuration.test.js::that instanceWithContext returns the right Configuration (pull_requests) | configuration/v1/pull_requests_node_pull_request_and_review_events_pass |
 | configuration/configuration.test.js::that instanceWithContext returns the right Configuration (issues) | configuration/v1/issues_node_fail_posts_default_issue_comment_fail, configuration/v1/issues_node_pass_posts_nothing_pass |
-| configuration/configuration.test.js::that instanceWithContext loads the configuration for stale correctly when specified for pull_requests and issues separately | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/configuration.test.js::that instanceWithContext loads the configuration for stale correctly when specified for pull_requests and issues separately | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rule: configuration/v1/stale_pull_requests_and_issues_messages_schedule_error (BUG-026) |
 | configuration/configuration.test.js::that instanceWithContext return error if mergeable.yml is not found | configuration/errors/no_yml_no_config_file_found |
 | configuration/configuration.test.js::that instanceWithContext return error if mergeable.yml is not found on PRs | configuration/head_branch_config_missing_error (BUG-021) |
-| configuration/configuration.test.js::that if pass, fail or error is undefined in v2 config, the config will not break | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/configuration.test.js::that if pass, fail or error is undefined in v2 config, the config will not break | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rule: configuration/v1/stale_issues_only_schedule_error (BUG-026) |
 | configuration/configuration.test.js::that fetchConfigFile returns the right Configuration depending on USE_CONFIG_FROM_PULL_REQUEST env | configuration/fetch/env_use_config_from_pull_request_false_is_ignored_fail (BUG-016), configuration/fetch/settings_use_config_from_pull_request_false_reads_default_branch_fail |
 | configuration/configuration.test.js::that env USE_ORG_AS_DEFAULT_CONFIG correctly use org-wide config | configuration/org_default/env_use_org_as_default_config_true_merges_organization_config_fail, configuration/org_default/org_default_config_merged_with_repository_config_fail, configuration/org_default/org_default_disabled_uses_repository_config_only_fail |
 | configuration/transformers/v1Config.test.js::no_empty using simple config  | configuration/v1/description_no_empty_simple_fail |
@@ -521,9 +523,9 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | configuration/transformers/v1Config.test.js::no-empty using simple config  | configuration/v1/description_no_dash_empty_simple_fail |
 | configuration/transformers/v1Config.test.js::no-empty using advanced config  | configuration/v1/description_no_dash_empty_advanced_fail |
 | configuration/transformers/v1Config.test.js::No stale configuration | configuration/v1/pull_requests_title_default_checks_pass |
-| configuration/transformers/v1Config.test.js::Configuration in pulls only. | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
-| configuration/transformers/v1Config.test.js::Configuration in issues only | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
-| configuration/transformers/v1Config.test.js::Configuration in both pull and issues | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rules themselves: deferred: only the scheduler runs them — Task 14 |
+| configuration/transformers/v1Config.test.js::Configuration in pulls only. | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rule: configuration/v1/stale_pull_requests_only_schedule_error (BUG-026) |
+| configuration/transformers/v1Config.test.js::Configuration in issues only | configuration/v1/stale_in_issues_only_pull_request_event_runs_nothing; the schedule.repository rule: configuration/v1/stale_issues_only_schedule_error (BUG-026) |
+| configuration/transformers/v1Config.test.js::Configuration in both pull and issues | configuration/v1/stale_with_pull_requests_validators_pull_request_event_pass; the schedule.repository rule: configuration/v1/stale_pull_requests_and_issues_default_message_schedule_error (BUG-026) |
 | configuration/transformers/v1Config.test.js::check that proper format is returned, including default pass, fail and error | configuration/v1/pull_requests_title_default_checks_error, configuration/v1/pull_requests_title_default_checks_fail, configuration/v1/pull_requests_title_default_checks_pass |
 | configuration/transformers/v1Config.test.js::checks that the content is tranformed correctly | configuration/v1/pull_requests_title_default_checks_fail |
 | configuration/transformers/v1Config.test.js::check all the simple config is transformed accurately | configuration/v1/issues_node_fail_posts_default_issue_comment_fail, configuration/v1/simple_config_pull_requests_with_exclude_and_issues_fail |
@@ -637,8 +639,9 @@ Filter outcomes are observed by status only: a filter with status pass or error 
 | interceptors/push.test.js::context is not modified if pre conditions are not met | interceptors/push/config_not_touched_runs_nothing, interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing (BUG-017) |
 | interceptors/push.test.js::call processWorkflow with modified context | interceptors/push/config_modified_does_not_list_pull_requests_runs_nothing (BUG-017: JS never lists the pull requests, so processWorkflow is not called per pull request); the config cache effect of the push: configuration/cache/config_cache_push_adding_config_refetches_fail |
 | interceptors/push.test.js::do nothing if `head_commit` property is null | interceptors/push/head_commit_null_runs_nothing |
-| mergeable.test.js::starting in dev mode and flexed correctly | deferred: the scheduler interval of 2000 ms in development mode is visible only through the scheduler's repeated runs; that flex() is called once is internal — Task 14 |
-| mergeable.test.js::starting in production mode and flexed correctly | deferred: the scheduler interval of one hour in production mode is visible only through the scheduler's repeated runs; that flex() receives the robot is internal — Task 14 |
+| mergeable.test.js::starting in dev mode and flexed correctly | scheduler/interval_development_2000ms_pass; that flex() is called once is not observable: an internal call count of a jest mock |
+| mergeable.test.js::starting in production mode and flexed correctly | scheduler/interval_production_hourly_pass, scheduler/node_env_not_exactly_development_hourly_pass; that flex() receives the robot is not observable: an internal call argument of a jest mock |
 | metaData.test.js::#deserialize | mergeable/meta_data_with_spaces_is_deserialized_fail, interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail |
 | metaData.test.js::#serialize | the serialized meta data is the last line of every check run text: interceptors/check_rerun/rerequested_unlabeled_action_from_meta_data_fail, interceptors/check_rerun/rerequested_reruns_stored_event_and_action_fail |
 | metaData.test.js::#exists | not observable: MetaData.exists has no caller in lib/ |
+| scheduler/test.js::Schedules intervals for a repository gets a page of repositories | scheduler/installation_created_schedules_repositories_pass, scheduler/installations_paginated_repository_scheduled_once_pass, scheduler/repositories_paginated_each_scheduled_pass, scheduler/first_run_at_startup_disable_delay_true_pass, scheduler/installation_repositories_added_schedules_new_repository_pass |

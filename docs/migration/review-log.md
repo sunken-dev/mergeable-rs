@@ -238,3 +238,10 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Crash rule refined: a crashing scenario is refused only after a tick or with the scheduler on without `DISABLE_DELAY` (decision 2 C1).
 - `record --check` over 719 scenarios unchanged. A delivery answered 202 "still processing" (Probot's 9 s handler timeout, seen once under `--jobs 6`) is now a harness error in record and check mode, so machine load cannot become a golden (pair reviewer MAJOR); Task 18 sets the CI job count.
 - REVIEW-LOOP: REQUIRED — recording, topology and normalization; the Task 7 reviewer reviews the exact set including this entry.
+
+## Checkpoint 33 — Task 14.2: scheduler, stale and schedule-deferred scenarios
+- Fixtures committed separately (data only). 48 scenarios: the scheduler (installation listing, pagination, development 2 s interval boundary, `DISABLE_DELAY` value classes), 19 stale cases, the schedule cases of the comment, action, labels and close actions, and v1 stale configs. All 39 rows deferred to Task 14 are resolved; the random first-run delay is a coverage justification.
+- JS bugs: BUG-026 (v1 `stale` never runs: `type` becomes a string), BUG-027 (a schedule rule without a result and a comment/labels/close action ends the process), BUG-028 (`DISABLE_DELAY=false` disables the delay), BUG-029 (`IGNORED_ACCOUNTS`, undocumented, is not applied on `installation.created`).
+- Decision 2 C6, pair reviewer's code reading for both BUG-027 crash scenarios: the schedule payload has no issue, so `comment.afterValidate` throws before any request, `handleError` throws unhandled, and Node exits — no write, no concurrent request, no racy read; no tick and `DISABLE_DELAY` set (decision 2 C1).
+- Task review: approved; minors fixed. The coverage gate ran out of memory locally at the report step; it runs in CI from Task 18.
+- REVIEW-LOOP: REQUIRED — 48 goldens including two crash goldens; the task reviewer confirms the staged set including this entry.

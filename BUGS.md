@@ -229,3 +229,39 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): when the milestone validator's deep validation reads an issue the pull request closes (`closes #1`) and GitHub answers 404 (deleted, or a number in another repository), `getIssues` swallows the 404 and returns undefined; `checkIfIssueHaveProperty` then reads `.data` of undefined and throws a TypeError. The check run ends with the validator "INTERNAL ERROR" (V8 text, masked) instead of a failed milestone check. Other errors are rethrown (github/api/get_issues_error_rethrown).
 - Expected per docs: `docs/validators/milestone.rst` describes deep validation of closed issues; a missing issue is not described, and the intent of swallowing the 404 is to skip it.
 - Status: preserved (phase 2)
+
+## BUG-026: the stale node of a v1 configuration never runs
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/configuration/transformers/v1Config.js:62-75 (`processStale` writes `type: type`, the string `issues` or `pull_request`), reference/mergeable/lib/validators/stale.js:25 (`type: 'array'`), reference/mergeable/lib/validators/validator.js:84-99 (`validateSettings`)
+- Scenario(s): configuration/v1/stale_pull_requests_only_schedule_error, configuration/v1/stale_issues_only_schedule_error, configuration/v1/stale_pull_requests_and_issues_default_message_schedule_error, configuration/v1/stale_pull_requests_and_issues_messages_schedule_error
+- Behaviour (JS 2.17.3): a v1 configuration with `issues.stale` or `pull_requests.stale` is transformed into a `schedule.repository` rule whose stale validator has `type` set to a string. The stale validator declares `type` as an array, so `validateSettings` rejects the setting and the validator returns an error result. The transformed rule has a pass action only, so nothing reacts to the error: the scheduled run reads the configuration and stops. It never searches and never posts the stale message. The v2 form (`type: [issues]`) works (validators/stale/type_issues_only_pass). The JS unit tests (`Configuration in pulls only.`, `Configuration in issues only`, `Configuration in both pull and issues`) only assert the transformed `type` string and never run the validator.
+- Expected per docs: the v1 stale node is not documented in the reference docs; the transformer and its tests show the intent (a stale rule per type that comments the message).
+- Status: preserved (phase 2)
+
+## BUG-027: a scheduled rule without a schedule result ends the process when an action targets it
+
+- Kind: behaviour
+- Found in: reference/mergeable/lib/actions/action.js:57-68 (`getActionables` falls back to `getPayload(context)`, which is `context.payload.schedule`, undefined, when the first validation suite has no `schedule`), reference/mergeable/lib/actions/comment.js:38 (`handleError` reads `.number` of undefined), reference/mergeable/lib/flex/lib/processWorkflow.js:158 (`handleError` is neither awaited nor caught)
+- Scenario(s): actions/action/schedule_without_validation_crash, actions/action/schedule_without_schedule_result_crash
+- Behaviour (JS 2.17.3): a stale validator that fails its time constraint (or any `schedule.repository` rule without validators or whose validator returns no `schedule` result) leaves `getActionables` with the single undefined payload. A comment, labels or close action then throws a TypeError on `issue.number` (recorded for comment and from reading the code for labels and close); processWorkflow's catch calls `comment.handleError`, which throws again outside any handler, and the unhandled rejection ends the Node 20 process (exit code 1). The JS unit tests (`Returns an item when there is no validation defined`, `Returns correct items when there is validation and the event is schedule`) assert exactly that one-element list. A pass action behind a stale validator that fails its time constraint is never reached; the crash needs a fail action (or empty validators with a pass action), for example `fail: [{do: comment}]`.
+- Expected per docs: `docs/validators/stale.rst` and `docs/recipes.rst` describe stale actions on the found items only; a failing time constraint is not described as stopping the app.
+- Status: preserved (phase 2)
+
+## BUG-028: any non-empty DISABLE_DELAY disables the scheduler's first-run delay, "false" included
+
+- Kind: behaviour
+- Found in: reference/mergeable/scheduler/index.js:16 (`delay: !process.env.DISABLE_DELAY`)
+- Scenario(s): scheduler/disable_delay_false_disables_delay_pass (value `true`, the intended one: every other scheduler scenario)
+- Behaviour (JS 2.17.3): environment variables are strings, so `DISABLE_DELAY=false` (or `0`) is truthy and the delay is switched off exactly as with `true`: the first schedule.repository run of each repository happens at once instead of after a random delay of up to one interval. Only an unset or empty variable keeps the delay. The scenario shows the first run at startup with DISABLE_DELAY=false.
+- Expected per docs: DISABLE_DELAY is not documented in the reference docs; other boolean variables of the app compare against the string `true` (`ENABLE_METRICS_ENDPOINT`, `MERGEABLE_SCHEDULER`).
+- Status: preserved (phase 2)
+
+## BUG-029: IGNORED_ACCOUNTS is applied at startup and on installation_repositories.added but not on installation.created
+
+- Kind: behaviour
+- Found in: reference/mergeable/scheduler/index.js:44-48 (`setupInstallation` skips ignored accounts) against reference/mergeable/scheduler/index.js:25-31 (the `installation.created` handler calls `eachRepository` and `schedule` directly)
+- Scenario(s): scheduler/ignored_accounts_not_applied_to_installation_created_pass (the skipped case: scheduler/ignored_accounts_skip_installation_pass)
+- Behaviour (JS 2.17.3): with `IGNORED_ACCOUNTS=octocat` the installation of that account is skipped at startup (no repository listing), but a later `installation.created` delivery for the same account lists its repositories and schedules them, so their stale runs happen.
+- Expected per docs: `IGNORED_ACCOUNTS` is not documented (not in reference/mergeable/docs or .env.template); the check in `setupInstallation` shows the intent that no run happens for an ignored account.
+- Status: preserved (phase 2)

@@ -1,0 +1,61 @@
+source:
+  - "js:__tests__/unit/configuration/transformers/v1Config.test.js::Configuration in issues only"
+  - "js:__tests__/unit/configuration/configuration.test.js::that if pass, fail or error is undefined in v2 config, the config will not break"
+notes: "Only issues.stale: the transformed rule has a pass action only (no fail or error), and the config does not break. The transformed rule passes type as a string, the stale validator requires an array, so the validator errors, the rule has no error action and the run makes no search and posts nothing (BUG-026). The stubs of a search and of comments are left out on purpose: any such request fails the run."
+bugs: ["BUG-026"]
+env:
+  MERGEABLE_SCHEDULER: "true"
+  DISABLE_DELAY: "true"
+files:
+  - repo: shine2lay/MergeableTest
+    path: .github/mergeable.yml
+    content: |
+      mergeable:
+        issues:
+          stale:
+            days: 20
+            message: 'This is issue is stale. Please follow up!'
+  - repo: shine2lay/.github
+    path: .github/mergeable.settings.yml
+    content: |
+      version: 1
+      mergeable:
+        use_config_from_pull_request: true
+        use_config_cache: false
+        use_org_as_default_config: false
+presets: ["schedule_flow"]
+expected:
+  requests:
+  - method: GET
+    path: /app/installations
+    query:
+      per_page:
+      - "100"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: bearer <app-jwt>
+  - method: GET
+    path: /installation/repositories
+    query:
+      per_page:
+      - "100"
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/.github/contents/.github%2Fmergeable.settings.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:176535>
+  - method: GET
+    path: /repos/shine2lay/MergeableTest/contents/.github%2Fmergeable.yml
+    query: {}
+    headers:
+      accept: application/vnd.github.v3.raw
+      authorization: token <installation-token:176535>
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http: []
+  ordering: []
