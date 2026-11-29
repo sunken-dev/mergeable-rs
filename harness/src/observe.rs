@@ -808,6 +808,50 @@ web:
         assert!(FAKE_PORT_RANGE.contains(&address.port()));
     }
 
+    /// The canonical forms listed in `normalize.rs`, and what they keep.
+    #[tokio::test]
+    async fn requests_are_recorded_in_the_listed_canonical_forms() {
+        let fakes = Fakes::start(&scenario_from_yaml("{}")).await;
+        let base = fakes.web.base(HostView::Local);
+        let client = reqwest::Client::new();
+        let send = |query: &str, body: &str, accept: &[&str]| {
+            let mut request = client.post(format!("{base}/p?{query}"));
+            for value in accept {
+                request = request.header("Accept", *value);
+            }
+            request.body(body.to_owned()).send()
+        };
+        for (query, body, accept) in [
+            (
+                "q=a+b&q=%2F&z=1&flag",
+                r#"{ "b": 1, "a": 0, "a": "\u0041" }"#,
+                &["x", "y"][..],
+            ),
+            ("z=1&q=a%20b&q=/&flag=", r#"{"a":"A","b":1}"#, &["x, y"]),
+            ("q=/&q=a+b", r#""x""#, &[]),
+            ("", "x", &[]),
+            ("", "1", &[]),
+            ("", "1.0", &[]),
+        ] {
+            send(query, body, accept).await.unwrap();
+        }
+        let recorded = fakes.web.recorded().await;
+        assert_eq!(recorded[0].query, recorded[1].query, "query-decoding");
+        assert_eq!(recorded[0].query["q"], ["a b", "/"]);
+        assert_ne!(
+            recorded[0].query, recorded[2].query,
+            "value order of one name"
+        );
+        assert_eq!(recorded[0].headers["accept"], "x, y", "header-joining");
+        assert_eq!(recorded[0].headers["accept"], recorded[1].headers["accept"]);
+        assert_eq!(recorded[0].body, recorded[1].body, "body-json-parsing");
+        assert_eq!(
+            recorded[2].body, recorded[3].body,
+            "a JSON string and its text"
+        );
+        assert_ne!(recorded[4].body, recorded[5].body, "1 and 1.0");
+    }
+
     #[tokio::test]
     async fn fakes_listen_in_the_harness_port_range() {
         let fakes = Fakes::start(&scenario_from_yaml("{}")).await;

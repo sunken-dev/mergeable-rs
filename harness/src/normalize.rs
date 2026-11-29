@@ -3,6 +3,38 @@
 //! Every masking or rewriting step is one entry of [`RULES`], with the reason it
 //! is needed (design sections 5.3 and 5.4). Anything no rule touches is compared
 //! verbatim: in particular timestamps, because both SUTs read the injected clock.
+//!
+//! # Canonical forms of the observation
+//!
+//! Before any rule runs, the fakes record a request in a parsed form
+//! (`crate::observe`, `Handler::record`). These three canonicalizations are not
+//! [`RULES`] entries and have no near-miss test of their own; the test
+//! `observe::tests::requests_are_recorded_in_the_listed_canonical_forms` pins
+//! each one.
+//!
+//! - **query-decoding** (`query_values`): the query string is parsed as
+//!   `application/x-www-form-urlencoded` into a map from name to the list of its
+//!   values. Reason: the query is compared as data, as Octokit and the port
+//!   build it from parameters. It hides how a value is encoded (`+`, `%20` and
+//!   `%2F` read as space, space and `/`), the order of differently named
+//!   parameters, and `flag` versus `flag=`; invalid UTF-8 after decoding is
+//!   replaced lossily. It cannot hide a different value, name, number of
+//!   repeats, or the order of the values of one name. The path is not decoded
+//!   (decision 1).
+//! - **header-joining**: header names are lowercase (HTTP), and a header sent
+//!   on several lines is recorded as one value joined with `, ` in arrival
+//!   order. Reason: HTTP treats the two forms as the same header. It hides
+//!   whether a kept header (`accept`, `authorization`, `content-type`) came
+//!   as one line or several; it cannot hide a different value or value order.
+//! - **body-json-parsing** (`parse_body`): a non-empty body that parses as
+//!   JSON is recorded as the JSON value, whatever its `content-type` (which is
+//!   compared on its own); any other body as its text, decoded lossily. Reason:
+//!   two serializations of the same JSON are the same request to GitHub, Jira
+//!   or the web host. It hides whitespace, object key order, escape forms
+//!   (`"\u0041"` is `"A"`), duplicate keys (the last one wins) and the
+//!   difference between the JSON string `"x"` and the text `x`. It cannot hide
+//!   a different value, type (`1` and `1.0` stay different), structure, or
+//!   array order.
 
 use std::sync::LazyLock;
 
