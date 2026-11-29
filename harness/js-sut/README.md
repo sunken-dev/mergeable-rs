@@ -35,7 +35,14 @@ Node 20) as the system under test for the behaviour harness. Build it with
   Consequence for goldens (retry differences are out of scope per design §2):
   the production app recovers from a failed request that a later attempt
   answers successfully. `@octokit/plugin-retry` 6.0.1 retries up to 3 times
-  on any status >= 400 except 400, 401, 403, 404, 422 and 451; Probot's
+  on any status >= 400 except 400, 401, 403, 404, 422 and 451 (checked in
+  image `mergeable-js-sut:6f55264`, offline: the only copy,
+  `/app/node_modules/@octokit/plugin-retry`, has version 6.0.1, its
+  `dist-node/index.js` sets `doNotRetry: [400, 401, 403, 404, 422, 451]`
+  and `retries: 3` at lines 91-92 and retries when
+  `error.status >= 400 && !state.doNotRetry.includes(error.status)` at line
+  44, and no other file under `/app/node_modules` or `/app/lib` sets
+  `doNotRetry`; Probot is 13.0.2); Probot's
   `onRateLimit` retries up to 2 times on a primary rate limit (429, or 403
   with `x-ratelimit-remaining: 0`). A secondary rate limit is not retried in
   either mode. The harness's JS SUT fails on the first such response instead.
