@@ -1,5 +1,6 @@
 //! The time source of the app, injectable so tests can pin the current instant.
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use jiff::Timestamp;
@@ -71,7 +72,7 @@ pub enum ClockError {
     Parse(#[from] ParseFixedClockError),
 }
 
-/// The clock the process runs with.
+/// The clock the process runs with, reading its variable through `vars`.
 ///
 /// With the `test-hooks` feature, a set `MERGEABLE_TEST_NOW` pins the clock to
 /// that instant and an unset one gives the wall clock. Without the feature the
@@ -82,11 +83,15 @@ pub enum ClockError {
 /// With the `test-hooks` feature, returns an error when `MERGEABLE_TEST_NOW`
 /// is set to something other than an RFC 3339 timestamp.
 #[cfg(feature = "test-hooks")]
-pub fn clock_from_env() -> Result<Arc<dyn Clock>, ClockError> {
-    match std::env::var("MERGEABLE_TEST_NOW") {
-        Ok(value) => Ok(Arc::new(FixedClock::parse(&value)?)),
-        Err(std::env::VarError::NotPresent) => Ok(Arc::new(SystemClock)),
-        Err(std::env::VarError::NotUnicode(_)) => Err(ClockError::NotUnicode),
+pub fn clock_from_env(
+    vars: impl Fn(&str) -> Option<OsString>,
+) -> Result<Arc<dyn Clock>, ClockError> {
+    match vars("MERGEABLE_TEST_NOW") {
+        Some(value) => {
+            let value = value.into_string().map_err(|_| ClockError::NotUnicode)?;
+            Ok(Arc::new(FixedClock::parse(&value)?))
+        }
+        None => Ok(Arc::new(SystemClock)),
     }
 }
 
@@ -96,7 +101,9 @@ pub fn clock_from_env() -> Result<Arc<dyn Clock>, ClockError> {
 ///
 /// Never fails without the `test-hooks` feature.
 #[cfg(not(feature = "test-hooks"))]
-pub fn clock_from_env() -> Result<Arc<dyn Clock>, ClockError> {
+pub fn clock_from_env(
+    _vars: impl Fn(&str) -> Option<OsString>,
+) -> Result<Arc<dyn Clock>, ClockError> {
     Ok(Arc::new(SystemClock))
 }
 
@@ -145,7 +152,9 @@ mod tests {
     #[test]
     fn system_clock_ignores_test_now_without_feature() -> TestResult {
         if is_child() {
-            assert!(skew_from_wall_clock(clock_from_env()?.as_ref()) < 5);
+            assert!(
+                skew_from_wall_clock(clock_from_env(|name| std::env::var_os(name))?.as_ref()) < 5
+            );
             return Ok(());
         }
         run_in_child("system_clock_ignores_test_now_without_feature", |c| {
@@ -174,10 +183,23 @@ mod tests {
         }
 
         #[test]
+        fn clock_from_env_reads_the_given_lookup() -> TestResult {
+            let lookup = |name: &str| {
+                (name == TEST_NOW).then(|| std::ffi::OsString::from("2000-01-01T00:00:00Z"))
+            };
+            let expected: Timestamp = "2000-01-01T00:00:00Z".parse()?;
+            assert_eq!(clock_from_env(lookup)?.now(), expected);
+            Ok(())
+        }
+
+        #[test]
         fn clock_from_env_honours_test_now() -> TestResult {
             if is_child() {
                 let expected: Timestamp = "2000-01-01T00:00:00Z".parse()?;
-                assert_eq!(clock_from_env()?.now(), expected);
+                assert_eq!(
+                    clock_from_env(|name| std::env::var_os(name))?.now(),
+                    expected
+                );
                 return Ok(());
             }
             run_in_child("test_hooks::clock_from_env_honours_test_now", |c| {
@@ -188,7 +210,7 @@ mod tests {
         #[test]
         fn clock_from_env_rejects_an_invalid_test_now() -> TestResult {
             if is_child() {
-                let error = clock_from_env().unwrap_err();
+                let error = clock_from_env(|name| std::env::var_os(name)).unwrap_err();
                 assert!(matches!(error, ClockError::Parse(_)), "{error}");
                 assert!(error.to_string().contains(TEST_NOW), "{error}");
                 return Ok(());
@@ -207,7 +229,7 @@ mod tests {
             use std::os::unix::ffi::OsStrExt;
 
             if is_child() {
-                let error = clock_from_env().unwrap_err();
+                let error = clock_from_env(|name| std::env::var_os(name)).unwrap_err();
                 assert!(matches!(error, ClockError::NotUnicode), "{error}");
                 return Ok(());
             }
@@ -222,7 +244,10 @@ mod tests {
         #[test]
         fn clock_from_env_without_test_now_is_the_system_clock() -> TestResult {
             if is_child() {
-                assert!(skew_from_wall_clock(clock_from_env()?.as_ref()) < 5);
+                assert!(
+                    skew_from_wall_clock(clock_from_env(|name| std::env::var_os(name))?.as_ref())
+                        < 5
+                );
                 return Ok(());
             }
             run_in_child(
