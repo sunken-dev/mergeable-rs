@@ -2,6 +2,7 @@
 
 mod app;
 mod config;
+mod connection;
 mod dotenv;
 
 use std::collections::HashMap;
@@ -110,7 +111,7 @@ async fn main() -> anyhow::Result<()> {
     let router = app::router(AppState { config, clock });
     // Neither Probot nor mergeable installs a signal handler, so SIGTERM and SIGINT end the
     // process at once, as they end the Node app: no connection is drained.
-    match app::serve(listener, router).await {}
+    match connection::serve(listener, router).await {}
 }
 
 #[cfg(test)]

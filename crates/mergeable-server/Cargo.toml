@@ -26,7 +26,7 @@ hyper-util.workspace = true
 mergeable-core.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net"] }
+tokio = { workspace = true, features = ["net", "sync"] }
 tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -34,6 +34,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 harness.workspace = true
 rsa.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
 
 [lints]
 workspace = true

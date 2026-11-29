@@ -9,22 +9,13 @@
 
 use std::convert::Infallible;
 use std::fmt::Write as _;
-use std::io;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 use axum::middleware::Next;
-use hyper::body::Incoming;
-use hyper::server::conn::http1;
-use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
 use mergeable_core::clock::Clock;
-use thiserror::Error;
-use tokio::net::TcpListener;
-use tower::ServiceExt as _;
 
 use crate::config::Config;
 
@@ -38,58 +29,6 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub clock: Arc<dyn Clock>,
 }
-
-/// Serves `router` on `listener` over HTTP/1.1 and never returns.
-///
-/// A `CONNECT` request ends its connection without an answer: Node's HTTP server destroys the
-/// socket of a `CONNECT` when nothing listens for the `connect` event, and Probot does not.
-/// A failed accept is handled as axum's `serve` handles it: connection errors are ignored,
-/// others are logged before accepting again after a second.
-pub async fn serve(listener: TcpListener, router: Router) -> Infallible {
-    loop {
-        let stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
-            Err(error) => {
-                handle_accept_error(&error).await;
-                continue;
-            }
-        };
-        let router = router.clone();
-        let service = service_fn(move |request: Request<Incoming>| {
-            let router = router.clone();
-            async move {
-                if request.method() == Method::CONNECT {
-                    return Err(ConnectClosed);
-                }
-                let Ok(response) = router.oneshot(request.map(Body::new)).await;
-                Ok(response)
-            }
-        });
-        tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
-    }
-}
-
-async fn handle_accept_error(error: &io::Error) {
-    if is_connection_error(error) {
-        return;
-    }
-    tracing::error!("accept error: {error}");
-    tokio::time::sleep(Duration::from_secs(1)).await;
-}
-
-fn is_connection_error(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::ConnectionRefused
-            | io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::ConnectionReset
-    )
-}
-
-/// The service error that makes hyper drop the connection.
-#[derive(Debug, Error)]
-#[error("CONNECT requests are not answered")]
-struct ConnectClosed;
 
 /// Builds the router for the app.
 pub fn router(state: AppState) -> Router {
@@ -467,7 +406,7 @@ mod tests {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move { super::serve(listener, router(state())).await });
+        tokio::spawn(async move { crate::connection::serve(listener, router(state())).await });
         let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
         stream.write_all(request.as_ref()).await.unwrap();
         let mut response = Vec::new();
@@ -601,26 +540,6 @@ mod tests {
                 started.elapsed() < std::time::Duration::from_millis(500),
                 "{target}: the connection stayed open"
             );
-        }
-    }
-
-    #[test]
-    fn only_accept_errors_that_are_not_connection_errors_are_logged() {
-        use std::io::{Error, ErrorKind};
-
-        for kind in [
-            ErrorKind::ConnectionRefused,
-            ErrorKind::ConnectionAborted,
-            ErrorKind::ConnectionReset,
-        ] {
-            assert!(super::is_connection_error(&Error::from(kind)), "{kind:?}");
-        }
-        for kind in [
-            ErrorKind::Other,
-            ErrorKind::PermissionDenied,
-            ErrorKind::OutOfMemory,
-        ] {
-            assert!(!super::is_connection_error(&Error::from(kind)), "{kind:?}");
         }
     }
 }
