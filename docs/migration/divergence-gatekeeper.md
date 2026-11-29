@@ -18,8 +18,8 @@ Copied verbatim from the design. Differences in these classes need no proposal.
 - Reproducing Node.js exceptions, stack traces, or JS runtime error message text (see §5.4 for how this is scoped).
 - Byte-identical log output. Logs are not part of the contract. (Decision of the designer; see §10.)
 - Reproducing traffic that Probot/Octokit generate on their own: automatic retries, throttling waits, installation-token
-  requests and token caching. The harness excludes this traffic from comparison. The Rust app may still retry/throttle
-  where sensible; its behaviour is documented in the differences chapter with before/after examples (§7).
+  requests and token caching. The Rust app retries and throttles like production JS; the harness turns both off on both
+  sides, so that traffic stays excluded from comparison (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R1).
 - Reproducing Node-version-specific details of date formatting (e.g. ICU's narrow no-break space before `AM`/`PM` in
   `{{formatDate}}` output). The harness normalizes these.
 - Probot's app-registration setup wizard (manifest flow when `APP_ID` is missing), Sentry integration, and Probot's
