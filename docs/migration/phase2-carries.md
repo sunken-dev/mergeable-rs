@@ -24,6 +24,8 @@ Items phase 1 leaves for the phase-2 plan, each with its source. Collected at th
 - Header strings: `accept` and `content-type` are compared verbatim, so the port must send Octokit's exact default strings (`application/vnd.github.v3+json`, `application/json; charset=utf-8`) on every request; that is client-library fidelity (only the `raw` accept carries behaviour), so the phase-2 plan adopts it consciously or takes a narrow rule to the gatekeeper. Source: final review 2026-11-29.
 - Racy read: the differences entry states that JS makes the `removeErrorComments` read 0 or 1 times and Rust always makes it. Source: decision 3.
 - Differences-chapter backlog, each entry with a gatekeeper approval (design §6.5): handler errors answer 500 with `{"error": <message>}` (checkpoint 31); BUG-030, the `CACHE_MEMORY_MAX` startup crash (checkpoint 34); the Jira port (BUG-010); NaN gauges (BUG-031, checkpoint 35).
+- Environment reads: every environment read in the later plans (2b to 2d) goes through the `.env`-layered lookup built in `main.rs`, as `dotenv.config()` fills `process.env` before Probot reads it. `MERGEABLE_TEST_NOW` is the exception in the JS SUT: its preload reads it before Probot's `dotenv.config()`, so the Rust `test-hooks` build reading it through the same lookup (and so from `.env`) is a test-only extension, not parity. Source: checkpoint 52.
+- JWT `iss`: Task 6 writes the `iss` claim from the `f64` `app_id` as JavaScript formats numbers (`42`, not `42.0`; `APP_ID=0x2A` and `APP_ID=4.2e1` both give `42`). Source: checkpoint 52.
 
 ## Fuzzing
 - Grammar: extend it beyond the pull_request world (issues, check_suite, status and schedule events; Jira, teams, CODEOWNERS) and compare the port through `Side::Port`. Source: checkpoint 41.
