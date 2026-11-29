@@ -371,3 +371,15 @@ Pair-reviewer checkpoint decisions (design §7.2), newest last.
 - Exit fuzz (ruling C, condition 3) at `4998a08`: `cargo xtask diff-fuzz --duration 30m --sut-a js --sut-b js --jobs 4 --seed 20261127`: 1068 cases, 1059 agreed, 9 refused (9 pinned: 0.37, 1.1, 3.65, 3.84 → BUG-003; 2.176 → BUG-012; 0.189, 1.178, 2.95, 1.25 → BUG-015), 0 mismatched, 0 harness errors.
 - CI run 46036435766 on `4998a08`: all three jobs (check, harness-js, js-coverage) green.
 - The checkpoint-47 conditions are closed. Phase 1 exits after the final whole-branch review.
+
+## Checkpoint 50 — phase 2a Task 1: plan and design amendments (pair reviewer)
+- Commits: `47c6698` (Add phase-2a implementation plan), `fda9547` (Amend design for the reqwest client, YAML dialects and the Rust SUT). `cargo xtask ci` OK on `fda9547`.
+- Verdict: CONTINUE; no BLOCKING.
+- MAJOR: `divergence-gatekeeper.md:20-22` still quoted the old design §2 retry non-goal, contradicting the amended §2; the gatekeeper's brief is updated in its own commit.
+- MAJOR: ruling 2a-R4 reversed the user's condition (2026-11-29: a differing exposition layout only if no compatible crate exists); Task 10 tries a compatible crate first and the design row is conditional.
+- MAJOR: citing plan rulings by id from the design is acceptable as a rationale pointer when the design states the contract itself and names the source document; the ratchet semantics and its §6.5 exit link are written into the design.
+- MINOR: the §6.4 CI-line change moves to Task 5; 2a-R2 and 2a-R3 carry the user-decision tag; Task 7's commit cites the plugin-throttling version. The §5.3 wording ("never in the production image or default builds", since the test image is a release build with `test-hooks`) was corrected by the implementer unprompted in the fix round.
+- Review loop: REQUIRED for the plan, the design amendments and the gatekeeper-brief fix (parity contract, divergence route, gatekeeper's standing brief); one loop over the three after the fixes.
+- Fixes: `48dc0a9` (plan), `f9e7797` (design: ruling cites name the plan, ratchet semantics in §5.6, §6.5 exit via `port-passing.txt`, conditional Metrics row, §5.3 wording), `2307084` (gatekeeper brief).
+- Fix round 1 re-check (pair reviewer): MAJOR 1-3 and MINOR 4-6 resolved (`48dc0a9`, `f9e7797`, `2307084`; §5.3 wording corrected by the implementer: the test image is a release build with `test-hooks`). Remaining MINOR: the plan's Task 1 step (line 102) and file map (line 79) still name the unconditional `prometheus-client` row; Task 10's file list (line 341) puts the `runtime/metrics/` ratchet entry under the no-compatible-crate condition; the squashed design commit's body must drop "metrics comparison stated as decided". Verdict: CONTINUE. Review loop: REQUIRED for the plan, design and gatekeeper-brief commits after these fixes; NOT REQUIRED for the review-log commit.
+- Review loop: APPROVED after two rounds. Final commits after the autosquash: plan `fa2338d`, design `4e87a1b`, gatekeeper brief `d77335c` (the fix-round shas above were squashed into them).
