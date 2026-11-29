@@ -545,9 +545,10 @@ async fn request_count(fakes: &Fakes) -> usize {
 /// a sound completion signal only because the JS SUT runs with Octokit
 /// throttling and retry disabled (see `harness/js-sut/README.md`): no request is
 /// ever deferred by a timer. @octokit/webhooks 12.1.2 awaits the handlers before
-/// answering, so the delivery response normally arrives after the SUT's work;
-/// it answers 202 `still processing` after 9 s, and that response is recorded
-/// as such while the wait starts only after it.
+/// answering, so the delivery response normally arrives after the SUT's work.
+/// After 9 s it answers 202 `still processing` instead; the run fails on that
+/// answer as a harness error (an overloaded host, not app behaviour) and never
+/// records it, see `check_not_still_processing` in `run.rs`.
 ///
 /// # Errors
 /// Returns [`QuiescenceTimeout`] when requests keep arriving until `max` has passed.
