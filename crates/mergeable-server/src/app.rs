@@ -16,11 +16,13 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode, header};
+use axum::middleware::Next;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use mergeable_core::clock::Clock;
+use thiserror::Error;
 use tokio::net::TcpListener;
 use tower::ServiceExt as _;
 
@@ -39,6 +41,8 @@ pub struct AppState {
 
 /// Serves `router` on `listener` over HTTP/1.1 and never returns.
 ///
+/// A `CONNECT` request ends its connection without an answer: Node's HTTP server destroys the
+/// socket of a `CONNECT` when nothing listens for the `connect` event, and Probot does not.
 /// A failed accept is handled as axum's `serve` handles it: connection errors are ignored,
 /// others are logged before accepting again after a second.
 pub async fn serve(listener: TcpListener, router: Router) -> Infallible {
@@ -54,8 +58,11 @@ pub async fn serve(listener: TcpListener, router: Router) -> Infallible {
         let service = service_fn(move |request: Request<Incoming>| {
             let router = router.clone();
             async move {
+                if request.method() == Method::CONNECT {
+                    return Err(ConnectClosed);
+                }
                 let Ok(response) = router.oneshot(request.map(Body::new)).await;
-                Ok::<_, Infallible>(response)
+                Ok(response)
             }
         });
         tokio::spawn(http1::Builder::new().serve_connection(TokioIo::new(stream), service));
@@ -79,9 +86,75 @@ fn is_connection_error(error: &io::Error) -> bool {
     )
 }
 
+/// The service error that makes hyper drop the connection.
+#[derive(Debug, Error)]
+#[error("CONNECT requests are not answered")]
+struct ConnectClosed;
+
 /// Builds the router for the app.
 pub fn router(state: AppState) -> Router {
-    Router::new().fallback(express).with_state(state)
+    Router::new()
+        .fallback(express)
+        .layer(axum::middleware::from_fn(reject_like_node_parser))
+        .with_state(state)
+}
+
+/// The methods of Node 20's HTTP parser (llhttp 9.3.1, `llhttp_method` in `llhttp.h`; the
+/// list `http.METHODS` returns). The parser answers any other method with a bare 400 before
+/// the request reaches Express. The same parser answers any raw byte above 0x7F in the request
+/// target, valid UTF-8 included, the same way (hyper accepts valid UTF-8, so the check is here).
+const NODE_METHODS: [&str; 35] = [
+    "ACL",
+    "BIND",
+    "CHECKOUT",
+    "CONNECT",
+    "COPY",
+    "DELETE",
+    "GET",
+    "HEAD",
+    "LINK",
+    "LOCK",
+    "M-SEARCH",
+    "MERGE",
+    "MKACTIVITY",
+    "MKCALENDAR",
+    "MKCOL",
+    "MOVE",
+    "NOTIFY",
+    "OPTIONS",
+    "PATCH",
+    "POST",
+    "PROPFIND",
+    "PROPPATCH",
+    "PURGE",
+    "PUT",
+    "QUERY",
+    "REBIND",
+    "REPORT",
+    "SEARCH",
+    "SOURCE",
+    "SUBSCRIBE",
+    "TRACE",
+    "UNBIND",
+    "UNLINK",
+    "UNLOCK",
+    "UNSUBSCRIBE",
+];
+
+async fn reject_like_node_parser(request: Request<Body>, next: Next) -> Response<Body> {
+    let ascii_target = request
+        .uri()
+        .path_and_query()
+        .is_none_or(|target| target.as_str().is_ascii());
+    if ascii_target && NODE_METHODS.contains(&request.method().as_str()) {
+        return next.run(request).await;
+    }
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::BAD_REQUEST;
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
 }
 
 /// Express's `ETag` for the body `GET,HEAD`: weak, body length and SHA-1.
@@ -408,6 +481,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn methods_outside_the_http_parsers_list_are_rejected_like_node() {
+        for method in ["FOO", "get", "PRI", "DESCRIBE", "FLUSH"] {
+            let response = wire(&format!("{method} /ping HTTP/1.1\r\nHost: a\r\n\r\n")).await;
+            assert!(
+                response.starts_with("http/1.1 400 bad request\r\n"),
+                "{method}: {response}"
+            );
+            assert!(
+                response.contains("connection: close\r\n"),
+                "{method}: {response}"
+            );
+            assert!(response.ends_with("\r\n\r\n"), "{method}: {response}");
+            assert!(!response.contains("express"), "{method}: {response}");
+        }
+        for method in ["PURGE", "QUERY", "M-SEARCH", "PROPFIND"] {
+            let response = wire(&format!(
+                "{method} /x HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+            ))
+            .await;
+            assert!(
+                response.starts_with("http/1.1 404 not found\r\n"),
+                "{method}: {response}"
+            );
+            assert!(
+                response.contains(&format!("cannot {method} /x").to_ascii_lowercase()),
+                "{response}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn head_ping_sends_the_headers_node_sends() {
         let response = wire(
             "HEAD /ping HTTP/1.1\r\nHost: a\r\n\r\nGET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
@@ -448,6 +552,54 @@ mod tests {
             assert!(
                 response.contains("connection: close\r\n"),
                 "{target}: {response}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn raw_bytes_above_ascii_in_the_target_are_rejected_like_node() {
+        for target in [
+            &b"/caf\xc3\xa9"[..],
+            b"/caf\xe9",
+            b"/?q=\xc3\xa9",
+            b"/\xe2\x82\xac",
+            b"/a\xc3\xa9",
+            b"/ping?q=\xc3\xa9",
+        ] {
+            let mut request = b"GET ".to_vec();
+            request.extend_from_slice(target);
+            request.extend_from_slice(b" HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+            let response = wire(request).await;
+            assert!(
+                response.starts_with("http/1.1 400 bad request\r\n"),
+                "{target:?}: {response}"
+            );
+            assert!(
+                response.contains("connection: close\r\n"),
+                "{target:?}: {response}"
+            );
+            assert!(!response.contains("cannot get"), "{target:?}: {response}");
+        }
+        let response =
+            wire("GET /caf%C3%A9 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").await;
+        assert!(
+            response.starts_with("http/1.1 404 not found\r\n"),
+            "{response}"
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_closes_the_connection_without_an_answer_like_node() {
+        for target in ["example.com:443", "/x"] {
+            let started = std::time::Instant::now();
+            let response = wire(format!(
+                "CONNECT {target} HTTP/1.1\r\nHost: example.com:443\r\n\r\n"
+            ))
+            .await;
+            assert_eq!(response, "", "{target}");
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(500),
+                "{target}: the connection stayed open"
             );
         }
     }
