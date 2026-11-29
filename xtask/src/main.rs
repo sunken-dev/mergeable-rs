@@ -123,7 +123,23 @@ fn ci_steps(with_js: bool, jobs: u16) -> Vec<Step> {
                 "warnings",
             ],
         ),
+        step(
+            "clippy-default-features",
+            &[
+                "clippy",
+                "--locked",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
         step("test", &["test", "--locked", "--workspace"]),
+        step(
+            "test-all-features",
+            &["test", "--locked", "--workspace", "--all-features"],
+        ),
         step("deny", &["deny", "check"]),
         Step {
             env: vec![("RUSTDOCFLAGS", "-D warnings".to_owned())],
@@ -207,11 +223,26 @@ mod tests {
     }
 
     #[test]
-    fn ci_runs_the_six_checks_in_order() {
+    fn ci_runs_the_eight_checks_in_order() {
         assert_eq!(
             names(false),
-            ["fmt", "clippy", "test", "deny", "doc", "traceability"]
+            [
+                "fmt",
+                "clippy",
+                "clippy-default-features",
+                "test",
+                "test-all-features",
+                "deny",
+                "doc",
+                "traceability"
+            ]
         );
+        let steps = ci_steps(false, 1);
+        assert_eq!(
+            steps[4].args,
+            ["test", "--locked", "--workspace", "--all-features"]
+        );
+        assert!(!steps[2].args.contains(&"--all-features".to_owned()));
     }
 
     #[test]
@@ -222,7 +253,9 @@ mod tests {
             [
                 "fmt",
                 "clippy",
+                "clippy-default-features",
                 "test",
+                "test-all-features",
                 "deny",
                 "doc",
                 "traceability",
@@ -235,9 +268,9 @@ mod tests {
             ]
         );
         let steps = ci_steps(true, 1);
-        assert_eq!(steps[5].args, ["xtask", "traceability"]);
+        assert_eq!(steps[7].args, ["xtask", "traceability"]);
         assert_eq!(
-            steps[7].args,
+            steps[9].args,
             [
                 "test",
                 "--locked",
@@ -248,7 +281,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            steps[8].args,
+            steps[10].args,
             [
                 "test",
                 "--locked",
@@ -258,9 +291,12 @@ mod tests {
                 "scenarios"
             ]
         );
-        assert_eq!(steps[9].args, ["xtask", "record", "--check", "--jobs", "1"]);
-        assert_eq!(steps[10].args, steps[9].args);
-        assert_eq!(steps[11].args, ["xtask", "corpora", "--check"]);
+        assert_eq!(
+            steps[11].args,
+            ["xtask", "record", "--check", "--jobs", "1"]
+        );
+        assert_eq!(steps[12].args, steps[11].args);
+        assert_eq!(steps[13].args, ["xtask", "corpora", "--check"]);
     }
 
     #[test]

@@ -207,7 +207,7 @@ Projects v2 is a phase-3 item.
 - `rust-toolchain.toml` pinning stable; MSRV declared in `Cargo.toml`.
 - `rustfmt` (default style, `rustfmt.toml` only if needed) — CI fails on `cargo fmt --check`.
 - `clippy` with `[workspace.lints]`: `clippy::pedantic` warn, `unsafe_code = "forbid"`, `missing_docs` on public API of library crates;
-  CI runs `cargo clippy --all-targets --all-features -- -D warnings`.
+  CI runs `cargo clippy --all-targets -- -D warnings` with and without `--all-features`, and `cargo test` with and without `--all-features`, so code behind a cargo feature (`test-hooks`) is linted and tested too.
 - `cargo-deny` (licenses compatible with AGPL, advisories, banned/duplicate crates), `cargo doc` without warnings.
 - CI (GitHub Actions): fmt, clippy, test (unit + harness goldens), deny, docs build; scheduled job for differential fuzzing.
 - One local entry point: `cargo xtask ci` runs what the CI `check` job runs; `cargo xtask ci --with-js` runs what the `harness-js` job runs (needs Docker).
