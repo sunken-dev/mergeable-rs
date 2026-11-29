@@ -30,4 +30,6 @@ Wire tests with injected short durations (`connection::tests`): idle close; no c
 
 ## Remaining differences
 
-None known. An earlier draft claimed that GitHub opens a connection per delivery; that is unverified and is not relied on.
+One, approved by decision 6 item 4: when one read carries the end of a request and part of the next head, Node starts the next message at that read, the port at the first later read (hyper does not expose where the message boundary falls in its buffer); bytes arriving in later reads are timed as in Node. Effect: the port's 408 for that head can come one or more 30 s ticks later than Node's, and while the earlier response is still running past 60 s, Node may expire that partial head (a 408 if the response has not started, otherwise a silent close of the connection) where the port finishes the response; a client that stalls afterwards is closed by the 6 s idle rule in both. Only a client that pipelines a partial head together with a complete request meets this.
+
+An earlier draft claimed that GitHub opens a connection per delivery; that is unverified and is not relied on.

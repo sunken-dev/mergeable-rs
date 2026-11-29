@@ -132,3 +132,30 @@ Earlier decisions stand.
 - Context: decision 5 item 3 said an expired incomplete request gets the 408 only "if no response head has been written for it". Measured in `mergeable-js-sut:6f55264` (standalone `http.createServer` with `requestTimeout: 2000`, `connectionsCheckingInterval: 250`, `Content-Length: 100` body trickled): a handler that finished its response (`res.end`) → the response, then `HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n`, then close; a handler whose response is started but not ended → silent close; no response → 408 and close. `resOnFinish` detaches the response (`socket._httpMessage = null`), so `socketOnError` writes the 408 again once the response is finished.
 - Ruling: item 3's condition is replaced: an expired incomplete request gets the exact 408 bytes and a close when no response is in flight (none started, or the previous one finished); it is closed without writing only while a response whose head is on the wire is unfinished.
 - Conditions: `expiry_due` follows this rule; the wire test for a 404 sent before the body completes expects the 404 followed by the 408 bytes; a new wire test pins the silent close for a streaming response started and unfinished at expiry. Items 1, 2 and the addendum are met (checked at `9fb4f52`).
+
+## Decision 6 — HTTP/1.0 responses, the 408 write, and pipelined head starts (phase 2a Task 4 follow-up)
+- Context: follow-up `6ac6972`..`d13ec0a` (`task-4-followup-report.md`). Keep-alive headers now match Node (measured matrix in the report, wire-tested); this satisfies the note given with decision 5's final check.
+
+### Item 1 — status line for HTTP/1.0 requests
+- JS: `HTTP/1.1 200 OK`; Rust: `HTTP/1.0 200 OK`.
+- Decision: APPROVED WITH CONDITIONS.
+- Reasons: hyper's `enforce_version` sets the response version to HTTP/1.0 for an HTTP/1.0 peer unconditionally (`hyper-1.13.0/src/proto/h1/conn.rs:700-708`); no builder option exists. Rewriting hyper's output needs response boundaries in the write stream, which hyper does not align with writes (Flatten mode appends the next head to unflushed bytes, `io.rs:135`; `try_keep_alive` from the read path, `conn.rs:315` and `:427`, returns writing to `Init` before a flush), so it is the output-side form of the rewriter rejected in decision 4. RFC 9112 permits either version in the status line.
+- Conditions: differences-chapter entry with the before/after status line (migration path: none; clients accept both); a wire test pins the port's status line for an HTTP/1.0 request, so a hyper change is noticed.
+
+### Item 2 — HTTP/1.0 keep-alive with `TE: chunked`
+- Measured (2026-11-29, Node 20.20.2 in `mergeable-js-sut:6f55264`, `res.end('PONG')`, HTTP/1.0 with `Connection: keep-alive`): no `TE` → `Connection: close`, no `Content-Length`; `TE: chunked`, `gzip, chunked`, `x-chunked` → keep-alive pair, `Content-Length: 4`, open; HEAD with `TE: chunked` → keep-alive pair, no `Content-Length`, open; `TE: notchunked`, `chunkedx` → close. Source: `ServerResponse` sets `useChunkedEncodingByDefault = chunkExpression.test(req.headers.te)` (`/(?:^|\W)chunked(?:$|\W)/i`) for HTTP/1.0; `_storeHeader` keeps alive when the response has an explicit `Content-Length` or `useChunkedEncodingByDefault`, and adds the implicit `Content-Length` of `res.end` only in the latter case.
+- Decision: REJECTED (implement parity).
+- Conditions: on HTTP/1.0 the port keeps alive iff the request allows it and (the response sets `Content-Length` or the request's `TE` matches Node's `chunkExpression`); `GET /ping` then sends `Content-Length: 4` and `HEAD /ping` the keep-alive pair without a length; wire tests cover each measured `TE` value for GET and HEAD. Carry: Node would send `Transfer-Encoding: chunked` to such a client for an unsized body; hyper never sends chunked to HTTP/1.0 (`role.rs:933-937`). No current route sends an unsized body there; a route that does comes back to the gatekeeper.
+
+### Item 3 — the 408 written with one `try_write`
+- Decision: not a difference (APPROVED as parity).
+- Reasons: `socketOnError` calls `this.write(response)` then `this.destroy(e)`; the write is tried synchronously and the rest queued, and `_destroy` closes the handle at once. ASSUMPTION (unverified, from libuv's documented `uv_close` behaviour, not measured): closing a stream cancels its queued writes, so Node sends only what fits immediately, as one `try_write` does, including a partial write. The port writes the 408 only with hyper's write buffer empty, as Node writes it only after `finish`.
+- Conditions: the module doc states this equivalence with these references, including the ASSUMPTION mark.
+
+### Item 4 — start of a partial head buffered with the previous request's last read
+- Difference: when one read carries the end of a request and part of the next head, Node starts the next message at that read; the port starts it at the first later read. Bytes arriving in later reads are timed correctly.
+- Decision: APPROVED WITH CONDITIONS.
+- Reasons: parity needs the byte offset of the message boundary in the read stream, which hyper does not expose; inferring it from hyper's read polling depends on internals (`mid_message_detect_eof`) and timing. The case needs a client that pipelines a partial head together with a complete request.
+- Conditions: `connection-timeouts.md` replaces "None known" with this case; the differences-chapter entry states the effect: the port's 408 for that head can come one or more 30 s ticks later than Node's, and while the earlier response is still running past 60 s, Node may expire that partial head (a 408 if the response has not started, otherwise a silent close of the connection) where the port finishes the response; a client that stalls afterwards is closed by the 6 s idle rule in both.
+
+Earlier decisions stand.
