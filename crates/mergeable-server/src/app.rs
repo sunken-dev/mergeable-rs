@@ -111,6 +111,7 @@ async fn express(request: Request<Body>) -> Response<Body> {
             header::CONTENT_TYPE,
             HeaderValue::from_static("text/html; charset=utf-8"),
         );
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(8));
         headers.insert(header::ETAG, HeaderValue::from_static(OPTIONS_ETAG));
         response
     } else if is_ping_path(path) && (*method == Method::GET || *method == Method::HEAD) {
@@ -127,9 +128,12 @@ async fn express(request: Request<Body>) -> Response<Body> {
     } else {
         not_found(method, path)
     };
+    // Express sets X-Powered-By before any handler runs, so it comes first.
+    let headers = std::mem::take(response.headers_mut());
     response
         .headers_mut()
         .insert("x-powered-by", HeaderValue::from_static("Express"));
+    response.headers_mut().extend(headers);
     response
 }
 
@@ -405,6 +409,10 @@ mod tests {
     }
 
     async fn wire(request: impl AsRef<[u8]>) -> String {
+        wire_as_written(request).await.to_ascii_lowercase()
+    }
+
+    async fn wire_as_written(request: impl AsRef<[u8]>) -> String {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -419,7 +427,7 @@ mod tests {
             stream.read_to_end(&mut response),
         )
         .await;
-        String::from_utf8(response).unwrap().to_ascii_lowercase()
+        String::from_utf8(response).unwrap()
     }
 
     #[tokio::test]
@@ -577,6 +585,97 @@ mod tests {
         // item 1). The test notices a change in hyper.
         let response = wire("GET /ping HTTP/1.0\r\n\r\n").await;
         assert!(response.starts_with("http/1.0 200 ok\r\n"), "{response}");
+    }
+
+    /// The header names of the first response, as written and in order.
+    fn header_names(response: &str) -> Vec<&str> {
+        let (head, _) = response.split_once("\r\n\r\n").unwrap();
+        head.lines()
+            .skip(1)
+            .map(|line| line.split_once(':').unwrap().0)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn headers_are_written_in_nodes_case_and_order() {
+        // Measured in mergeable-js-sut:6f55264 (Express 4.18.2). "ETag" rests on hyper's
+        // header-case forwarding (connection::etag_case, decision 7 item 1).
+        let close = "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        let cases: [(&str, &[&str]); 6] = [
+            (
+                "GET /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+                &[
+                    "X-Powered-By",
+                    "Date",
+                    "Connection",
+                    "Keep-Alive",
+                    "Content-Length",
+                ],
+            ),
+            (
+                "GET /nope HTTP/1.1\r\nHost: a\r\n\r\n",
+                &[
+                    "X-Powered-By",
+                    "Content-Security-Policy",
+                    "X-Content-Type-Options",
+                    "Content-Type",
+                    "Content-Length",
+                    "Date",
+                    "Connection",
+                    "Keep-Alive",
+                ],
+            ),
+            (
+                "HEAD /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+                &["X-Powered-By", "Date", "Connection", "Keep-Alive"],
+            ),
+            (
+                "HEAD /nope HTTP/1.1\r\nHost: a\r\n\r\n",
+                &[
+                    "X-Powered-By",
+                    "Content-Security-Policy",
+                    "X-Content-Type-Options",
+                    "Content-Type",
+                    "Content-Length",
+                    "Date",
+                    "Connection",
+                    "Keep-Alive",
+                ],
+            ),
+            (
+                "OPTIONS /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+                &[
+                    "X-Powered-By",
+                    "Allow",
+                    "Content-Type",
+                    "Content-Length",
+                    "ETag",
+                    "Date",
+                    "Connection",
+                    "Keep-Alive",
+                ],
+            ),
+            (
+                close,
+                &["X-Powered-By", "Date", "Connection", "Content-Length"],
+            ),
+        ];
+        let mut mismatches = Vec::new();
+        for (request, names) in cases {
+            let response = wire_as_written(format!("{request}{close}")).await;
+            if header_names(&response) != names {
+                mismatches.push(format!("{request:?}: {:?}", header_names(&response)));
+            }
+        }
+        assert!(mismatches.is_empty(), "{mismatches:#?}");
+        // Node's parser answers with "Connection: close" alone; the date and the length are
+        // hyper's (decision 4 item 3).
+        let response = wire_as_written("FOO /ping HTTP/1.1\r\nHost: a\r\n\r\n").await;
+        assert_eq!(
+            header_names(&response),
+            ["Connection", "Date", "Content-Length"],
+            "{response}"
+        );
     }
 
     #[tokio::test]

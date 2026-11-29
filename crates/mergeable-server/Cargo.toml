@@ -23,6 +23,7 @@ fancy-regex.workspace = true
 futures-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+jiff.workspace = true
 mergeable-core.workspace = true
 socket2.workspace = true
 thiserror.workspace = true

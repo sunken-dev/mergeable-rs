@@ -15,6 +15,9 @@
 //! - A response that sets no `Connection` header gets Node's: `keep-alive` with
 //!   `Keep-Alive: timeout=5` when the connection stays open, else `close`; on HTTP/1.0 it stays
 //!   open only with a `Content-Length` or a request `TE` naming `chunked`.
+//! - Header names are written in title case and `Date`, `Connection` and `Keep-Alive` follow the
+//!   headers the app sets, with an implicit `Content-Length` last, as Node writes them; `ETag`
+//!   keeps its case through hyper's header-case forwarding (`etag_case`, decision 7 item 1).
 //! - An HTTP/1.0 request gets an `HTTP/1.0` status line where Node writes `HTTP/1.1`: hyper
 //!   sets it for an HTTP/1.0 peer and has no option against it (decision 6 item 1).
 //!
@@ -52,8 +55,10 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::header::{CONNECTION, CONTENT_LENGTH, TE};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, Version};
+use axum::http::header::{CONNECTION, CONTENT_LENGTH, DATE, ETAG, TE};
+use axum::http::{
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method, Request, Response, Version,
+};
 use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -525,6 +530,7 @@ pub(crate) async fn serve_with(
 ) -> Infallible {
     let registry = Registry::default();
     tokio::spawn(check_connections(Arc::clone(&registry), timeouts));
+    let etag_case = Arc::new(etag_case().await);
     let next_id = AtomicU64::new(0);
     loop {
         let stream = match listener.accept().await {
@@ -543,10 +549,67 @@ pub(crate) async fn serve_with(
         registry_lock(&registry).insert(id, Arc::clone(&connection));
         let registry = Arc::clone(&registry);
         let router = router.clone();
+        let etag_case = Arc::clone(&etag_case);
         tokio::spawn(async move {
-            serve_connection(stream, router, connection, timeouts).await;
+            serve_connection(stream, router, connection, etag_case, timeouts).await;
             registry_lock(&registry).remove(&id);
         });
+    }
+}
+
+/// hyper's record of a header name's case, here `ETag`, which hyper keeps in a private type.
+/// `http1::Builder::preserve_header_case` is documented to record the cases of a request's
+/// header names in an extension and to "look for and use such an extension in any provided
+/// `Response`" (hyper 1.13 `src/server/conn/http1.rs`); for names the extension does not
+/// hold, the encoder still applies title case. Parsing one request that carries `ETag` gives
+/// the extension (decision 7 item 1); `headers_are_written_in_nodes_case_and_order` fails if
+/// hyper stops honouring it.
+async fn etag_case() -> Extensions {
+    let captured = Arc::new(Mutex::new(Extensions::new()));
+    let slot = Arc::clone(&captured);
+    let service = service_fn(move |request: Request<Incoming>| {
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = request.extensions().clone();
+        async { Ok::<_, Infallible>(Response::new(Body::empty())) }
+    });
+    let request = OneRequest(b"GET / HTTP/1.0\r\nETag: x\r\n\r\n");
+    let _ = http1::Builder::new()
+        .preserve_header_case(true)
+        .serve_connection(request, service)
+        .await;
+    std::mem::take(&mut *captured.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// A connection that delivers one request and discards the answer.
+struct OneRequest(&'static [u8]);
+
+impl hyper::rt::Read for OneRequest {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        mut buf: hyper::rt::ReadBufCursor<'_>,
+    ) -> Poll<io::Result<()>> {
+        let read = self.0.len().min(buf.remaining());
+        buf.put_slice(&self.0[..read]);
+        self.0 = &self.0[read..];
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl hyper::rt::Write for OneRequest {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(data.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -578,6 +641,7 @@ async fn serve_connection(
     stream: TcpStream,
     router: Router,
     connection: Arc<Connection>,
+    etag_case: Arc<Extensions>,
     timeouts: Timeouts,
 ) {
     let stream = Arc::new(stream);
@@ -589,6 +653,7 @@ async fn serve_connection(
     let service = service_fn(move |request: Request<Incoming>| {
         let router = router.clone();
         let connection = Arc::clone(&service_connection);
+        let etag_case = Arc::clone(&etag_case);
         async move {
             if request.method() == Method::CONNECT {
                 return Err(ConnectClosed);
@@ -606,11 +671,18 @@ async fn serve_connection(
             let request = Request::from_parts(parts, Body::new(body));
             let Ok(response) = router.oneshot(request).await;
             let (mut parts, body) = response.into_parts();
-            let close_delimited =
-                parts.extensions.remove::<ImplicitLength>().is_some() && !chunked_by_default;
-            if close_delimited {
+            let implicit_length = parts.extensions.remove::<ImplicitLength>().is_some();
+            if implicit_length {
+                // hyper writes the length from the body after the headers, where Node writes
+                // an implicit one. `HeaderMap::remove` swap-removes, moving the last header into
+                // the removed one's place; the order holds because axum appends the length last.
                 parts.headers.remove(CONTENT_LENGTH);
             }
+            if parts.headers.contains_key(ETAG) {
+                parts.extensions.extend(etag_case.as_ref().clone());
+            }
+            let close_delimited = implicit_length && !chunked_by_default;
+            set_date(&mut parts.headers);
             set_connection(keep_alive, chunked_by_default, &mut parts.headers);
             if version == Version::HTTP_10 {
                 // hyper answers HTTP/1.0 in HTTP/1.0 anyway; given an HTTP/1.1 response it would
@@ -631,7 +703,10 @@ async fn serve_connection(
             Ok(Response::from_parts(parts, body))
         }
     });
-    let hyper_connection = http1::Builder::new().serve_connection(TokioIo::new(io), service);
+    // Node writes header names as given, which for every header the app sends is title case.
+    let hyper_connection = http1::Builder::new()
+        .title_case_headers(true)
+        .serve_connection(TokioIo::new(io), service);
     tokio::pin!(hyper_connection);
     let mut idle_deadline = None;
     loop {
@@ -670,6 +745,23 @@ fn wants_keep_alive(version: Version, headers: &HeaderMap) -> bool {
         return false;
     }
     version == Version::HTTP_11 || lists("keep-alive")
+}
+
+/// Node's `Date` header, after the headers the response sets, as `_storeHeader` places it;
+/// hyper would write its own last. It reads the wall clock, not the injected `Clock`: Node's
+/// `utcDate` uses the `Date` of `primordials`, which the harness's fake timers leave alone
+/// (measured, decision 7 item 2: the JS SUT run with `MERGEABLE_TEST_NOW=2020-01-02T03:04:05Z`
+/// sent the current date).
+fn set_date(headers: &mut HeaderMap) {
+    if headers.contains_key(DATE) {
+        return;
+    }
+    let printer = jiff::fmt::rfc2822::DateTimePrinter::new();
+    if let Ok(date) = printer.timestamp_to_rfc9110_string(&jiff::Timestamp::now())
+        && let Ok(value) = HeaderValue::from_str(&date)
+    {
+        headers.insert(DATE, value);
+    }
 }
 
 /// Node's `useChunkedEncodingByDefault` for an HTTP/1.0 request (`ServerResponse`): its `TE`
@@ -892,7 +984,7 @@ mod tests {
         let (response, _) = read_to_close(&mut stream).await;
         let response = response.to_ascii_lowercase();
         let (head, _) = response.split_once("\r\n\r\n").unwrap();
-        (head.to_owned(), response.matches("http/1.").count())
+        (format!("{head}\r\n"), response.matches("http/1.").count())
     }
 
     #[tokio::test]
@@ -945,6 +1037,16 @@ mod tests {
         assert!(!head.contains("keep-alive"), "{head}");
         assert_eq!(head.matches("connection:").count(), 1, "{head}");
         assert_eq!(answered, 1);
+    }
+
+    #[test]
+    fn the_date_is_an_http_date() {
+        let mut headers = axum::http::HeaderMap::new();
+        super::set_date(&mut headers);
+        let date = headers[axum::http::header::DATE].to_str().unwrap();
+        assert_eq!(date.len(), 29, "{date}");
+        assert_eq!(&date[3..5], ", ", "{date}");
+        assert!(date.ends_with(" GMT"), "{date}");
     }
 
     #[test]
