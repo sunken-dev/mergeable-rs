@@ -1,0 +1,11 @@
+[package]
+name = "mergeable-github"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "GitHub API client of the mergeable GitHub App"
+
+[lints]
+workspace = true

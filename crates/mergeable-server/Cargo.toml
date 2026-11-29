@@ -1,0 +1,22 @@
+[package]
+name = "mergeable-server"
+version = "3.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "HTTP server binary of the mergeable GitHub App"
+
+[[bin]]
+name = "mergeable"
+path = "src/main.rs"
+
+[features]
+# Forwards to mergeable-core; enabled only by the harness test image.
+test-hooks = ["mergeable-core/test-hooks"]
+
+[dependencies]
+mergeable-core.workspace = true
+
+[lints]
+workspace = true

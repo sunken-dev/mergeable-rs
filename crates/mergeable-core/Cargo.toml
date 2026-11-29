@@ -1,0 +1,19 @@
+[package]
+name = "mergeable-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Domain logic and shared services of the mergeable GitHub App"
+
+[features]
+# Honours MERGEABLE_TEST_NOW; enabled only by the harness test image.
+test-hooks = []
+
+[dependencies]
+jiff.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
