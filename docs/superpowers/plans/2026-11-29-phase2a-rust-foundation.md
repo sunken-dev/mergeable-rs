@@ -57,8 +57,8 @@
 
 1. **Webhook headers in unusual shapes.** Header names in mixed case, a duplicated `x-hub-signature-256`, or a signature with no `sha256=` scheme each give the golden's status and body, never a 500 or a panic. Owner: Task 8, tests `mixed_case_headers_are_accepted`, `duplicate_signature_header_answers_like_probot`.
 2. **A non-ASCII or very large webhook body.** HMAC verification works on the raw bytes, not on re-serialized JSON. A body over 25 MB gives Probot's limit behaviour as Task 8 records it in a new scenario, not a hang. Owner: Task 8, tests `signature_is_checked_on_raw_bytes` and `oversized_body_answers_like_probot`.
-3. **`PRIVATE_KEY` with literal `\n` sequences, or a PKCS#8 key instead of PKCS#1.** Probot accepts both escaped newlines and either PEM header. A wrong key fails at start with a clear message, not at the first request. Owner: Task 3, tests `escaped_newlines_in_private_key_are_accepted`, `pkcs8_private_key_is_accepted`, `invalid_private_key_fails_at_startup`.
-4. **`GHE_HOST` given with a scheme or a trailing slash.** `GHE_HOST=https://ghe.example/` builds the same base URL as Probot 13 (read from its source in the image), never a doubled scheme. Owner: Task 3, test `ghe_host_forms_match_probot`.
+3. **`PRIVATE_KEY` with literal `\n` sequences, or a PKCS#8 key instead of PKCS#1.** `PRIVATE_KEY` accepts escaped newlines, base64 and a single-line PEM, but only with the PKCS#1 `BEGIN RSA PRIVATE KEY` header, as `@probot/get-private-key` does; a PKCS#8 key goes through `PRIVATE_KEY_PATH`. A key with valid markers but an unusable body starts, and fails at the first JWT (Task 6), as in Probot. Owner: Task 3, tests `escaped_newlines_in_private_key_are_accepted`, `pkcs8_private_key_is_accepted`, `private_key_env_without_rsa_markers_is_rejected_like_probot`, `private_key_with_valid_markers_and_garbage_body_is_accepted`.
+4. **`GHE_HOST` given with a scheme or a trailing slash.** Probot 13 interpolates `GHE_HOST` verbatim (read from its source in the image), so `GHE_HOST=https://ghe.example/` gives `https://https://ghe.example//api/v3`; the port copies the string, doubled scheme included, and later tasks join paths by concatenation as Octokit does. Owner: Task 3, test `ghe_host_forms_match_probot`.
 5. **An installation id path segment that is not a number.** `/github-ratelimit/abc` and `/github-ratelimit/-1` give the JS response, recorded as new scenarios in Task 9. Owner: Task 9.
 
 ---
@@ -149,9 +149,9 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
   - `ENABLE_*_ENDPOINT` is on only for the exact string `"true"` (index.js:9,14; scenarios `enabled_1_not_enabled`, `enabled_capital_true_not_enabled`).
 
 - [ ] **Step 1: Write the failing tests** (a map-backed `vars` closure; no process env):
-  - `ghe_host_forms_match_probot`: each `GHE_HOST` form Probot accepts maps to Probot's base URL. Use a table in the test with the Probot source line of each row.
+  - `ghe_host_forms_match_probot`: each `GHE_HOST` form, including one with a scheme and one with a trailing slash, maps to the string Probot builds, verbatim. Use a table in the test with the Probot source line of each row.
   - `default_base_is_api_github_com`.
-  - `escaped_newlines_in_private_key_are_accepted`, `pkcs8_private_key_is_accepted`, `invalid_private_key_fails_at_startup`. The keys come from `harness::keys`, or from fixtures created with `openssl` and committed under `crates/mergeable-server/tests/keys/` with a README line.
+  - `escaped_newlines_in_private_key_are_accepted`, `pkcs8_private_key_is_accepted`, `private_key_env_without_rsa_markers_is_rejected_like_probot`, `private_key_with_valid_markers_and_garbage_body_is_accepted`. The keys are generated at test time (`harness::keys`, re-encoded as PKCS#8 with the `rsa` crate); no key material is committed.
   - `endpoint_flags_need_exact_true`: `"true"` gives on; `"TRUE"`, `"1"`, `""` and unset give off.
   - `missing_app_id_is_an_error`: the setup wizard is out of scope (design §2). The error names `APP_ID`.
 - [ ] **Step 2: Run** `cargo test -p mergeable-server config`. Expected: FAIL.
