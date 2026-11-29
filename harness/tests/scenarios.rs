@@ -14,9 +14,9 @@
 use std::path::Path;
 
 use harness::compare::{Side, compare, report};
-use harness::run::{JOBS_VAR, is_example, run_scenario, scenario_jobs};
+use harness::run::{JOBS_VAR, is_example, run_scenario_with_logs, scenario_jobs, sut_log_tail};
 use harness::scenario::{Scenario, load_all};
-use harness::sut::JsSut;
+use harness::sut::{JsSut, Sut};
 use libtest_mimic::{Arguments, Failed, Trial};
 
 fn main() {
@@ -43,14 +43,20 @@ fn main() {
         }
         "js" => scenarios
             .into_iter()
-            .map(|scenario| Trial::test(scenario.id.clone(), move || run_js(&scenario)))
+            .map(|scenario| {
+                Trial::test(scenario.id.clone(), move || {
+                    run_against(&scenario, &JsSut, Side::Reference)
+                })
+            })
             .collect(),
         other => panic!("MERGEABLE_SUT must be `rust` or `js`, not `{other}`"),
     };
     libtest_mimic::run(&args, trials).exit();
 }
 
-fn run_js(scenario: &Scenario) -> Result<(), Failed> {
+/// Runs `scenario` against `sut` and compares the run with its golden as
+/// `side`. A failure message ends with the SUT's last log lines.
+fn run_against(scenario: &Scenario, sut: &impl Sut, side: Side) -> Result<(), Failed> {
     let expected = scenario.expected.as_ref().ok_or_else(|| {
         format!(
             "no expected golden; record one with `cargo xtask record --filter {}`",
@@ -60,8 +66,9 @@ fn run_js(scenario: &Scenario) -> Result<(), Failed> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let actual = runtime
-        .block_on(run_scenario(scenario, &JsSut))
+    let (actual, logs) = runtime
+        .block_on(run_scenario_with_logs(scenario, sut))
         .map_err(|error| format!("{error:#}"))?;
-    compare(expected, &actual, Side::Reference).map_err(|mismatches| report(&mismatches).into())
+    compare(expected, &actual, side)
+        .map_err(|mismatches| format!("{}{}", report(&mismatches), sut_log_tail(&logs)).into())
 }

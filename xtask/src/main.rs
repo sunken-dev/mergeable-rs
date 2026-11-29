@@ -6,6 +6,7 @@ mod diff_fuzz;
 mod github_schemas;
 mod js_image;
 mod record;
+mod rust_image;
 mod traceability;
 
 use std::path::Path;
@@ -33,6 +34,8 @@ enum Task {
     },
     /// Build the JS SUT image (`mergeable-js-sut:<short reference commit>`).
     JsImage,
+    /// Build the Rust SUT image (`mergeable-rust-sut:dev`, with the test-hooks feature).
+    RustImage,
     /// Run scenarios against the JS SUT and write their goldens (needs the JS image).
     Record(record::Args),
     /// Download the pinned GitHub REST description and vendor the response
@@ -64,10 +67,12 @@ fn step(name: &'static str, args: &[&str]) -> Step {
     }
 }
 
-/// Steps that need Docker. The scenario tests run every scenario against the
-/// JS SUT (`MERGEABLE_JOBS` at a time). `record --check` runs twice: a
-/// scenario whose SUT crashes only on some runs can pass a single check
-/// (plan Task 18 step 1).
+/// Steps that need Docker. The docker tests are those of the harness library
+/// and `js_sut_smoke`; the Rust SUT's (`rust_sut_smoke`) need the Rust image.
+/// The scenario tests run every scenario against the JS SUT
+/// (`MERGEABLE_JOBS` at a time). `record --check` runs twice: a scenario
+/// whose SUT crashes only on some runs can pass a single check (plan Task 18
+/// step 1).
 fn js_steps(jobs: u16) -> Vec<Step> {
     let jobs = jobs.to_string();
     let record_check = ["xtask", "record", "--check", "--jobs", jobs.as_str()];
@@ -80,6 +85,9 @@ fn js_steps(jobs: u16) -> Vec<Step> {
                 "--locked",
                 "--package",
                 "harness",
+                "--lib",
+                "--test",
+                "js_sut_smoke",
                 "--",
                 "--ignored",
             ],
@@ -211,6 +219,13 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Task::RustImage => match rust_image::run(workspace_root()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 
@@ -276,6 +291,9 @@ mod tests {
                 "--locked",
                 "--package",
                 "harness",
+                "--lib",
+                "--test",
+                "js_sut_smoke",
                 "--",
                 "--ignored"
             ]

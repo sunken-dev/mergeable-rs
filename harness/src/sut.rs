@@ -12,7 +12,7 @@ use anyhow::{Context as _, bail};
 
 use crate::docker::{
     self, Container, CoverageVolume, Forward, JS_SUT_IMAGE, Network, RELAY_GITHUB_PORT,
-    RELAY_JIRA_PORT, RELAY_PROXY_PORT, RELAY_WEB_PORT, Relay, SUT_PORT,
+    RELAY_JIRA_PORT, RELAY_PROXY_PORT, RELAY_WEB_PORT, RUST_SUT_IMAGE, Relay, SUT_PORT,
 };
 use crate::keys::test_private_key_pem;
 use crate::observe::{FakeIdentity, Fakes, HostView, IDENTITY_PATH};
@@ -44,23 +44,24 @@ pub struct SutEnv {
     pub vars: BTreeMap<String, String>,
     /// Where to copy the SUT's V8 coverage files on [`RunningSut::stop`].
     pub coverage_dir: Option<PathBuf>,
-    /// Services on the host the SUT reaches through the relay (JS SUT only).
+    /// Services on the host the SUT reaches through the relay.
     pub forwards: Vec<Forward>,
     /// What each forwarded relay port must answer at [`IDENTITY_PATH`]; checked
     /// by [`RunningSut::verify_fakes`].
     pub identities: Vec<FakeIdentity>,
-    /// A Redis to start on the run's internal network (JS SUT only).
+    /// A Redis to start on the run's internal network.
     pub redis: Option<Redis>,
 }
 
 impl SutEnv {
-    /// The environment the harness always gives the JS SUT, plus the relay
-    /// forwards to `fakes`. `now` is the frozen clock (`MERGEABLE_TEST_NOW`).
-    /// Callers add the scenario's variables to `vars` afterwards.
+    /// The environment the harness always gives a SUT container, JS or Rust,
+    /// plus the relay forwards to `fakes`. `now` is the frozen clock
+    /// (`MERGEABLE_TEST_NOW`). `NODE_ENV` is set for both because mergeable
+    /// reads it. Callers add the scenario's variables to `vars` afterwards.
     ///
     /// # Errors
     /// Fails when the test private key cannot be produced or a fake's port is unknown.
-    pub fn for_js(fakes: &Fakes, now: &str) -> anyhow::Result<Self> {
+    pub fn for_container(fakes: &Fakes, now: &str) -> anyhow::Result<Self> {
         let vars = [
             ("APP_ID", APP_ID),
             ("PRIVATE_KEY", test_private_key_pem()?),
@@ -132,47 +133,71 @@ pub struct JsSut;
 
 impl Sut for JsSut {
     async fn start(&self, env: SutEnv) -> anyhow::Result<RunningSut> {
-        static CLEANED: AtomicBool = AtomicBool::new(false);
-        if !CLEANED.swap(true, Ordering::Relaxed) {
-            docker::remove_stale(STALE_AFTER).await;
-        }
-        let run_id = docker::run_id();
-        let mut running = RunningSut::new(Network::create(&run_id).await?);
-        let network = running.network.as_ref().context("network")?;
-        if env.coverage_dir.is_some() {
-            running.coverage = Some(CoverageVolume::create(&run_id).await?);
-        }
-        running.identities = env.identities.clone();
-        running.webhook_secret = env
-            .vars
-            .get("WEBHOOK_SECRET")
-            .cloned()
-            .unwrap_or_else(|| WEBHOOK_SECRET.to_owned());
-        if let Some(redis) = &env.redis {
-            running.redis =
-                Some(docker::start_redis(network, &run_id, redis.requirepass.as_deref()).await?);
-        }
-        let relay = Relay::start(network, &run_id, &env.forwards, &[]).await?;
-        running.relay = Some(relay);
-        running.verify_fakes().await?;
-        running.container = Some(
-            docker::start_sut(
-                network,
-                &run_id,
-                JS_SUT_IMAGE,
-                &env.vars,
-                running.coverage.as_ref(),
-            )
-            .await?,
-        );
-        running.coverage_dir = env.coverage_dir;
-        running.wait_for_ping().await?;
-        Ok(running)
+        start_in_container(JS_SUT_IMAGE, env).await
     }
 
     fn host_view(&self) -> HostView {
         HostView::Container
     }
+}
+
+/// The Rust app in Docker (`cargo xtask rust-image`), in the same topology
+/// as [`JsSut`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RustSut;
+
+impl Sut for RustSut {
+    async fn start(&self, env: SutEnv) -> anyhow::Result<RunningSut> {
+        if env.coverage_dir.is_some() {
+            bail!("the Rust SUT writes no V8 coverage; coverage runs use the JS SUT");
+        }
+        start_in_container(RUST_SUT_IMAGE, env).await
+    }
+
+    fn host_view(&self) -> HostView {
+        HostView::Container
+    }
+}
+
+/// Starts `image` as the SUT on a fresh internal network behind a relay, after
+/// the scenario's Redis, and returns once it answers `GET /ping`.
+async fn start_in_container(image: &str, env: SutEnv) -> anyhow::Result<RunningSut> {
+    static CLEANED: AtomicBool = AtomicBool::new(false);
+    if !CLEANED.swap(true, Ordering::Relaxed) {
+        docker::remove_stale(STALE_AFTER).await;
+    }
+    let run_id = docker::run_id();
+    let mut running = RunningSut::new(Network::create(&run_id).await?);
+    let network = running.network.as_ref().context("network")?;
+    if env.coverage_dir.is_some() {
+        running.coverage = Some(CoverageVolume::create(&run_id).await?);
+    }
+    running.identities = env.identities.clone();
+    running.webhook_secret = env
+        .vars
+        .get("WEBHOOK_SECRET")
+        .cloned()
+        .unwrap_or_else(|| WEBHOOK_SECRET.to_owned());
+    if let Some(redis) = &env.redis {
+        running.redis =
+            Some(docker::start_redis(network, &run_id, redis.requirepass.as_deref()).await?);
+    }
+    let relay = Relay::start(network, &run_id, &env.forwards, &[]).await?;
+    running.relay = Some(relay);
+    running.verify_fakes().await?;
+    running.container = Some(
+        docker::start_sut(
+            network,
+            &run_id,
+            image,
+            &env.vars,
+            running.coverage.as_ref(),
+        )
+        .await?,
+    );
+    running.coverage_dir = env.coverage_dir;
+    running.wait_for_ping().await?;
+    Ok(running)
 }
 
 /// A started SUT. Dropping it removes everything it created: the SUT, relay

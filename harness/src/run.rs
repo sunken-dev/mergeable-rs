@@ -11,7 +11,7 @@
 //! trigger (decision 2 C3: the marker also applies when the exit is detected
 //! after the response arrived).
 //!
-//! The SUT is started with [`SutEnv::for_js`], then the preload's scheduler
+//! The SUT is started with [`SutEnv::for_container`], then the preload's scheduler
 //! mode when the scenario ticks or turns the scheduler on, then the
 //! scenario's `env` on top. App JWTs are validated against the clock from
 //! `now` to `now` plus every tick.
@@ -25,6 +25,9 @@
 //! - the relay dropped a connection attempt of the SUT (a request may be
 //!   missing or late, [`RunningSut::verify_relay_accepted`]);
 //! - any trigger follows the one during which the SUT exited.
+//!
+//! The error of a run that fails after the SUT started ends with the last
+//! [`LOG_TAIL_LINES`] lines of the SUT's output.
 //!
 //! SUT exits (design section 5.4, divergence decisions 2 and 3). The
 //! trigger during which the SUT exits gets the fixed response `<sut-exited>`
@@ -118,8 +121,20 @@ pub fn is_example(id: &str) -> bool {
 /// Fails when the SUT cannot be started, a fake receives a request nothing
 /// answers, the fakes do not go quiet, a delivery or HTTP call fails while
 /// the SUT is still running, or the fixture of a delivery cannot be read.
+/// Once the SUT has started, the error ends with [`sut_log_tail`].
 pub async fn run_scenario(scenario: &Scenario, sut: &impl Sut) -> anyhow::Result<Expected> {
     Ok(run(scenario, sut, None).await?.0)
+}
+
+/// [`run_scenario`], and also returns the SUT's output (stdout and stderr).
+///
+/// # Errors
+/// As [`run_scenario`].
+pub async fn run_scenario_with_logs(
+    scenario: &Scenario,
+    sut: &impl Sut,
+) -> anyhow::Result<(Expected, String)> {
+    run(scenario, sut, None).await
 }
 
 /// [`run_scenario`], and afterwards copies the SUT's V8 coverage files into
@@ -266,18 +281,45 @@ pub(crate) async fn run(
         None => DEFAULT_NOW.parse().context("parsing DEFAULT_NOW")?,
     };
     let fakes = Fakes::start(scenario).await;
-    let mut env = SutEnv::for_js(&fakes, &now.to_string())?;
+    let mut env = SutEnv::for_container(&fakes, &now.to_string())?;
     env.vars.extend(fake_timer_vars(scenario));
     env.vars
         .extend(scenario_env(scenario, &fakes, sut.host_view()));
     env.redis.clone_from(&scenario.redis);
     env.coverage_dir = coverage_dir.map(Path::to_path_buf);
     let running = sut.start(env).await?;
+    let (observed, output) = match observe(scenario, sut, &fakes, &running).await {
+        Ok(result) => result,
+        Err(error) => {
+            let logs = running
+                .logs()
+                .await
+                .unwrap_or_else(|error| format!("<logs unavailable: {error:#}>"));
+            return Err(anyhow::anyhow!("{error:#}{}", sut_log_tail(&logs)));
+        }
+    };
+    running.stop().await?;
+    let mut ctx = NormalizeCtx::new(&fakes, now)?;
+    ctx.clock_end = now
+        .checked_add(jiff::SignedDuration::from_millis(
+            i64::try_from(tick_total_ms(scenario)).context("ticks overflow the clock")?,
+        ))
+        .context("ticks overflow the clock")?;
+    Ok((normalize(observed, &ctx), output))
+}
 
+/// Fires the scenario's triggers at the started SUT and collects what the
+/// fakes saw; returns the observation and the SUT's output.
+async fn observe(
+    scenario: &Scenario,
+    sut: &impl Sut,
+    fakes: &Fakes,
+    running: &RunningSut,
+) -> anyhow::Result<(Observed, String)> {
     let triggers = triggers(scenario);
 
     let mut observed = Observed::default();
-    let mut exited = settle(&fakes, &running, "SUT start").await?;
+    let mut exited = settle(fakes, running, "SUT start").await?;
     let mut settled_at = Instant::now();
     let mut crashed_during = exited.map(|_| "SUT start".to_owned());
     let mut last = None;
@@ -290,7 +332,7 @@ pub(crate) async fn run(
         }
         fakes.begin_trigger(number + 1);
         let before = RecordedSoFar::of(&observed);
-        exited = fire(&fakes, &running, sut, trigger, &mut observed).await?;
+        exited = fire(fakes, running, sut, trigger, &mut observed).await?;
         settled_at = Instant::now();
         last = Some((trigger, before));
         if exited.is_some() {
@@ -299,7 +341,7 @@ pub(crate) async fn run(
     }
     running.verify_relay_accepted().await?;
     if exited.is_none() {
-        exited = wait_for_exit(&running, settled_at + FINAL_EXIT_GRACE).await?;
+        exited = wait_for_exit(running, settled_at + FINAL_EXIT_GRACE).await?;
         if exited.is_some()
             && let Some((trigger, before)) = last
         {
@@ -331,14 +373,24 @@ pub(crate) async fn run(
     observed.jira_requests = fakes.jira.recorded().await;
     observed.web_requests = fakes.web.recorded().await;
     observed.proxy_requests = fakes.proxy.recorded().await;
-    running.stop().await?;
-    let mut ctx = NormalizeCtx::new(&fakes, now)?;
-    ctx.clock_end = now
-        .checked_add(jiff::SignedDuration::from_millis(
-            i64::try_from(tick_total_ms(scenario)).context("ticks overflow the clock")?,
-        ))
-        .context("ticks overflow the clock")?;
-    Ok((normalize(observed, &ctx), output))
+    Ok((observed, output))
+}
+
+/// Lines of the SUT's output a failure message ends with.
+pub const LOG_TAIL_LINES: usize = 200;
+
+/// The end of a failure message: the last [`LOG_TAIL_LINES`] lines of the
+/// SUT's output (`logs`) under a heading.
+#[must_use]
+pub fn sut_log_tail(logs: &str) -> String {
+    let lines: Vec<&str> = logs.lines().collect();
+    let tail = &lines[lines.len().saturating_sub(LOG_TAIL_LINES)..];
+    format!(
+        "\n\n--- last {} of {} lines of the SUT's logs ---\n{}",
+        tail.len(),
+        lines.len(),
+        tail.join("\n")
+    )
 }
 
 /// Sends one trigger, records its response and settles. When the SUT exits
@@ -830,6 +882,25 @@ mod tests {
             "request": {"method": method, "path": format!("{REPO}{path}")},
             "responses": [{"status": status, "body": body}],
         })
+    }
+
+    #[test]
+    fn log_tail_keeps_the_last_lines_under_a_heading() {
+        let logs = (1..=250)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let tail = sut_log_tail(&logs);
+        assert!(
+            tail.starts_with("\n\n--- last 200 of 250 lines of the SUT's logs ---\nline 51\n"),
+            "{tail}"
+        );
+        assert!(tail.ends_with("\nline 250"), "{tail}");
+        assert!(!tail.contains("line 50\n"), "{tail}");
+        assert_eq!(
+            sut_log_tail("only\n"),
+            "\n\n--- last 1 of 1 lines of the SUT's logs ---\nonly"
+        );
     }
 
     fn pr_edited() -> serde_json::Value {

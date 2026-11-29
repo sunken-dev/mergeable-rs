@@ -266,6 +266,30 @@ async fn js_sut_cannot_reach_internet() {
         "{stdout} {}",
         text(&output.stderr)
     );
+
+    // The same connect attempt to an IP literal, so no DNS lookup is involved.
+    let output = topology
+        .sut
+        .exec(&[
+            "node",
+            "-e",
+            "const socket = require('node:net').connect(443, '1.1.1.1');\
+             socket.setTimeout(3000, () => { console.log('failed timeout'); process.exit(1) });\
+             socket.on('connect', () => { console.log('reached'); process.exit(0) });\
+             socket.on('error', (e) => { console.log('failed', e.code); process.exit(1) })",
+        ])
+        .await
+        .unwrap();
+    let stdout = text(&output.stdout);
+    assert!(
+        !output.status.success(),
+        "SUT reached the internet: {stdout}"
+    );
+    assert!(
+        stdout.starts_with("failed"),
+        "{stdout} {}",
+        text(&output.stderr)
+    );
 }
 
 #[tokio::test]
@@ -492,7 +516,7 @@ fn scenario(value: serde_json::Value) -> Scenario {
 
 async fn start_js_sut(fakes: &Fakes) -> harness::sut::RunningSut {
     let sut = JsSut
-        .start(SutEnv::for_js(fakes, TEST_NOW).unwrap())
+        .start(SutEnv::for_container(fakes, TEST_NOW).unwrap())
         .await
         .unwrap();
     wait_quiescent(fakes, DEFAULT_SETTLE, DEFAULT_MAX_WAIT)
@@ -673,7 +697,7 @@ async fn js_sut_stop_copies_coverage_to_coverage_dir() {
     let dest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../target/harness/coverage-test")
         .join(docker::run_id());
-    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    let mut env = SutEnv::for_container(&fakes, TEST_NOW).unwrap();
     env.coverage_dir = Some(dest.clone());
     let sut = JsSut.start(env).await.unwrap();
     sut.stop().await.unwrap();
@@ -741,7 +765,7 @@ fn assert_foreign_answer_detected(message: &str) {
 async fn js_sut_start_fails_when_a_forwarded_port_is_answered_by_something_else() {
     let fakes = Fakes::start(&scenario(serde_json::json!({}))).await;
     let foreign = foreign_server().await;
-    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    let mut env = SutEnv::for_container(&fakes, TEST_NOW).unwrap();
     env.forwards[0].host_port = foreign.address().port();
     let error = JsSut.start(env).await.err().expect("start must fail");
     assert_foreign_answer_detected(&format!("{error:#}"));
@@ -797,7 +821,7 @@ async fn redis_is_reachable_only_inside_the_run_and_holds_mergeables_cache() {
             .replace("use_config_cache: false", "use_config_cache: true");
     }
     let fakes = Fakes::start(&scenario).await;
-    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    let mut env = SutEnv::for_container(&fakes, TEST_NOW).unwrap();
     for (name, value) in [
         ("CACHE_STORAGE", "redis"),
         ("CACHE_REDIS_HOST", "redis"),
@@ -961,7 +985,7 @@ async fn webhook_proxy_is_inert_without_the_dev_only_smee_client() {
     // The same at the SUT level: the proxy is reachable through the relay
     // (identity check at start), Probot only warns, and nothing connects.
     let fakes = Fakes::start(&scenario).await;
-    let mut env = SutEnv::for_js(&fakes, TEST_NOW).unwrap();
+    let mut env = SutEnv::for_container(&fakes, TEST_NOW).unwrap();
     env.vars.insert(
         "WEBHOOK_PROXY_URL".to_owned(),
         format!("{}/mergeable", fakes.proxy.base(HostView::Container)),

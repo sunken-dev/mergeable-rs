@@ -10,7 +10,7 @@ use anyhow::Context as _;
 pub use crate::expected::DeliveryResult;
 use crate::sut::RunningSut;
 
-/// Prefix of the per-run secret the SUT verifies deliveries with (see `SutEnv::for_js`).
+/// Prefix of the per-run secret the SUT verifies deliveries with (see `SutEnv::for_container`).
 pub const WEBHOOK_SECRET: &str = "harness-secret";
 
 /// Path Probot serves webhooks on by default.

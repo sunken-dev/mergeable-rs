@@ -1,0 +1,12 @@
+# Build context is the repository root; only the workspace manifests and the
+# sources cargo needs to load the workspace reach the image. rust-toolchain.toml
+# stays out: the base image's toolchain builds the binary.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!harness/Cargo.toml
+!harness/src/
+!harness/tests/
+!xtask/Cargo.toml
+!xtask/src/

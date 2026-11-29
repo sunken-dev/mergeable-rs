@@ -17,6 +17,7 @@ cargo xtask ci --with-js  # also builds the JS SUT image and runs the Docker tes
 MERGEABLE_SUT=js cargo test -p harness --test scenarios
                           # every scenario against the JS SUT, compared with its golden (needs the JS image); 4 at a time,
                           # MERGEABLE_JOBS=N or -- --test-threads N changes that (libtest-mimic ignores RUST_TEST_THREADS)
+cargo xtask rust-image    # builds the Rust SUT image (mergeable-rust-sut:dev, test-hooks feature; needs Docker)
 cargo xtask coverage      # JS coverage gate: every uncovered reference line or branch is justified (needs the JS image)
 cargo xtask traceability  # TRACEABILITY.md and doc-coverage.md map every JS test case and doc page
 ```

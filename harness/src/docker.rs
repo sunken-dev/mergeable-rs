@@ -1,4 +1,4 @@
-//! Docker plumbing for running the JS SUT in isolation.
+//! Docker plumbing for running a SUT (the JS or the Rust app) in isolation.
 //!
 //! Topology per scenario run (plan Task 2, network contract): an `--internal`
 //! network without egress; the SUT container joins only that network; a relay
@@ -25,6 +25,9 @@ use tokio::process::Command;
 pub const REFERENCE_COMMIT: &str = "6f552642173530981daf7bd8a0ba8483c6f0f882";
 /// Tag of the JS SUT image built by `cargo xtask js-image`.
 pub const JS_SUT_IMAGE: &str = "mergeable-js-sut:6f55264";
+/// Tag of the Rust SUT image built by `cargo xtask rust-image`: the
+/// workspace's `mergeable` binary with the `test-hooks` feature.
+pub const RUST_SUT_IMAGE: &str = "mergeable-rust-sut:dev";
 /// Relay image: socat on Alpine, pinned by digest.
 pub const RELAY_IMAGE: &str =
     "alpine/socat:1.8.1.3@sha256:5aa280c6fc5bee94dbd2bbdf2a58d30f50396eaa110be84b03636945b157ae68";
