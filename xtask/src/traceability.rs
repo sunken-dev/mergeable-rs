@@ -7,6 +7,10 @@
 //! `docs/**/*.rst` page of the reference, and no row may be pending, deferred
 //! or without scenarios (`none`).
 //!
+//! Every scenario id a row names must exist under `harness/scenarios`, and a
+//! row must name at least one scenario unless it starts with one of the
+//! accepted reasons ([`TRACEABILITY_REASONS`], [`DOC_REASONS`]).
+//!
 //! The test cases are read from the test sources, not by running Jest: the
 //! titles of `describe`, `test` and `it` calls and the rows of `test.each`
 //! tables, named as Jest names them. Any other form of these calls is an
@@ -20,11 +24,17 @@ use std::process::ExitCode;
 const TRACEABILITY: &str = "TRACEABILITY.md";
 const DOC_COVERAGE: &str = "docs/migration/doc-coverage.md";
 const REFERENCE_DIR: &str = "reference/mergeable";
+const SCENARIOS_DIR: &str = "harness/scenarios";
 /// Unit tests are keyed by their path below this directory, all other test
 /// files by their path from the reference root.
 const UNIT_DIR: &str = "__tests__/unit/";
 /// Prefix of a `TRACEABILITY.md` row that maps behaviour no JS test covers.
 const NO_JS_TEST: &str = "(no JS test)";
+/// Prefixes of a `TRACEABILITY.md` mapping that maps a test to no scenario.
+const TRACEABILITY_REASONS: [&str; 2] = ["not observable:", "unreachable through the app:"];
+/// Scenario columns of a `doc-coverage.md` row that map a page part to no
+/// scenario.
+const DOC_REASONS: [&str; 2] = ["not observable", "not behavioural"];
 /// Sections of `doc-coverage.md` and the `docs/` directories of their pages
 /// (`""`: the root pages).
 const DOC_SECTIONS: [(&str, &[&str]); 4] = [
@@ -763,8 +773,99 @@ fn incomplete(text: &str) -> bool {
     })
 }
 
-/// Problems of `TRACEABILITY.md` against the reference's test cases.
-fn traceability_problems(cases: &BTreeMap<String, Vec<Case>>, markdown: &str) -> Vec<String> {
+/// The scenario ids of `harness/scenarios`, to resolve the ids a row names.
+struct Scenarios {
+    ids: BTreeSet<String>,
+    /// First path segments of the ids (`actions`, `validators`, …).
+    areas: BTreeSet<String>,
+}
+
+impl Scenarios {
+    fn new(ids: impl IntoIterator<Item = String>) -> Self {
+        let ids: BTreeSet<String> = ids.into_iter().collect();
+        let areas = ids
+            .iter()
+            .filter_map(|id| id.split_once('/'))
+            .map(|(area, _)| area.to_owned())
+            .collect();
+        Self { ids, areas }
+    }
+
+    /// The scenario references in `text`: words of the form `<area>/<name>`
+    /// whose first segment is a scenario area. A reference resolves when it
+    /// is a scenario id or a directory of scenarios (also written `<dir>/*`).
+    /// Returns how many resolve and the ones that resolve to nothing. Words with other characters (`lib/x.js`, `and/or`)
+    /// are prose, not references.
+    fn resolve<'a>(&self, text: &'a str) -> (usize, Vec<&'a str>) {
+        let mut resolved = 0;
+        let mut missing = Vec::new();
+        for word in text.split_whitespace() {
+            let word = word
+                .trim_start_matches(['(', '[', '`', '"', '\''])
+                .trim_end_matches([')', ']', ',', ';', ':', '.', '`', '"', '\'']);
+            let Some((area, _)) = word.split_once('/') else {
+                continue;
+            };
+            let (path, glob) = match word.strip_suffix("/*") {
+                Some(dir) => (dir, true),
+                None => (word, false),
+            };
+            let id_shaped = path.split('/').all(|part| {
+                !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            });
+            if !id_shaped || !self.areas.contains(area) {
+                continue;
+            }
+            let dir = format!("{path}/");
+            let is_dir = self
+                .ids
+                .range(dir.clone()..)
+                .next()
+                .is_some_and(|id| id.starts_with(&dir));
+            let exists = is_dir || (!glob && self.ids.contains(path));
+            if exists {
+                resolved += 1;
+            } else {
+                missing.push(word);
+            }
+        }
+        (resolved, missing)
+    }
+}
+
+/// Problems of the scenario references of a row at `at`: ids that do not
+/// exist, and a row that names no scenario although `names_reason` is false.
+fn reference_problems(
+    scenarios: &Scenarios,
+    at: &str,
+    ids: &str,
+    note: &str,
+    names_reason: bool,
+) -> Vec<String> {
+    let (resolved, mut missing) = scenarios.resolve(ids);
+    missing.extend(scenarios.resolve(note).1);
+    let mut problems: Vec<String> = missing
+        .into_iter()
+        .map(|id| format!("{at}: no scenario {id}"))
+        .collect();
+    if resolved == 0 && !names_reason {
+        problems.push(format!(
+            "{at}: names no scenario and gives no accepted reason"
+        ));
+    }
+    problems
+}
+
+/// Problems of `TRACEABILITY.md` against the reference's test cases and
+/// scenarios.
+fn traceability_problems(
+    cases: &BTreeMap<String, Vec<Case>>,
+    scenarios: &Scenarios,
+    markdown: &str,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let mut matched: BTreeMap<&str, Vec<bool>> = cases
         .iter()
@@ -784,6 +885,17 @@ fn traceability_problems(cases: &BTreeMap<String, Vec<Case>>, markdown: &str) ->
         let mapping = mapping.trim_end().trim_end_matches('|').trim_end();
         if incomplete(mapping) {
             problems.push(format!("{at}: {mapping}"));
+        } else {
+            let names_reason = TRACEABILITY_REASONS
+                .iter()
+                .any(|reason| mapping.starts_with(reason));
+            problems.extend(reference_problems(
+                scenarios,
+                &at,
+                mapping,
+                "",
+                names_reason,
+            ));
         }
         if key.starts_with(NO_JS_TEST) {
             continue;
@@ -859,8 +971,13 @@ fn reference_doc_pages(
 
 /// Problems of `doc-coverage.md` against the reference's doc pages: a row is
 /// `<page>#<part> | <scenario ids> | <note>`, its page resolved in the
-/// directories of the section it is in.
-fn doc_coverage_problems(pages: &BTreeSet<String>, markdown: &str) -> Vec<String> {
+/// directories of the section it is in, its scenario ids resolved against
+/// `scenarios`.
+fn doc_coverage_problems(
+    pages: &BTreeSet<String>,
+    scenarios: &Scenarios,
+    markdown: &str,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let mut covered = BTreeSet::new();
     let mut section: Option<&[&str]> = None;
@@ -907,6 +1024,9 @@ fn doc_coverage_problems(pages: &BTreeSet<String>, markdown: &str) -> Vec<String
         let (ids, note) = mapping.split_once(" | ").unwrap_or((mapping, ""));
         if ids == "none" || incomplete(ids) || incomplete(note) {
             problems.push(format!("{at}: {mapping}"));
+        } else {
+            let names_reason = DOC_REASONS.contains(&ids);
+            problems.extend(reference_problems(scenarios, &at, ids, note, names_reason));
         }
     }
     for page in pages.difference(&covered) {
@@ -920,6 +1040,12 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
     let cases = reference_test_cases(&reference)?;
     let mut pages = BTreeSet::new();
     reference_doc_pages(&reference.join("docs"), "", &mut pages)?;
+    let scenarios = Scenarios::new(
+        harness::scenario::load_all(&root.join(SCENARIOS_DIR))
+            .map_err(|e| format!("{SCENARIOS_DIR}: {e}"))?
+            .into_iter()
+            .map(|scenario| scenario.id),
+    );
     let read =
         |file: &str| std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"));
     eprintln!(
@@ -928,8 +1054,12 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
         cases.len(),
         pages.len()
     );
-    let mut problems = traceability_problems(&cases, &read(TRACEABILITY)?);
-    problems.extend(doc_coverage_problems(&pages, &read(DOC_COVERAGE)?));
+    let mut problems = traceability_problems(&cases, &scenarios, &read(TRACEABILITY)?);
+    problems.extend(doc_coverage_problems(
+        &pages,
+        &scenarios,
+        &read(DOC_COVERAGE)?,
+    ));
     Ok(problems)
 }
 
@@ -1095,6 +1225,34 @@ describe('annotations', () => {
         cases
     }
 
+    /// The scenarios the test tables name.
+    fn scenarios() -> Scenarios {
+        Scenarios::new(
+            [
+                "s/one",
+                "s/two",
+                "s/three",
+                "s/four",
+                "s/five",
+                "s/six",
+                "s/seven",
+                "s/a",
+                "s/b",
+                "s/c",
+                "s/x",
+                "s/y",
+                "s/team_pending_pass",
+                "s/team_pending_membership_fail",
+                "s/deep/z",
+                "v/a",
+                "v/b",
+                "f/b",
+                "o/a",
+            ]
+            .map(str::to_owned),
+        )
+    }
+
     fn table(rows: &str) -> String {
         format!(
             "# Traceability\n\nprose | with a bar\n\n| JS test | Scenario ids / not observable |\n|---|---|\n{rows}"
@@ -1109,7 +1267,7 @@ describe('annotations', () => {
              | (no JS test) lib/x.js | s/seven |\n",
         );
         assert_eq!(
-            traceability_problems(&reference_cases(), &rows),
+            traceability_problems(&reference_cases(), &scenarios(), &rows),
             Vec::<String>::new()
         );
     }
@@ -1122,7 +1280,7 @@ describe('annotations', () => {
              | b.test.js::z | s/seven |\n",
         );
         assert_eq!(
-            traceability_problems(&reference_cases(), &rows),
+            traceability_problems(&reference_cases(), &scenarios(), &rows),
             [
                 "TRACEABILITY.md:8: a.test.js::y: a second row for the same JS test",
                 "TRACEABILITY.md:9: a.test.js::nope: no such JS test",
@@ -1143,7 +1301,7 @@ describe('annotations', () => {
             .unwrap(),
         );
         assert_eq!(
-            traceability_problems(&cases, &ambiguous)[0],
+            traceability_problems(&cases, &scenarios(), &ambiguous)[0],
             "TRACEABILITY.md:7: a.test.js::x: ambiguous (d x, e x); name the describe titles"
         );
     }
@@ -1156,7 +1314,10 @@ describe('annotations', () => {
             cases_of("describe('d', () => { test('x', f) }); test('x', f)").unwrap(),
         );
         let rows = table("| a.test.js::x | s/one |\n| a.test.js::d x | s/two |\n");
-        assert_eq!(traceability_problems(&cases, &rows), Vec::<String>::new());
+        assert_eq!(
+            traceability_problems(&cases, &scenarios(), &rows),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -1167,11 +1328,68 @@ describe('annotations', () => {
              | a.test.js::dup | s/b; deferred: the rest — Task 99 |\n| b.test.js::z | s/c |\n",
         );
         assert_eq!(
-            traceability_problems(&reference_cases(), &rows),
+            traceability_problems(&reference_cases(), &scenarios(), &rows),
             [
                 "TRACEABILITY.md:7: a.test.js::d x: deferred: later — Task 99",
                 "TRACEABILITY.md:8: a.test.js::d y: pending: decision",
                 "TRACEABILITY.md:11: a.test.js::dup: s/b; deferred: the rest — Task 99",
+            ]
+        );
+    }
+
+    #[test]
+    fn mapped_scenarios_must_exist() {
+        let rows = table(
+            "| a.test.js::d x | s/one, s/gone |\n| a.test.js::d y | s/two (see s/renamed, lib/x.js and/or s/deep) |\n\
+             | a.test.js::x | s/* |\n| a.test.js::dup | s/deep/* |\n| a.test.js::dup | nope/* is not an area, s/missing/* is |\n\
+             | b.test.js::f z | not observable: unlike s/vanished |\n",
+        );
+        assert_eq!(
+            traceability_problems(&reference_cases(), &scenarios(), &rows),
+            [
+                "TRACEABILITY.md:7: a.test.js::d x: no scenario s/gone",
+                "TRACEABILITY.md:8: a.test.js::d y: no scenario s/renamed",
+                "TRACEABILITY.md:11: a.test.js::dup: no scenario s/missing/*",
+                "TRACEABILITY.md:11: a.test.js::dup: names no scenario and gives no accepted reason",
+                "TRACEABILITY.md:12: b.test.js::f z: no scenario s/vanished",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_names_a_scenario_or_an_accepted_reason() {
+        let rows = table(
+            "| a.test.js::d x |  |\n| a.test.js::d y | covered elsewhere |\n\
+             | a.test.js::x | not observable: internal |\n| a.test.js::dup | unreachable through the app: no config |\n\
+             | a.test.js::dup | s/gone |\n| b.test.js::f z | not observable |\n",
+        );
+        assert_eq!(
+            traceability_problems(&reference_cases(), &scenarios(), &rows),
+            [
+                "TRACEABILITY.md:7: a.test.js::d x: names no scenario and gives no accepted reason",
+                "TRACEABILITY.md:8: a.test.js::d y: names no scenario and gives no accepted reason",
+                "TRACEABILITY.md:11: a.test.js::dup: no scenario s/gone",
+                "TRACEABILITY.md:11: a.test.js::dup: names no scenario and gives no accepted reason",
+                "TRACEABILITY.md:12: b.test.js::f z: names no scenario and gives no accepted reason",
+            ]
+        );
+    }
+
+    #[test]
+    fn doc_rows_name_existing_scenarios_or_an_accepted_reason() {
+        let markdown = "# Root documentation coverage\n\
+            usage#a | s/x, s/gone | see s/deep and s/old\n\
+            usage#b | not behavioural | a link\n\
+            usage#c | not observable | internal\n\
+            usage#d | covered elsewhere | \n\
+            usage#e |  | \n";
+        assert_eq!(
+            doc_coverage_problems(&pages(&["usage.rst"]), &scenarios(), markdown),
+            [
+                "docs/migration/doc-coverage.md:2: usage#a: no scenario s/gone",
+                "docs/migration/doc-coverage.md:2: usage#a: no scenario s/old",
+                "docs/migration/doc-coverage.md:5: usage#d: names no scenario and gives no accepted reason",
+                "docs/migration/doc-coverage.md:6: usage#e: names no scenario and gives no accepted reason",
             ]
         );
     }
@@ -1204,7 +1422,10 @@ describe('annotations', () => {
             "filters/author.rst",
             "usage.rst",
         ]);
-        assert_eq!(doc_coverage_problems(&all, markdown), Vec::<String>::new());
+        assert_eq!(
+            doc_coverage_problems(&all, &scenarios(), markdown),
+            Vec::<String>::new()
+        );
         let more = pages(&[
             "validators/age.rst",
             "validators/author.rst",
@@ -1214,7 +1435,7 @@ describe('annotations', () => {
             "filters/payload.rst",
         ]);
         assert_eq!(
-            doc_coverage_problems(&more, markdown),
+            doc_coverage_problems(&more, &scenarios(), markdown),
             [
                 "no row for docs/filters/payload.rst",
                 "no row for docs/options/max.rst"
@@ -1226,7 +1447,7 @@ describe('annotations', () => {
     fn rows_of_unknown_pages_or_outside_a_section_are_problems() {
         let markdown = "max#x | o/a | \n# Option and operator documentation coverage\nmax#x | o/a | \nage#y | v/a | \n# Other coverage\n";
         assert_eq!(
-            doc_coverage_problems(&pages(&["options/max.rst"]), markdown),
+            doc_coverage_problems(&pages(&["options/max.rst"]), &scenarios(), markdown),
             [
                 "docs/migration/doc-coverage.md:1: max#x: outside a coverage section",
                 "docs/migration/doc-coverage.md:4: age#y: no such page in options/, operators/",
@@ -1244,7 +1465,7 @@ describe('annotations', () => {
             usage#d | not behavioural | a link\n\
             usage#e | s/x | covered in part; pending: the rest\n";
         assert_eq!(
-            doc_coverage_problems(&pages(&["usage.rst"]), markdown),
+            doc_coverage_problems(&pages(&["usage.rst"]), &scenarios(), markdown),
             [
                 "docs/migration/doc-coverage.md:2: usage#a: none | pending design decision (x): y",
                 "docs/migration/doc-coverage.md:3: usage#b: deferred: later |",
