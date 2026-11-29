@@ -6,7 +6,10 @@
 //! or the `http` calls that come before the events, every delivery, then the
 //! remaining `http` calls. After each trigger the run waits until the fakes
 //! are quiet (a quiescence timeout fails the run) and checks whether the SUT
-//! has exited.
+//! has exited. After the last trigger it keeps checking for
+//! `FINAL_EXIT_GRACE`: an exit seen then counts as an exit during the last
+//! trigger (decision 2 C3: the marker also applies when the exit is detected
+//! after the response arrived).
 //!
 //! The SUT is started with [`SutEnv::for_js`], then the preload's scheduler
 //! mode when the scenario ticks or turns the scheduler on, then the
@@ -69,6 +72,10 @@ pub const DEFAULT_NOW: &str = "2024-01-01T00:00:00Z";
 
 /// How long a SUT whose delivery or HTTP call failed may take to show up as exited.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+/// How long after the last trigger's quiet window an exit still counts as an
+/// exit during that trigger. Every run waits for it, minus the time the
+/// checks after the last trigger take.
+const FINAL_EXIT_GRACE: Duration = Duration::from_millis(500);
 
 /// Scenarios the test runner runs at the same time when neither
 /// `--test-threads` nor [`JOBS_VAR`] is given. Each run starts a JS SUT
@@ -271,7 +278,9 @@ pub(crate) async fn run(
 
     let mut observed = Observed::default();
     let mut exited = settle(&fakes, &running, "SUT start").await?;
+    let mut settled_at = Instant::now();
     let mut crashed_during = exited.map(|_| "SUT start".to_owned());
+    let mut last = None;
     for (number, trigger) in triggers.iter().enumerate() {
         if let Some(crash) = &crashed_during {
             bail!(
@@ -280,13 +289,24 @@ pub(crate) async fn run(
             );
         }
         fakes.begin_trigger(number + 1);
+        let before = RecordedSoFar::of(&observed);
         exited = fire(&fakes, &running, sut, trigger, &mut observed).await?;
+        settled_at = Instant::now();
+        last = Some((trigger, before));
         if exited.is_some() {
             crashed_during = Some(trigger.name());
         }
     }
-    observed.sut_exited = exited;
     running.verify_relay_accepted().await?;
+    if exited.is_none() {
+        exited = wait_for_exit(&running, settled_at + FINAL_EXIT_GRACE).await?;
+        if exited.is_some()
+            && let Some((trigger, before)) = last
+        {
+            mark_exited(trigger, before, &mut observed);
+        }
+    }
+    observed.sut_exited = exited;
 
     let output = running.logs().await?;
     check_no_panic(&output)?;
@@ -332,7 +352,7 @@ async fn fire(
     observed: &mut Observed,
 ) -> anyhow::Result<Option<i64>> {
     let name = trigger.name();
-    let (http_before, deliveries_before) = (observed.http.len(), observed.deliveries.len());
+    let before = RecordedSoFar::of(observed);
     let answered = match trigger {
         Trigger::Http(call) => http_call(running, call)
             .await
@@ -352,27 +372,51 @@ async fn fire(
         Trigger::Tick(ms) => running.tick(*ms).await,
     };
     if let Err(error) = answered
-        && wait_for_exit(running).await?.is_none()
+        && wait_for_exit(running, Instant::now() + EXIT_GRACE)
+            .await?
+            .is_none()
     {
         return Err(error.context(format!("{name} failed while the SUT is running")));
     }
     let exited = settle(fakes, running, &name).await?;
     if exited.is_some() {
-        match trigger {
-            Trigger::Http(call) => {
-                observed.http.truncate(http_before);
-                observed
-                    .http
-                    .push(HttpRecord::sut_exited(&call.method, &call.path));
-            }
-            Trigger::Delivery(..) => {
-                observed.deliveries.truncate(deliveries_before);
-                observed.deliveries.push(DeliveryResult::sut_exited());
-            }
-            Trigger::Tick(_) => {}
-        }
+        mark_exited(trigger, before, observed);
     }
     Ok(exited)
+}
+
+/// How many HTTP and delivery responses were recorded before a trigger.
+#[derive(Debug, Clone, Copy)]
+struct RecordedSoFar {
+    http: usize,
+    deliveries: usize,
+}
+
+impl RecordedSoFar {
+    fn of(observed: &Observed) -> Self {
+        Self {
+            http: observed.http.len(),
+            deliveries: observed.deliveries.len(),
+        }
+    }
+}
+
+/// Replaces the response of `trigger`, recorded after `before` (if it
+/// answered at all), with the `<sut-exited>` marker.
+fn mark_exited(trigger: &Trigger<'_>, before: RecordedSoFar, observed: &mut Observed) {
+    match trigger {
+        Trigger::Http(call) => {
+            observed.http.truncate(before.http);
+            observed
+                .http
+                .push(HttpRecord::sut_exited(&call.method, &call.path));
+        }
+        Trigger::Delivery(..) => {
+            observed.deliveries.truncate(before.deliveries);
+            observed.deliveries.push(DeliveryResult::sut_exited());
+        }
+        Trigger::Tick(_) => {}
+    }
 }
 
 /// Fails on Probot's answer to a delivery whose handlers ran past its 9 s
@@ -398,10 +442,9 @@ async fn settle(fakes: &Fakes, sut: &RunningSut, trigger: &str) -> anyhow::Resul
     sut.exited().await
 }
 
-/// The SUT's exit code once it has exited, polling up to [`EXIT_GRACE`]:
-/// a SUT that dies while answering is reported as exited slightly later.
-async fn wait_for_exit(sut: &RunningSut) -> anyhow::Result<Option<i64>> {
-    let deadline = Instant::now() + EXIT_GRACE;
+/// The SUT's exit code once it has exited, polling until `deadline`: a SUT
+/// that dies while answering is reported as exited slightly later.
+async fn wait_for_exit(sut: &RunningSut, deadline: Instant) -> anyhow::Result<Option<i64>> {
     loop {
         let code = sut.exited().await?;
         if code.is_some() || Instant::now() >= deadline {
@@ -1555,6 +1598,46 @@ mod tests {
             error.contains("racy_reads is only for scenarios in which the SUT exits"),
             "{error}"
         );
+    }
+
+    /// The JS SUT, killed `after` its start returned.
+    struct KilledAfter(Duration);
+
+    impl Sut for KilledAfter {
+        async fn start(&self, env: SutEnv) -> anyhow::Result<RunningSut> {
+            let running = JsSut.start(env).await?;
+            let name = running
+                .sut_container()
+                .context("SUT container")?
+                .name()
+                .to_owned();
+            let after = self.0;
+            tokio::spawn(async move {
+                tokio::time::sleep(after).await;
+                let _ = crate::docker::docker(&["kill", &name]).await;
+            });
+            Ok(running)
+        }
+
+        fn host_view(&self) -> HostView {
+            JsSut.host_view()
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs docker"]
+    async fn exit_after_the_last_quiet_window_marks_the_last_trigger() {
+        let scenario = scenario(serde_json::json!({
+            "http": [{"method": "GET", "path": "/ping"}],
+        }));
+        // The run settles after its start and after the ping, two quiet
+        // windows plus the checks after each: about 1 s after the start, at
+        // least 0.8 s. A kill landing in an earlier wait is marked the same way.
+        let observed = run_scenario(&scenario, &KilledAfter(Duration::from_millis(1100)))
+            .await
+            .unwrap();
+        assert_eq!(observed.http, [HttpRecord::sut_exited("GET", "/ping")]);
+        assert!(observed.sut_exited.is_some(), "{:?}", observed.sut_exited);
     }
 
     #[tokio::test]
