@@ -3,9 +3,9 @@
 Items phase 1 leaves for the phase-2 plan, each with its source. Collected at the phase-1 checkpoint (pair reviewer) and from the gatekeeper's phase-1 exit rulings (`divergence-decisions.md`). The phase-2 plan takes each item over or records why it drops it.
 
 ## Design corrections
-- GitHub client: a thin reqwest client with its own serde models replaces octocrab, whose typed models depend on chrono (RUSTSEC-2026-0543, unmaintained); amend design §6.1 and §6.2. Source: user decision 2026-11-26, checkpoint 16.
-- YAML: the §6.2 YAML row is wrong. The port reproduces js-yaml 3.14.1 for the pull-request, organisation and settings files and js-yaml 4.1.0 (Probot's config plugin) for the default-branch config; the `yaml` and `yaml-probot` corpora are the spec. Source: checkpoint 40, BUG-061.
-- Webhook proxy: the port has none; design §6.1's scope changes. The ported docs say `WEBHOOK_PROXY_URL` is accepted and ignored, that a JS image built with `smee-client` installed behaves differently and is out of scope, and point to an external proxy; a Rust warning log is optional. Source: user decision 2026-11-27, gatekeeper ruling D.
+- Done (phase 2a Task 1): GitHub client: a thin reqwest client with its own serde models replaces octocrab, whose typed models depend on chrono (RUSTSEC-2026-0543, unmaintained); amend design §6.1 and §6.2. Source: user decision 2026-11-26, checkpoint 16.
+- Done (phase 2a Task 1): YAML: the §6.2 YAML row is wrong. The port reproduces js-yaml 3.14.1 for the pull-request, organisation and settings files and js-yaml 4.1.0 (Probot's config plugin) for the default-branch config; the `yaml` and `yaml-probot` corpora are the spec. Source: checkpoint 40, BUG-061.
+- Done (phase 2a Task 1): Webhook proxy: the port has none; design §6.1's scope changes. The ported docs say `WEBHOOK_PROXY_URL` is accepted and ignored, that a JS image built with `smee-client` installed behaves differently and is out of scope, and point to an external proxy; a Rust warning log is optional. Source: user decision 2026-11-27, gatekeeper ruling D.
 
 ## Rust SUT and runner
 - Topology: the Rust SUT runs in the relay topology, Jira reached on port 80 and `JIRA_HOST` without a port; Rust SUT isolation (no egress) is still to be built. Source: plan Task 2 decision note and Global Constraints, BUG-010, checkpoint 22a.

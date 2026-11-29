@@ -1,6 +1,6 @@
 # mergeable → Rust migration: design
 
-Status: approved · Date: 2026-11-25 (amended 2026-11-26)
+Status: approved · Date: 2026-11-25 (amended 2026-11-29)
 Reference implementation: mergeable 2.17.3, upstream commit `6f552642173530981daf7bd8a0ba8483c6f0f882` (https://github.com/mergeability/mergeable)
 
 ## 1. Intent
@@ -27,8 +27,8 @@ built and proven against the JavaScript implementation *before* any Rust product
 - Reproducing Node.js exceptions, stack traces, or JS runtime error message text (see §5.4 for how this is scoped).
 - Byte-identical log output. Logs are not part of the contract. (Decision of the designer; see §10.)
 - Reproducing traffic that Probot/Octokit generate on their own: automatic retries, throttling waits, installation-token
-  requests and token caching. The harness excludes this traffic from comparison. The Rust app may still retry/throttle
-  where sensible; its behaviour is documented in the differences chapter with before/after examples (§7).
+  requests and token caching. The Rust app retries and throttles like production JS; the harness turns both off on both
+  sides, so that traffic stays excluded from comparison (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R1).
 - Reproducing Node-version-specific details of date formatting (e.g. ICU's narrow no-break space before `AM`/`PM` in
   `{{formatDate}}` output). The harness normalizes these.
 - Probot's app-registration setup wizard (manifest flow when `APP_ID` is missing), Sentry integration, and Probot's
@@ -93,7 +93,7 @@ One YAML file per scenario under `harness/scenarios/<area>/<name>.yml`:
 - Out-of-API fetches: `size` fetches the PR `diff_url` with `node-fetch` (unauthenticated, web host, not affected by `GHE_HOST`);
   payload fixtures point `diff_url` at the fake server.
 - Clock: both SUTs read "now" from an injected clock. JS: a preload module (`node --require`) that fixes `Date` to `MERGEABLE_TEST_NOW`.
-  Rust: a `Clock` dependency; the test override is only honoured in builds with a `test-clock` cargo feature, never in release builds.
+  Rust: a `Clock` dependency; the test override is only honoured in builds with a `test-hooks` cargo feature (clock and the retry switch), never in the production image or default builds.
 - Normalization (applied identically to both SUTs before comparison): auth tokens/JWTs, `User-Agent`, request ids, any timestamp
   derived from the real clock that the preload cannot fix. Every normalization rule is listed in one place with a reason.
 - Ordering: mergeable issues concurrent requests (`Promise.all`), so arrival order is not deterministic. Comparison is a multiset
@@ -142,7 +142,7 @@ into the check-run text). Policy:
 - `cargo xtask record [filter]`: runs scenarios against the pinned JS app, writes `expected` blocks. Refuses to overwrite a golden
   that differs without `--accept`, and prints the diff.
 - `cargo test -p harness`: runs all scenarios against the Rust binary, compares with goldens. Does not need Node. `MERGEABLE_SUT=js` runs the same runner against the JS app (Docker).
-- JS SUT isolation: internal Docker network without egress, fakes reached through a relay container; Octokit throttling/retry disabled in the JS SUT (excluded traffic per §2, and otherwise incompatible with a frozen clock).
+- JS SUT isolation: internal Docker network without egress, fakes reached through a relay container; Octokit throttling/retry disabled in the JS SUT (excluded traffic per §2, and otherwise incompatible with a frozen clock). The Rust SUT runs from a test image in the same relay topology (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R2). `harness/port-passing.txt` is the ratchet: the scenario ids or prefixes listed in it must pass against the Rust SUT, and unlisted scenarios run as ignored tests (ruling 2a-R3 of the same plan).
 - `cargo xtask diff-fuzz --duration <t>`: live differential fuzzing (needs Node).
 - JS reference is vendored as a git submodule at `reference/mergeable` pinned to the commit above, installed with `npm ci`.
 
@@ -159,7 +159,7 @@ into the check-run text). Policy:
 ### 6.1 Architecture (cargo workspace)
 - `crates/mergeable-core`: domain. Typed configuration model (serde), settings/config versions and transformers, the
   rule engine (filters → validators → actions), options processors, annotations, templating. No I/O except through traits.
-- `crates/mergeable-github`: GitHub access (octocrab), GitHub App auth (JWT + installation tokens), GHE base URL, pagination,
+- `crates/mergeable-github`: GitHub access (thin reqwest client with its own serde models; octocrab's typed models depend on chrono, RUSTSEC-2026-0543), GitHub App auth (JWT + installation tokens), GHE base URL, pagination,
   the classic-projects calls as raw REST.
 - `crates/mergeable-server` (binary `mergeable`): axum server, webhook signature verification, event routing, scheduler,
   cache backends, Jira client, metrics + rate-limit endpoints, config from env.
@@ -175,23 +175,24 @@ into the check-run text). Policy:
   `LOG_CONFIG`, `NODE_ENV`; note `NODE_ENV=development` forces a 2 s scheduler interval and ignores
   `MERGEABLE_SCHEDULER_INTERVAL`). The exact Probot set is enumerated from Probot 13 source during phase 1.
 - Probot surface in scope: webhook endpoint (path, signature checks, status codes and bodies for bad signature/handler error),
-  `/ping`, GHE settings (`GHE_HOST`, `GHE_PROTOCOL`), webhook proxy (`WEBHOOK_PROXY_URL`, smee.io-compatible client).
+  `/ping`, GHE settings (`GHE_HOST`, `GHE_PROTOCOL`).
+  `WEBHOOK_PROXY_URL` is accepted and ignored; use an external webhook proxy (gatekeeper ruling D).
   Out of scope (documented with examples): setup wizard, Sentry, Probot cluster rate limiting.
 
 ### 6.2 Library choices (status checked 2026-11-25)
 | Concern | JS | Rust | Known parity risk |
 |---|---|---|---|
 | Regex from user config | V8 RegExp | `regress` (ECMAScript semantics) | UTF-16 vs UTF-8 edge cases; backtracking → add pattern size/time limits (a divergence to document) |
-| YAML | js-yaml 3 (YAML 1.1) | `serde-saphyr` (yes/no/on/off booleans, merge keys) | timestamps (js-yaml → Date), octal, duplicate keys — verified by corpus |
+| YAML | two dialects: js-yaml 3.14.1 (pull-request, organisation and settings files); js-yaml 4.1.0 via Probot's config plugin (default-branch config) | `serde-saphyr` plus per-dialect handling | the `yaml` and `yaml-probot` corpora are the spec (BUG-061) |
 | Templates | handlebars 4 | `handlebars` (crate states it is not fully compatible) | helpers re-implemented as Rust helpers (`formatDate` etc.), escaping set |
 | Glob | minimatch 3 | `globset` + thin wrapper for minimatch options used (`dot`, negation) | no maintained minimatch-compatible crate; corpus-driven |
 | Dates | moment-timezone (only "now" and day differences in `age`/`stale`), `Date#toLocaleString` in `{{formatDate}}` | `jiff` | fixed output format `MMM d, yyyy, h:mm AM` (en-US, UTC); JS `new Date(str)` parsing of arbitrary strings is engine-specific → corpus |
-| GitHub | Probot 13 / Octokit | `octocrab` (+ raw requests where typed models are missing) | — |
+| GitHub | Probot 13 / Octokit | `reqwest` + `jsonwebtoken` | — |
 | HTTP | Probot/express | `axum` | — |
 | Cache | cache-manager (+ioredis) | `moka` + `redis` | no shared cache with JS; same env vars and TTL semantics. JS passes `CACHE_REDIS_HOST` as Redis password (`lib/cache/cache.js:10`) — copied until the parity tag, fixed after (BUGS.md) |
 | Diff download | node-fetch | `reqwest` | same unauthenticated request to `diff_url` (likely fails on private repos → BUGS.md candidate) |
 | Jira | jira-client | `reqwest` (few calls; no maintained crate worth it) | — |
-| Metrics | prom-client, express-prometheus-middleware | `prometheus-client` | mergeable gauges (`github_ratelimit_*`) and HTTP request metrics keep names, labels and buckets; Node runtime metrics dropped |
+| Metrics | prom-client, express-prometheus-middleware | a maintained crate emitting prom-client's text format; if none matches, `prometheus-client` with parsed-sample comparison, gatekeeper-approved (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R4) | mergeable gauges (`github_ratelimit_*`) and HTTP request metrics keep names, labels and buckets; Node runtime metrics dropped |
 | Fuzzing | — | `proptest`, `arbitrary`, `cargo-fuzz` | — |
 | Test fakes | — | `wiremock` or `httpmock` (builder's pick) | — |
 
@@ -213,7 +214,7 @@ Projects v2 is a phase-3 item.
 - The JS SUT can only be pointed at fakes through `GHE_HOST`, so goldens exercise the GHE path (`/api/v3` prefix, normalized away). The Rust app's GitHub.com mode gets its own tests in phase 2.
 
 ### 6.5 Phase 2 exit criteria → parity tag
-- 100% of scenarios pass against Rust; library corpora match or are covered by a documented divergence.
+- 100% of scenarios pass against Rust, and `harness/port-passing.txt` reads `*`; library corpora match or are covered by a documented divergence.
 - Differential fuzzing ran for at least 30 min cumulative with zero unexplained mismatches.
 - Every entry in the differences chapter has a recorded approval by the divergence gatekeeper (§7.1).
 - Docs ported; divergence chapter complete; deployment docs for the Rust binary and container image.
