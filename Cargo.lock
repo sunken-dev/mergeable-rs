@@ -1153,6 +1153,7 @@ version = "0.0.0"
 name = "mergeable-server"
 version = "3.0.0"
 dependencies = [
+ "anyhow",
  "mergeable-core",
 ]
 

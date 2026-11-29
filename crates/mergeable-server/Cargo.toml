@@ -16,6 +16,7 @@ path = "src/main.rs"
 test-hooks = ["mergeable-core/test-hooks"]
 
 [dependencies]
+anyhow.workspace = true
 mergeable-core.workspace = true
 
 [lints]
