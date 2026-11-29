@@ -21,14 +21,21 @@ Items phase 1 leaves for the phase-2 plan, each with its source. Collected at th
 ## Parity behaviour the port must implement
 - Request paths: the port reproduces Octokit's RFC 6570 encoding of every `{param}` before any contents fetch. Source: decision 1.
 - Crash policy: the Rust webhook response for a crashing delivery is fixed in code and documented (decision 2 C3). The differences entry covers the JS restart (cold caches, repeated startup traffic), the in-flight deliveries JS loses, the Rust response, the triggering bug with a minimal example, and that the crash stops the JS hourly scheduler interval until the restart while Rust keeps it running. Source: decision 2 C3 and C7, ruling B.
+- Header strings: `accept` and `content-type` are compared verbatim, so the port must send Octokit's exact default strings (`application/vnd.github.v3+json`, `application/json; charset=utf-8`) on every request; that is client-library fidelity (only the `raw` accept carries behaviour), so the phase-2 plan adopts it consciously or takes a narrow rule to the gatekeeper. Source: final review 2026-11-29.
 - Racy read: the differences entry states that JS makes the `removeErrorComments` read 0 or 1 times and Rust always makes it. Source: decision 3.
 - Differences-chapter backlog, each entry with a gatekeeper approval (design §6.5): handler errors answer 500 with `{"error": <message>}` (checkpoint 31); BUG-030, the `CACHE_MEMORY_MAX` startup crash (checkpoint 34); the Jira port (BUG-010); NaN gauges (BUG-031, checkpoint 35).
 
 ## Fuzzing
 - Grammar: extend it beyond the pull_request world (issues, check_suite, status and schedule events; Jira, teams, CODEOWNERS) and compare the port through `Side::Port`. Source: checkpoint 41.
+- Determinism of multi-trigger worlds: the JS-vs-JS fuzz proof covers only the pull_request world (no ticks, several deliveries, Redis or Jira); for those the evidence is the double `record --check` alone until the grammar above is extended. Source: final review 2026-11-29.
 - Scheduled fuzz CI job required by design §6.4.
 - Crash cases: diff-fuzz refuses a crashing case, and the run fails unless the crash maps to a pinned cause (ruling C, conditions 1 and 2). Comparing crash cases JS against Rust is NOT approved: it would tolerate the undeclared racy cleanup GET, which decision 3 does not allow, and needs its own gatekeeper proposal. Source: gatekeeper ruling C (condition 4).
 - Re-run the pull_request crash cases that phase 1 cannot record (seed 20261127: 0.37, 1.1, 3.65 and 3.84 for BUG-003; 2.176 for BUG-012). Comparing them directly needs a separate amendment of decision 3. Source: gatekeeper ruling B.
+
+## Comparison gaps
+- Trigger attribution: each golden is one multiset across all triggers (`observe.rs` `Entry.trigger` is not in `expected.rs` `ExpectedRequest`), so which delivery or tick caused a request is not compared; adding it needs a full re-record, so decide at phase-2 start. Source: final review 2026-11-29.
+- Cross-kind placeholders: at an error site a golden `<js-error>` accepts an actual `<octokit-error>` or any other non-mergeable text (`compare.rs` `is_runtime_error_message`), so a changed error class goes unnoticed; distinguishing them needs a gatekeeper proposal. Source: final review 2026-11-29.
+- Greedy matching: with placeholder wildcards, `compare.rs` `bind_equal` binds first-match and can pair a wildcard golden request with the actual request meant for an exact twin, reporting a false mismatch (fails closed; identical-path error-site requests only). Source: final review 2026-11-29.
 
 ## Deferred harness minors: carry or drop
 From the realistic-fixtures follow-up (checkpoint 16) and the plan amendment after Task 10.2:
