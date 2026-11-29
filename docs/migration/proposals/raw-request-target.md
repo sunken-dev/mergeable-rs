@@ -1,6 +1,6 @@
 # Proposal: raw request-target characters
 
-Status: draft for the divergence gatekeeper (design section 7.1). Nothing is added to the ratchet or the goldens with these mismatches.
+Status: ruled in decision 4 of `docs/migration/divergence-decisions.md` (raw `<` `>` backtick in the path and `"` `<` `>` in the query approved with conditions; non-ASCII path and query rejected, now matched; fragment approved; HEAD /ping rejected, now matched; bare-400 headers approved with conditions). Nothing is added to the ratchet or the goldens with these mismatches.
 
 ## JS behaviour
 

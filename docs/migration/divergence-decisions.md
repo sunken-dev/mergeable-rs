@@ -69,3 +69,36 @@ Four items the phase-1 checkpoint sent to the gatekeeper, checked against the pi
 - Conditions for the phase-2 docs: they say the variable is accepted and ignored, and that a JS image built with `smee-client` installed behaves differently and is out of scope. A warning log in Rust is optional.
 
 Earlier decisions stand: decision 1 (REJECTED, conditions met), decision 2 (C1 to C8) and decision 3 as amended.
+
+## Decision 4 — raw request-target characters and bare-400 headers (phase 2a Task 4)
+- Proposal: `docs/migration/proposals/raw-request-target.md`, plus two header items from the controller: HEAD /ping and the unknown-method 400 carry `content-length: 0` in Rust; Node sends none.
+- Measured offline (2026-11-29, `mergeable-js-sut:6f55264` against the port built from the current tree, raw socket bytes):
+  - Path, raw `<` `>` backtick: JS 404 `Cannot GET /a%3Cb` etc.; Rust 400 from hyper. `"` `^` `{` `|` `}` backslash behave the same on both sides.
+  - Query, raw `"` `<` `>` (not covered by the proposal): JS ignores the query when routing (`GET /ping?q=<` → 200 PONG, `GET /a?q=<` → 404 `Cannot GET /a`, `POST /api/github/webhooks?x=<` reaches the webhook middleware); Rust 400. `http-1.5.0/src/uri/path.rs` `build_query_map` rejects 0x22, 0x3C and 0x3E. Backtick and `{` in the query behave the same.
+  - Non-ASCII (valid UTF-8, not covered by the proposal): JS (llhttp) answers 400 for any byte ≥ 0x80 in path, query or fragment; Rust serves `/aé` (404 `/a%C3%A9`), `/ping?q=é` (200), `/ping#é` (200), `/a#é` (404). Invalid UTF-8 (single 0xE9): 400 on both sides. Tab and DEL: 400 on both sides. A fragment behaves the same when it holds only ASCII (`/a#"<>` → 404 `Cannot GET /a` on both).
+  - Headers: Node's parser-level 400 is `HTTP/1.1 400 Bad Request` + `Connection: close` only. Rust's 400s (hyper parse errors and the unknown-method middleware) also carry `content-length: 0` and `date`. HEAD /ping: Node sends no `content-length`; Rust sends `content-length: 0`.
+
+### Item 1 — raw `<`, `>`, backtick in the path; raw `"`, `<`, `>` in the query
+- Decision: APPROVED WITH CONDITIONS.
+- Reasons: hyper 1.13 parses the target into `http::Uri` before any axum/tower code runs; `http1::Builder` has no option to relax this; `http` 1.5 rejects these bytes (`scan_path_and_query`). Matching Node would need a fork of `http` (loses the maintained-crate property) or a byte rewriter in front of hyper, which must track HTTP/1 framing for keep-alive and pipelining — a second, security-sensitive request parser with smuggling risk. Browsers, curl and Octokit percent-encode these bytes; such requests come only from hand-made clients.
+- Conditions:
+  - C1: the proposal and the differences entry cover the query case (`"`, `<`, `>`), including that JS still serves the route and the webhook endpoint (it ignores the query), while Rust answers 400 — so a webhook URL whose query holds these raw bytes stops working; migration path: percent-encode them in the URL. ASSUMPTION (unverified): GitHub may already normalise such URLs; the entry must not claim either way without evidence.
+  - C2: wire tests in `mergeable-server` pin the 400 for each of `<` `>` backtick in the path and `"` `<` `>` in the query, so a change in hyper/http shows up as a test failure. The proposal's table is corrected ("only `<`, `>` and backtick differ" is wrong).
+  - C3: nothing is added to the ratchet or the goldens for these cases; the differences entry links the wire tests and the reproducing `nc` commands.
+
+### Item 1a — non-ASCII bytes in the request target (found during the check)
+- Decision: path and query REJECTED (implement parity); fragment APPROVED as a difference.
+- Reasons: `request.uri().path()` and `.query()` keep the bytes, so a middleware placed like `reject_unknown_method` can answer Node's 400 (`connection: close`, empty body) before routing — parity is reachable. `http` drops the fragment in `PathAndQuery::from_shared` before any hook runs, so non-ASCII in a fragment cannot be detected without the rewriter rejected above.
+- Conditions: the port answers 400 with `connection: close` and an empty body for any non-ASCII byte in path or query, before routing (including `/ping`), pinned by wire tests (`/aé`, `/ping?q=é`); the differences entry covers the fragment case (`GET /ping#é`: JS 400, Rust 200 PONG).
+
+### Item 2 — `content-length: 0` on HEAD /ping
+- Decision: REJECTED (implement parity).
+- Reasons: the header is added by axum (`set_content_length` in `axum-0.8.9/src/routing/route.rs:190`, from an exact size hint), not hyper; hyper writes no implicit zero length for HEAD (`can_have_implicit_zero_content_length`, `hyper-1.13.0/src/proto/h1/role.rs:550`). Checked in a scratch axum 0.8.9 program: a HEAD answered with an empty body without an exact size hint (`Body::from_stream` of an empty stream) has no `content-length`, and a following GET on the same keep-alive connection is answered normally.
+- Conditions: `head_ping_sends_the_headers_node_sends` asserts that `content-length` is absent and that a second request on the same connection is still served; the 404 page's explicit `content-length` on HEAD stays as it is (JS sends 144 there too).
+
+### Item 3 — headers of bare 400 responses (unknown method, hyper parse errors)
+- Decision: APPROVED WITH CONDITIONS.
+- Reasons: for an empty non-HEAD response on HTTP/1.1, hyper always writes either `content-length: 0` or `transfer-encoding: chunked` (`role.rs:933-958`); an HTTP/1.1 response without either is impossible through hyper's API. Removing `date` only from these responses is also impossible (`auto_date_header` is per connection, and Node sends `Date` on every other response). The status, the empty body and the connection close all match.
+- Conditions: the differences entry lists the exact Node and Rust header blocks (Rust adds `content-length: 0` and `date`); the existing unknown-method wire test keeps asserting status, `connection: close` and the empty body.
+
+Regardless of approval, every implemented difference above gets a differences-chapter entry with a before/after state. Earlier decisions stand.
