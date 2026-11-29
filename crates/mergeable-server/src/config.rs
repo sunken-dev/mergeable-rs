@@ -55,8 +55,10 @@ pub enum ConfigError {
 
 /// The normalized private key PEM. The key body is parsed when the first app JWT is
 /// signed, as in Probot, so an unusable body does not stop the server from starting.
+#[allow(dead_code, reason = "the GitHub client signs the app JWT with the key")]
 pub struct PrivateKey(String);
 
+#[allow(dead_code, reason = "the GitHub client signs the app JWT with the key")]
 impl PrivateKey {
     /// The PEM text.
     #[must_use]
@@ -76,9 +78,14 @@ pub struct Config {
     /// `APP_ID`.
     pub app_id: f64,
     /// `PRIVATE_KEY` or the file at `PRIVATE_KEY_PATH`.
+    #[allow(dead_code, reason = "the GitHub client signs the app JWT with the key")]
     pub private_key: PrivateKey,
     /// `WEBHOOK_SECRET`; Probot falls back to `"development"` when it is unset or empty
     /// (probot.js:24).
+    #[allow(
+        dead_code,
+        reason = "the webhook route verifies signatures with the secret"
+    )]
     pub webhook_secret: String,
     /// `WEBHOOK_PATH`, default `/api/github/webhooks` (server.js:35,50).
     pub webhook_path: String,
