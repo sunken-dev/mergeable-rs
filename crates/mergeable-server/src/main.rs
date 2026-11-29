@@ -91,6 +91,16 @@ fn lossy(lookup: impl Fn(&str) -> Option<OsString>) -> impl Fn(&str) -> Option<S
     move |name| lookup(name).map(|value| value.to_string_lossy().into_owned())
 }
 
+/// The startup line naming the instant a set `MERGEABLE_TEST_NOW` pins the clock to; the
+/// harness reads it to check that the test clock is in effect.
+#[cfg(feature = "test-hooks")]
+fn fixed_clock_line(
+    test_now: Option<&std::ffi::OsStr>,
+    clock: &dyn mergeable_core::clock::Clock,
+) -> Option<String> {
+    test_now.map(|_| format!("clock: fixed at {}", clock.now()))
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> anyhow::Result<()> {
     let dotenv = std::fs::read(".env").map_or_else(
@@ -103,6 +113,10 @@ async fn main() -> anyhow::Result<()> {
         .with_max_level(log_level(text("LOG_LEVEL").as_deref())?)
         .init();
     let clock = mergeable_core::clock::clock_from_env(&lookup)?;
+    #[cfg(feature = "test-hooks")]
+    if let Some(line) = fixed_clock_line(lookup("MERGEABLE_TEST_NOW").as_deref(), clock.as_ref()) {
+        info!("{line}");
+    }
     let config = Arc::new(Config::from_env(&text)?);
     let listener = bind(config.host.as_deref(), config.port)
         .await
@@ -183,6 +197,20 @@ mod tests {
                 format!("unknown level {value}")
             );
         }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    #[test]
+    fn a_set_test_now_is_logged_as_the_fixed_clock() {
+        use mergeable_core::clock::{FixedClock, SystemClock};
+
+        let fixed = FixedClock::parse("2024-01-01T00:00:00Z").unwrap();
+        let set = OsString::from("2024-01-01T00:00:00Z");
+        assert_eq!(
+            super::fixed_clock_line(Some(&set), &fixed).as_deref(),
+            Some("clock: fixed at 2024-01-01T00:00:00Z")
+        );
+        assert_eq!(super::fixed_clock_line(None, &SystemClock), None);
     }
 
     #[tokio::test]
