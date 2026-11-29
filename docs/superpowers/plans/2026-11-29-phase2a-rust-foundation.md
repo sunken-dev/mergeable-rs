@@ -163,7 +163,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 
 **Files:**
 - Create: `crates/mergeable-server/src/app.rs`
-- Modify: `main.rs` (tokio runtime, tracing subscriber from `LOG_LEVEL`, bind `0.0.0.0:PORT`, graceful SIGTERM)
+- Modify: `main.rs` (tokio runtime, tracing subscriber from `LOG_LEVEL`, bind `HOST` (Probot's falsy rule; resolved as Node `listen(port, host)` does) or, without it, `[::]` dual-stack with a `0.0.0.0` fallback; no signal handler, since Probot and mergeable install none and SIGTERM ends the process as in Node)
 
 **Interfaces:**
 - Produces: `pub fn router(state: AppState) -> axum::Router`, where `#[derive(Clone)] pub struct AppState { config: Arc<Config>, clock: Arc<dyn Clock> }`; Task 6 adds `github: mergeable_github::GitHub`, Task 10 `metrics: Arc<Metrics>`.
@@ -179,6 +179,20 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Serve /ping and express-style not-found pages`
+
+### Task 4b: Probot's default app routes
+
+`probot run` loads Probot's `defaultApp` (`apps/default.js`, mirrored by `harness/js-sut/run.cjs`), and `server.js` serves `/probot/static/`. Task 4 answers these paths with 404, so no golden covers them yet. Task 4b runs after Task 5: its last step edits `harness/port-passing.txt`, which Task 5 creates (recording against JS needs only the JS image).
+
+**Files:**
+- Create: `harness/scenarios/runtime/probot/*.yml` (recorded, never hand-written), `crates/mergeable-server/src/default_app.rs`, the static assets under `crates/mergeable-server/static/` with Probot's license text
+- Modify: `crates/mergeable-server/src/app.rs` (routes), `harness/port-passing.txt` (after Task 5), the differences chapter if the gatekeeper rules a difference
+
+- [ ] **Step 1: Record against JS first** with `cargo xtask record`: `GET /` (the redirect to `/probot`), `GET /probot` (the page), `HEAD /probot`, `GET` of one file of each type under `/probot/static/` (read the directory in the image for the types), and `GET` of an unknown static file (express's static 404 or fall-through). Before recording `probot-head.png`, check how the recorder stores a non-UTF-8 body: `expected.rs` keeps a response body as a `String`, so unless a PNG round-trips unchanged, record `robot.svg` and `primer.css` instead and note the PNG decision in the commit body. Review the recorded goldens; do not edit `expected:` blocks.
+- [ ] **Step 2: Write the failing tests** from the goldens (`oneshot` on `router`), then **run** `cargo test -p mergeable-server default_app`. Expected: FAIL.
+- [ ] **Step 3: Implement.** `defaultApp` reads `package.json` from the working directory (`/app` in the image), so the page shows mergeable's name, description and `pkg.version`, which is 2.17.3 in the JS app. The port renders the name and description from mergeable's `package.json`; the version is a gatekeeper question because the port's crate version is 3.0.0 while the golden shows 2.17.3. Take it to the divergence gatekeeper (design §7.1) before the port's page differs from the golden. Probot's static assets are copied with their license.
+- [ ] **Step 4: Run** the tests, then `cargo xtask ci`. Expected: PASS. After Task 5, add `runtime/probot/` to `harness/port-passing.txt`.
+- [ ] **Step 5: Commit** `Serve Probot's default app routes`
 
 ### Task 5: Rust SUT in the harness, ratchet and CI job
 
