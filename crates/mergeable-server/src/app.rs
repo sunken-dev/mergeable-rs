@@ -18,6 +18,7 @@ use axum::middleware::Next;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
+use crate::connection::ImplicitLength;
 
 /// What the handlers share.
 #[derive(Clone)]
@@ -119,7 +120,9 @@ async fn express(request: Request<Body>) -> Response<Body> {
                 Result<Bytes, Infallible>,
             >()))
         } else {
-            Response::new(Body::from("PONG"))
+            let mut response = Response::new(Body::from("PONG"));
+            response.extensions_mut().insert(ImplicitLength);
+            response
         }
     } else {
         not_found(method, path)
@@ -467,6 +470,113 @@ mod tests {
             "the keep-alive connection serves the next request: {response}"
         );
         assert!(get.ends_with("\r\n\r\npong"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn responses_carry_the_connection_headers_node_sends() {
+        let keep_alive = [
+            "GET /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+            "HEAD /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+            "GET /nope HTTP/1.1\r\nHost: a\r\n\r\n",
+            "GET /nope HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+            "HEAD /nope HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+            "OPTIONS /ping HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+        ];
+        for request in keep_alive {
+            // The second request ends the connection once the first one was answered.
+            let response = wire(format!(
+                "{request}GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+            ))
+            .await;
+            let (head, _) = response.split_once("\r\n\r\n").unwrap();
+            assert!(
+                head.contains("\r\nconnection: keep-alive\r\nkeep-alive: timeout=5"),
+                "{request}: {response}"
+            );
+            assert!(response.ends_with("\r\n\r\npong"), "{request}: {response}");
+        }
+        // res.end() sets no Content-Length on HTTP/1.0, so Node closes the connection.
+        for request in [
+            "GET /ping HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+            "HEAD /ping HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+            "GET /ping HTTP/1.0\r\n\r\n",
+            "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+        ] {
+            let started = std::time::Instant::now();
+            let response = wire(request).await;
+            assert!(
+                response.contains("\r\nconnection: close\r\n"),
+                "{request}: {response}"
+            );
+            assert!(!response.contains("keep-alive"), "{request}: {response}");
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(500),
+                "{request}: the connection stayed open"
+            );
+            if request.contains("HTTP/1.0") {
+                assert!(
+                    !response.contains("content-length"),
+                    "{request}: {response}"
+                );
+            }
+        }
+        let response = wire("GET /ping HTTP/1.0\r\n\r\n").await;
+        assert!(response.ends_with("\r\n\r\npong"), "{response}");
+        let response = wire("GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").await;
+        assert!(response.contains("\r\ncontent-length: 4\r\n"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn http_1_0_keep_alive_follows_nodes_te_rule() {
+        // On HTTP/1.0, Node keeps the connection of a res.end() response open only when TE
+        // matches /(?:^|\W)chunked(?:$|\W)/i, and then sends res.end()'s Content-Length.
+        let cases = [
+            (None, false),
+            (Some("chunked"), true),
+            (Some("gzip, chunked"), true),
+            (Some("x-chunked"), true),
+            (Some("notchunked"), false),
+            (Some("chunkedx"), false),
+        ];
+        for (te, keeps) in cases {
+            for method in ["GET", "HEAD"] {
+                let te_line = te.map_or_else(String::new, |te| format!("TE: {te}\r\n"));
+                let request = format!(
+                    "{method} /ping HTTP/1.0\r\nConnection: keep-alive\r\n{te_line}\r\n\
+                     GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+                );
+                let response = wire(&request).await;
+                let (head, _) = response.split_once("\r\n\r\n").unwrap();
+                let answered = response.matches("http/1.").count();
+                if keeps {
+                    assert!(
+                        head.contains("\r\nconnection: keep-alive\r\nkeep-alive: timeout=5"),
+                        "{request}: {response}"
+                    );
+                    assert_eq!(answered, 2, "{request}: {response}");
+                    assert_eq!(
+                        head.contains("\r\ncontent-length: 4"),
+                        method == "GET",
+                        "{request}: {response}"
+                    );
+                } else {
+                    assert!(
+                        head.contains("\r\nconnection: close"),
+                        "{request}: {response}"
+                    );
+                    assert!(!head.contains("content-length"), "{request}: {response}");
+                    assert_eq!(answered, 1, "{request}: {response}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_http_1_0_request_gets_hypers_http_1_0_status_line() {
+        // Node writes HTTP/1.1 here; hyper answers an HTTP/1.0 peer in HTTP/1.0 (decision 6
+        // item 1). The test notices a change in hyper.
+        let response = wire("GET /ping HTTP/1.0\r\n\r\n").await;
+        assert!(response.starts_with("http/1.0 200 ok\r\n"), "{response}");
     }
 
     #[tokio::test]

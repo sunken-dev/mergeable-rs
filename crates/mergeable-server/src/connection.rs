@@ -12,6 +12,11 @@
 //!   head is on the wire is unfinished.
 //! - An unread request body is still read after the response (`req._dump()`), so the
 //!   connection stays usable and the request timeout applies to it.
+//! - A response that sets no `Connection` header gets Node's: `keep-alive` with
+//!   `Keep-Alive: timeout=5` when the connection stays open, else `close`; on HTTP/1.0 it stays
+//!   open only with a `Content-Length` or a request `TE` naming `chunked`.
+//! - An HTTP/1.0 request gets an `HTTP/1.0` status line where Node writes `HTTP/1.1`: hyper
+//!   sets it for an HTTP/1.0 peer and has no option against it (decision 6 item 1).
 //!
 //! hyper parses the requests; this module watches the bytes that pass through the socket, the
 //! points where a request body and a response body end, and hyper's flushes: a response is
@@ -47,7 +52,8 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{Method, Request, Response};
+use axum::http::header::{CONNECTION, CONTENT_LENGTH, TE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, Version};
 use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -61,6 +67,15 @@ use tokio::time::Instant;
 use tower::ServiceExt as _;
 
 const TIMEOUT_RESPONSE: &[u8] = b"HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n";
+
+/// Node's `Keep-Alive` header value: `keepAliveTimeout` (5000 ms) in whole seconds.
+const KEEP_ALIVE: HeaderValue = HeaderValue::from_static("timeout=5");
+
+/// Marks a response whose length is the implicit one of Node's `res.end(data)`, which Node sends
+/// only where chunked encoding is available: always on HTTP/1.1, on HTTP/1.0 only when the
+/// request's `TE` names `chunked`. Elsewhere the body is delimited by the close.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ImplicitLength;
 
 /// The durations of the connection rules. `NODE` holds Node 20.20.2's defaults; tests inject
 /// shorter ones.
@@ -431,6 +446,8 @@ struct TrackedResponseBody {
     inner: Body,
     connection: Arc<Connection>,
     message: u64,
+    /// Hides the length from hyper, which then delimits the body by the close.
+    close_delimited: bool,
     finished: bool,
 }
 
@@ -464,7 +481,11 @@ impl HttpBody for TrackedResponseBody {
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
+        if self.close_delimited {
+            SizeHint::default()
+        } else {
+            self.inner.size_hint()
+        }
     }
 }
 
@@ -573,6 +594,9 @@ async fn serve_connection(
                 return Err(ConnectClosed);
             }
             let (parts, body) = request.into_parts();
+            let keep_alive = wants_keep_alive(parts.version, &parts.headers);
+            let version = parts.version;
+            let chunked_by_default = version != Version::HTTP_10 || accepts_chunked(&parts.headers);
             let message = connection.state().head_received(body.is_end_stream());
             let body = TrackedBody {
                 inner: Some(body),
@@ -581,12 +605,24 @@ async fn serve_connection(
             };
             let request = Request::from_parts(parts, Body::new(body));
             let Ok(response) = router.oneshot(request).await;
-            let (parts, body) = response.into_parts();
+            let (mut parts, body) = response.into_parts();
+            let close_delimited =
+                parts.extensions.remove::<ImplicitLength>().is_some() && !chunked_by_default;
+            if close_delimited {
+                parts.headers.remove(CONTENT_LENGTH);
+            }
+            set_connection(keep_alive, chunked_by_default, &mut parts.headers);
+            if version == Version::HTTP_10 {
+                // hyper answers HTTP/1.0 in HTTP/1.0 anyway; given an HTTP/1.1 response it would
+                // append `keep-alive` to a `Connection: close`.
+                parts.version = Version::HTTP_10;
+            }
             connection.state().response_started(message);
             let mut body = TrackedResponseBody {
                 inner: body,
                 connection,
                 message,
+                close_delimited,
                 finished: false,
             };
             if body.is_end_stream() {
@@ -616,6 +652,56 @@ async fn serve_connection(
     let answer = connection.state().expiry == Some(Expiry::Answer);
     if answer {
         let _ = stream.try_write(TIMEOUT_RESPONSE);
+    }
+}
+
+/// Whether the request lets the connection stay open, as Node's parser reads it: HTTP/1.1
+/// unless a `Connection` header lists `close`, HTTP/1.0 only when one lists `keep-alive`.
+fn wants_keep_alive(version: Version, headers: &HeaderMap) -> bool {
+    let tokens: Vec<&str> = headers
+        .get_all(CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .collect();
+    let lists = |token: &str| tokens.iter().any(|t| t.eq_ignore_ascii_case(token));
+    if lists("close") {
+        return false;
+    }
+    version == Version::HTTP_11 || lists("keep-alive")
+}
+
+/// Node's `useChunkedEncodingByDefault` for an HTTP/1.0 request (`ServerResponse`): its `TE`
+/// matches `chunkExpression`, `/(?:^|\W)chunked(?:$|\W)/i`. Node joins repeated headers with
+/// `, `, so testing each value is the same.
+fn accepts_chunked(headers: &HeaderMap) -> bool {
+    let word = |byte: Option<&u8>| byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    headers.get_all(TE).iter().any(|value| {
+        let bytes = value.as_bytes();
+        (0..bytes.len().saturating_sub(6)).any(|at| {
+            bytes[at..at + 7].eq_ignore_ascii_case(b"chunked")
+                && !word(at.checked_sub(1).and_then(|before| bytes.get(before)))
+                && !word(bytes.get(at + 7))
+        })
+    })
+}
+
+/// Node's `Connection` header (`_http_outgoing.js` `_storeHeader`, measured in
+/// mergeable-js-sut:6f55264, decision 6 item 2): a response that sets none gets `keep-alive`
+/// and `Keep-Alive: timeout=5` when the connection stays open, else `close`. It stays open
+/// when the request lets it and the response can be delimited: it has a `Content-Length`
+/// header, or chunked encoding is available (HTTP/1.1, or HTTP/1.0 with a `TE` naming it).
+fn set_connection(keep_alive: bool, chunked_by_default: bool, headers: &mut HeaderMap) {
+    if headers.contains_key(CONNECTION) {
+        return;
+    }
+    let delimited = chunked_by_default || headers.contains_key(CONTENT_LENGTH);
+    if keep_alive && delimited {
+        headers.insert(CONNECTION, HeaderValue::from_static("keep-alive"));
+        headers.insert(HeaderName::from_static("keep-alive"), KEEP_ALIVE);
+    } else {
+        headers.insert(CONNECTION, HeaderValue::from_static("close"));
     }
 }
 
@@ -717,6 +803,18 @@ mod tests {
                 }),
             )
             .route("/big", any(|| async { vec![b'x'; BIG] }))
+            .route(
+                "/unsized",
+                get(|| async {
+                    Body::from_stream(futures_util::stream::iter([Ok::<_, Infallible>(
+                        Bytes::from("unsized"),
+                    )]))
+                }),
+            )
+            .route(
+                "/own-close",
+                get(|| async { ([(axum::http::header::CONNECTION, "close")], "own") }),
+            )
             .fallback(|| async { (StatusCode::NOT_FOUND, "nf") })
     }
 
@@ -778,6 +876,75 @@ mod tests {
             elapsed >= low && elapsed < high,
             "{elapsed:?} not in {low:?}..{high:?}"
         );
+    }
+
+    /// The head of the response to `request`, lowercased, and how many responses the connection
+    /// gave when a closing `GET /ping` follows on it: 2 when it stayed open, 1 when it closed.
+    async fn head_of(request: &str) -> (String, usize) {
+        let mut stream = connect().await;
+        stream
+            .write_all(
+                format!("{request}GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let (response, _) = read_to_close(&mut stream).await;
+        let response = response.to_ascii_lowercase();
+        let (head, _) = response.split_once("\r\n\r\n").unwrap();
+        (head.to_owned(), response.matches("http/1.").count())
+    }
+
+    #[tokio::test]
+    async fn keep_alive_responses_carry_nodes_connection_and_keep_alive_headers() {
+        for request in [
+            "GET /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+            "GET /missing HTTP/1.1\r\nHost: a\r\n\r\n",
+            "HEAD /ping HTTP/1.1\r\nHost: a\r\n\r\n",
+            "GET /unsized HTTP/1.1\r\nHost: a\r\n\r\n",
+            "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: Keep-Alive\r\n\r\n",
+            "GET /ping HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+        ] {
+            let (head, answered) = head_of(request).await;
+            assert!(
+                head.contains("\r\nconnection: keep-alive\r\n"),
+                "{request}: {head}"
+            );
+            assert!(
+                head.contains("\r\nkeep-alive: timeout=5\r\n"),
+                "{request}: {head}"
+            );
+            assert_eq!(head.matches("connection:").count(), 1, "{request}: {head}");
+            assert_eq!(answered, 2, "{request}: the connection stays open");
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_responses_say_connection_close_like_node() {
+        for request in [
+            "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+            "GET /missing HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n",
+            "GET /ping HTTP/1.0\r\n\r\n",
+            "GET /unsized HTTP/1.0\r\nConnection: keep-alive\r\n\r\n",
+        ] {
+            let (head, answered) = head_of(request).await;
+            assert!(
+                head.contains("\r\nconnection: close\r\n"),
+                "{request}: {head}"
+            );
+            assert!(!head.contains("keep-alive"), "{request}: {head}");
+            assert_eq!(head.matches("connection:").count(), 1, "{request}: {head}");
+            assert_eq!(answered, 1, "{request}: the connection is closed");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_response_that_sets_connection_keeps_it() {
+        let (head, answered) = head_of("GET /own-close HTTP/1.1\r\nHost: a\r\n\r\n").await;
+        assert!(head.contains("\r\nconnection: close\r\n"), "{head}");
+        assert!(!head.contains("keep-alive"), "{head}");
+        assert_eq!(head.matches("connection:").count(), 1, "{head}");
+        assert_eq!(answered, 1);
     }
 
     #[test]
