@@ -159,3 +159,21 @@ Earlier decisions stand.
 - Conditions: `connection-timeouts.md` replaces "None known" with this case; the differences-chapter entry states the effect: the port's 408 for that head can come one or more 30 s ticks later than Node's, and while the earlier response is still running past 60 s, Node may expire that partial head (a 408 if the response has not started, otherwise a silent close of the connection) where the port finishes the response; a client that stalls afterwards is closed by the 6 s idle rule in both.
 
 Earlier decisions stand.
+
+## Decision 7 — response header case and the Date clock (phase 2a Task 4 follow-up)
+- Context: `1cdb0de` (`task-4-followup-report.md`, "Decision 6 round"). Decision 6's conditions are met in code, tests and docs (checked at `1cdb0de`, 67 server tests passing); the differences-chapter entries it requires are carried as below.
+
+### Carry of differences-chapter entries
+- The chapter is written in plan 2e. Until then each proposal file keeps a "Drafted differences-chapter entries" section as the entry's source text; a draft for decision 6 item 1 (status line `HTTP/1.1` → `HTTP/1.0` for HTTP/1.0 requests; migration path: none) is added now. Plan 2e lists every approved difference as a checklist item linked to its decision (decision 4 items 1, 1a fragment and 3; decision 6 items 1 and 4; later ones as they come), and its exit check runs both ways: every chapter entry has a recorded approval and every approved item in this file has a chapter entry.
+
+### Item 1 — `ETag` written as `Etag` (`docs/migration/proposals/header-case-order.md`)
+- Decision: REJECTED (implement parity).
+- Reasons: hyper documents for `preserve_header_case` that it records header cases in an extension on the `Request` and "will also look for and use such an extension in any provided `Response`" (`hyper-1.13.0/src/server/conn/http1.rs:312-320`); the server encoder uses that map when present and still title-cases names it does not hold (`role.rs:468-480`, `OrigCaseWriter` at `:603-643`). Checked in a scratch hyper 1.13 program: a `preserve_header_case(true)` connection over an in-memory `tokio::io::duplex` parses `GET / HTTP/1.1\r\nHost: a\r\nETag: x\r\n\r\n`; the captured request extensions, copied into the response with `extensions_mut().extend(..)` on a `title_case_headers(true)` connection, produced `X-Powered-By, Allow, Content-Type, Content-Length, ETag, Keep-Alive, Connection, Date`. This is hyper's documented forwarding use with public API only; no byte rewriting.
+- Conditions: the case map is obtained once (at startup or lazily) through hyper's own parser as above and attached to every response that carries `ETag`; `headers_are_written_in_nodes_case_and_order` expects `ETag`; a comment names the mechanism and the hyper doc it rests on, so a hyper upgrade that changes it fails the test. The proposal's status becomes rejected with this decision.
+
+### Item 2 — the clock of the `Date` header
+- Measured (2026-11-29): the JS SUT run with `MERGEABLE_TEST_NOW=2020-01-02T03:04:05Z` answered `GET /ping` with `Date: Sun, 29 Nov 2026 15:33:42 GMT`, the wall clock. Node's `utcDate` (`internal/http`) uses `new Date()` from `primordials`, which the harness preload's fake timers do not replace.
+- Decision: no difference. The port's `Date` uses the system wall clock, not the injected `Clock`; using the injected clock would create a difference under the harness.
+- Conditions: a comment at `set_date` states this with the measurement; any later header that Node writes from the faked `Date` (application code, not Node internals) uses the injected `Clock`.
+
+Earlier decisions stand.
