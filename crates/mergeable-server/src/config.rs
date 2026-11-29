@@ -93,6 +93,8 @@ pub struct Config {
     /// `https://api.github.com` (read-env-options.js:29-31). Interpolated verbatim, so
     /// callers join request paths by concatenation, as Octokit does.
     pub github_base: String,
+    /// `HOST` (read-env-options.js:19); unset when empty, as every Probot option is falsy-checked.
+    pub host: Option<String>,
     /// `PORT`, default 3000 (read-env-options.js:18).
     pub port: u16,
     /// `ENABLE_GITHUB_RATELIMIT_ENDPOINT` is exactly `true` (mergeable index.js:9).
@@ -109,6 +111,7 @@ impl std::fmt::Debug for Config {
             .field("app_id", &self.app_id)
             .field("webhook_path", &self.webhook_path)
             .field("github_base", &self.github_base)
+            .field("host", &self.host)
             .field("port", &self.port)
             .field("enable_ratelimit_endpoint", &self.enable_ratelimit_endpoint)
             .field("enable_metrics_endpoint", &self.enable_metrics_endpoint)
@@ -154,6 +157,7 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_WEBHOOK_SECRET.to_owned()),
             webhook_path: set("WEBHOOK_PATH").unwrap_or_else(|| DEFAULT_WEBHOOK_PATH.to_owned()),
             github_base,
+            host: set("HOST"),
             port,
             enable_ratelimit_endpoint: vars("ENABLE_GITHUB_RATELIMIT_ENDPOINT").as_deref()
                 == Some("true"),
@@ -588,6 +592,19 @@ mod tests {
         for text in [".", "e5", "1e", "nan", "0b2", "--1", "1 2"] {
             assert!(js_number(text).is_nan(), "{text:?}");
         }
+    }
+
+    #[test]
+    fn host_is_unset_when_empty_like_probot() {
+        assert_eq!(config_with(&[]).unwrap().host, None);
+        assert_eq!(config_with(&[("HOST", "")]).unwrap().host, None);
+        assert_eq!(
+            config_with(&[("HOST", "127.0.0.1")])
+                .unwrap()
+                .host
+                .as_deref(),
+            Some("127.0.0.1")
+        );
     }
 
     #[test]

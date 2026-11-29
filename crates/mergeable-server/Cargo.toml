@@ -24,6 +24,7 @@ futures-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 mergeable-core.workspace = true
+socket2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tower.workspace = true

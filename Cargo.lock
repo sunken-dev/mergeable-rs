@@ -1212,6 +1212,7 @@ dependencies = [
  "hyper-util",
  "mergeable-core",
  "rsa",
+ "socket2",
  "thiserror",
  "tokio",
  "tower",
