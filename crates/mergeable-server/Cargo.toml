@@ -17,7 +17,13 @@ test-hooks = ["mergeable-core/test-hooks"]
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 mergeable-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+harness.workspace = true
+rsa.workspace = true
 
 [lints]
 workspace = true

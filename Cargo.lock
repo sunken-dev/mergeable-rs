@@ -1154,7 +1154,11 @@ name = "mergeable-server"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "harness",
  "mergeable-core",
+ "rsa",
+ "thiserror",
 ]
 
 [[package]]
