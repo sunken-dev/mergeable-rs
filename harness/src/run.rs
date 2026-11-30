@@ -525,7 +525,10 @@ async fn wait_for_exit(sut: &RunningSut, deadline: Instant) -> anyhow::Result<Op
 /// The headers and body of a harness HTTP call; with `sign`, the body's
 /// `x-hub-signature-256` under `secret` is added.
 fn http_call_parts(call: &HttpCall, secret: &str) -> (Vec<(String, String)>, Vec<u8>) {
-    let body = call.body.clone().unwrap_or_default().into_bytes();
+    let mut body = call.body.clone().unwrap_or_default().into_bytes();
+    if let Some(size) = call.pad_body_to {
+        body.resize(size.max(body.len()), b' ');
+    }
     let mut headers: Vec<(String, String)> = call
         .headers
         .iter()
@@ -1128,6 +1131,26 @@ mod tests {
             http_call_parts(&unsigned, "secret").0,
             [("x-github-event".to_owned(), "ping".to_owned())]
         );
+    }
+
+    #[test]
+    fn http_call_pads_its_body_before_signing() {
+        let call: HttpCall = serde_json::from_value(serde_json::json!({
+            "method": "POST",
+            "path": "/api/github/webhooks",
+            "body": "{}",
+            "pad_body_to": 6,
+            "sign": true,
+        }))
+        .unwrap();
+        let (headers, body) = http_call_parts(&call, "secret");
+        assert_eq!(body, b"{}    ");
+        assert_eq!(headers[0].1, crate::webhook::sign(b"{}    ", "secret"));
+        let shorter = HttpCall {
+            pad_body_to: Some(1),
+            ..call
+        };
+        assert_eq!(http_call_parts(&shorter, "secret").1, b"{}");
     }
 
     #[test]

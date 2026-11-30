@@ -21,8 +21,9 @@
 //! intervals (`POST /__harness/tick` on the preload's control port). The
 //! harness runs the JS SUT in the preload's scheduler mode whenever the
 //! scenario has a tick or sets `MERGEABLE_SCHEDULER=true`. An `http` call
-//! may carry `headers`, a `body` and `sign: true` (adds
-//! `x-hub-signature-256` for the body under the run's webhook secret).
+//! may carry `headers`, a `body`, `pad_body_to: <bytes>` (spaces after the
+//! body up to that size) and `sign: true` (adds `x-hub-signature-256` for the
+//! body under the run's webhook secret).
 //!
 //! # Redis
 //!
@@ -399,6 +400,11 @@ pub struct HttpCall {
     /// with the run's webhook secret.
     #[serde(default)]
     pub sign: bool,
+    /// Pads the body with spaces, which JSON allows after a value, to this
+    /// many bytes; the signature covers the padded body. It keeps the
+    /// scenario file small where a test needs a large body.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad_body_to: Option<usize>,
 }
 
 /// One trigger of `steps`.
