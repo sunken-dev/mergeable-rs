@@ -7,5 +7,8 @@ license.workspace = true
 publish.workspace = true
 description = "GitHub API client of the mergeable GitHub App"
 
+[dependencies]
+percent-encoding.workspace = true
+
 [lints]
 workspace = true
