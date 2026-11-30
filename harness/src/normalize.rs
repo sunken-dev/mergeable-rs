@@ -36,6 +36,8 @@
 //!   a different value, type (`1` and `1.0` stay different), structure, or
 //!   array order.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use base64::Engine as _;
@@ -337,6 +339,11 @@ pub const RULES: &[Rule] = &[
         apply: metrics_timing,
     },
     Rule {
+        name: "metrics_exposition",
+        reason: "the /metrics exposition layout comes from the metrics crate (ruling 2a-R4, decision 10): blank lines, family, sample and label order, the spelling of a value's number and families without samples are hidden; family names, types, HELP texts, label sets, bucket bounds and sample values stay compared, and an unparseable body stays raw",
+        apply: metrics_exposition,
+    },
+    Rule {
         name: "redis_error",
         reason: "ioredis' ReplyError text (the Redis server's reply) is library-authored (design section 5.4); masked at the same error sites as octokit_error (e.g. the GitHub API error item of configuration.js:202-205 when the config cache fails)",
         apply: redis_error,
@@ -588,6 +595,248 @@ fn metrics_timing(observed: &mut Observed, _: &NormalizeCtx) {
             })
             .collect();
     }
+}
+
+/// A metric family of a parsed `/metrics` body.
+#[derive(Debug, Default)]
+struct ExpositionFamily {
+    help: Option<String>,
+    kind: Option<String>,
+    samples: Vec<ExpositionSample>,
+}
+
+/// A sample of a parsed `/metrics` body.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ExpositionSample {
+    name: String,
+    /// Sorted by name; values unescaped.
+    labels: Vec<(String, String)>,
+    /// The canonical spelling of the value.
+    value: String,
+}
+
+/// Rewrites a `/metrics` body into one canonical text of the Prometheus text
+/// format 0.0.4 (decision 10): families with samples, sorted by name; samples
+/// sorted by name and labels; labels sorted by name; values re-spelled from
+/// the parsed number. A body that does not parse completely stays as it is.
+fn metrics_exposition(observed: &mut Observed, _: &NormalizeCtx) {
+    for body in metrics_bodies(observed) {
+        if let Some(families) = parse_exposition(body) {
+            *body = render_exposition(families);
+        }
+    }
+}
+
+fn parse_exposition(body: &str) -> Option<BTreeMap<String, ExpositionFamily>> {
+    let mut families: BTreeMap<String, ExpositionFamily> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in body.split('\n').filter(|line| !line.is_empty()) {
+        if let Some(rest) = line.strip_prefix("# HELP ") {
+            let (name, help) = rest.split_once(' ').unwrap_or((rest, ""));
+            let family = declare_family(&mut families, &mut current, name)?;
+            if family
+                .help
+                .replace(unescape_exposition(help, false)?)
+                .is_some()
+            {
+                return None;
+            }
+        } else if let Some(rest) = line.strip_prefix("# TYPE ") {
+            let (name, kind) = rest.split_once(' ')?;
+            if !["counter", "gauge", "histogram", "summary", "untyped"].contains(&kind) {
+                return None;
+            }
+            let family = declare_family(&mut families, &mut current, name)?;
+            if family.kind.replace(kind.to_owned()).is_some() {
+                return None;
+            }
+        } else {
+            let sample = parse_sample(line)?;
+            let name = sample.name.as_str();
+            let family_name = current.as_deref()?;
+            let family = families.get_mut(family_name)?;
+            let suffixes: &[&str] = match family.kind.as_deref() {
+                Some("histogram") => &["_bucket", "_sum", "_count"],
+                Some("summary") => &["", "_sum", "_count"],
+                _ => &[""],
+            };
+            let in_family = suffixes
+                .iter()
+                .any(|suffix| name.strip_suffix(suffix) == Some(family_name));
+            if !in_family {
+                return None;
+            }
+            family.samples.push(sample);
+        }
+    }
+    Some(families)
+}
+
+/// The family `name` declares; a family is declared in one block of lines.
+fn declare_family<'a>(
+    families: &'a mut BTreeMap<String, ExpositionFamily>,
+    current: &mut Option<String>,
+    name: &str,
+) -> Option<&'a mut ExpositionFamily> {
+    if !is_metric_name(name) {
+        return None;
+    }
+    if current.as_deref() != Some(name) {
+        if families.contains_key(name) {
+            return None;
+        }
+        *current = Some(name.to_owned());
+    }
+    Some(families.entry(name.to_owned()).or_default())
+}
+
+fn is_metric_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == ':')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
+}
+
+/// `name{labels} value`, with the labels sorted by name and the value
+/// canonical; [`TIMING`] only where `metrics_timing` puts it.
+fn parse_sample(line: &str) -> Option<ExpositionSample> {
+    let name_end = line.find(['{', ' ']).unwrap_or(line.len());
+    let name = &line[..name_end];
+    if !is_metric_name(name) {
+        return None;
+    }
+    let mut rest = &line[name_end..];
+    let mut labels = Vec::new();
+    if let Some(after_brace) = rest.strip_prefix('{') {
+        rest = after_brace;
+        loop {
+            if let Some(after) = rest.strip_prefix('}') {
+                rest = after;
+                break;
+            }
+            let (label, after_eq) = rest.split_once("=\"")?;
+            if !is_metric_name(label) || label.contains(':') {
+                return None;
+            }
+            let (value, after_value) = split_label_value(after_eq)?;
+            labels.push((label.to_owned(), value));
+            rest = after_value.strip_prefix(',').unwrap_or(after_value);
+            if !after_value.starts_with([',', '}']) {
+                return None;
+            }
+        }
+    }
+    let value = rest.strip_prefix(' ')?;
+    let value = if value == TIMING {
+        let timed = [
+            "http_request_duration_seconds_bucket",
+            "http_request_duration_seconds_sum",
+        ];
+        timed.contains(&name).then(|| TIMING.to_owned())?
+    } else {
+        canonical_sample_value(value)?
+    };
+    labels.sort();
+    if labels.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return None;
+    }
+    Some(ExpositionSample {
+        name: name.to_owned(),
+        labels,
+        value,
+    })
+}
+
+/// The unescaped label value before its closing quote, and the text after it.
+fn split_label_value(text: &str) -> Option<(String, &str)> {
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return Some((unescape_exposition(&text[..i], true)?, &text[i + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Undoes the text format's escapes: `\\` and `\n`, and `\"` in label values.
+fn unescape_exposition(text: &str, label_value: bool) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next()? {
+            '\\' => out.push('\\'),
+            'n' => out.push('\n'),
+            '"' if label_value => out.push('"'),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn escape_exposition(text: &str, label_value: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '"' if label_value => out.push_str("\\\""),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A sample value as one spelling of the `f64` it parses to.
+fn canonical_sample_value(text: &str) -> Option<String> {
+    let number: f64 = text.parse().ok()?;
+    Some(if number.is_nan() {
+        "NaN".to_owned()
+    } else if number == f64::INFINITY {
+        "+Inf".to_owned()
+    } else if number == f64::NEG_INFINITY {
+        "-Inf".to_owned()
+    } else {
+        number.to_string()
+    })
+}
+
+fn render_exposition(families: BTreeMap<String, ExpositionFamily>) -> String {
+    let mut blocks = Vec::new();
+    for (name, mut family) in families {
+        if family.samples.is_empty() {
+            continue;
+        }
+        family.samples.sort();
+        let mut block = String::new();
+        if let Some(help) = &family.help {
+            let _ = writeln!(block, "# HELP {name} {}", escape_exposition(help, false));
+        }
+        if let Some(kind) = &family.kind {
+            let _ = writeln!(block, "# TYPE {name} {kind}");
+        }
+        for sample in &family.samples {
+            block.push_str(&sample.name);
+            if !sample.labels.is_empty() {
+                let labels: Vec<String> = sample
+                    .labels
+                    .iter()
+                    .map(|(label, value)| format!("{label}=\"{}\"", escape_exposition(value, true)))
+                    .collect();
+                let _ = write!(block, "{{{}}}", labels.join(","));
+            }
+            let _ = writeln!(block, " {}", sample.value);
+        }
+        blocks.push(block);
+    }
+    blocks.join("\n")
 }
 
 fn api_prefix(observed: &mut Observed, _: &NormalizeCtx) {
@@ -1279,7 +1528,12 @@ mod tests {
 
     #[test]
     fn metrics_runtime_families_are_removed_and_timings_masked() {
-        let normalized = normalize(metrics(METRICS), &ctx());
+        let before_exposition: Vec<Rule> = RULES
+            .iter()
+            .copied()
+            .filter(|rule| rule.name != "metrics_exposition")
+            .collect();
+        let normalized = normalize_with(metrics(METRICS), &ctx(), &before_exposition);
         assert_eq!(
             normalized.http[0].body,
             "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n# TYPE github_ratelimit_remaining_total gauge\ngithub_ratelimit_remaining_total{installationId=\"1\"} 4999\n\n# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n# TYPE http_request_duration_seconds histogram\nhttp_request_duration_seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_bucket{le=\"+Inf\",route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_sum{route=\"/nope\",method=\"GET\",status=\"4XX\"} <timing>\nhttp_request_duration_seconds_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n\n# HELP http_requests_total Counter for total requests received\n# TYPE http_requests_total counter\nhttp_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n"

@@ -18,22 +18,5 @@ expected:
   - method: GET
     path: /metrics
     status: 200
-    body: |
-      # HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining
-      # TYPE github_ratelimit_remaining_total gauge
-
-      # HELP github_ratelimit_limit_total The total amount of Rate Limit requests limit
-      # TYPE github_ratelimit_limit_total gauge
-
-      # HELP http_request_duration_seconds Duration of HTTP requests in seconds
-      # TYPE http_request_duration_seconds histogram
-
-      # HELP http_requests_total Counter for total requests received
-      # TYPE http_requests_total counter
-
-      # HELP http_request_length_bytes Content-Length of HTTP request
-      # TYPE http_request_length_bytes histogram
-
-      # HELP http_response_length_bytes Content-Length of HTTP response
-      # TYPE http_response_length_bytes histogram
+    body: ""
   ordering: []

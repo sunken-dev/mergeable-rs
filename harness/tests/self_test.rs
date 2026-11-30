@@ -1478,3 +1478,242 @@ fn rule_metrics_timing_near_miss_kept() {
         assert!(!metrics_change_detected(from, to), "{from} -> {to}");
     }
 }
+
+/// A body in prom-client's layout: blank lines, declaration order, `le` first,
+/// `Nan`, JavaScript number spelling, families without samples.
+const PROM_CLIENT_BODY: &str = concat!(
+    "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n",
+    "# TYPE github_ratelimit_remaining_total gauge\n",
+    "github_ratelimit_remaining_total{installationId=\"176535\"} Nan\n",
+    "\n",
+    "# HELP github_ratelimit_limit_total The total amount of Rate Limit requests limit\n",
+    "# TYPE github_ratelimit_limit_total gauge\n",
+    "github_ratelimit_limit_total{installationId=\"176535\"} 1e+21\n",
+    "\n",
+    "# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n",
+    "# TYPE http_request_duration_seconds histogram\n",
+    "http_request_duration_seconds_bucket{le=\"0.05\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "http_request_duration_seconds_bucket{le=\"+Inf\",route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "http_request_duration_seconds_sum{route=\"/nope\",method=\"GET\",status=\"4XX\"} 0.001\n",
+    "http_request_duration_seconds_count{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "\n",
+    "# HELP http_requests_total Counter for total requests received\n",
+    "# TYPE http_requests_total counter\n",
+    "http_requests_total{route=\"/nope\",method=\"GET\",status=\"4XX\"} 1\n",
+    "\n",
+    "# HELP http_request_length_bytes Content-Length of HTTP request\n",
+    "# TYPE http_request_length_bytes histogram\n",
+);
+
+/// The samples of [`PROM_CLIENT_BODY`] in the tikv `prometheus` crate's layout.
+const TIKV_BODY: &str = concat!(
+    "# HELP github_ratelimit_limit_total The total amount of Rate Limit requests limit\n",
+    "# TYPE github_ratelimit_limit_total gauge\n",
+    "github_ratelimit_limit_total{installationId=\"176535\"} 1000000000000000000000\n",
+    "# HELP github_ratelimit_remaining_total The total amount of Rate Limit requests remaining\n",
+    "# TYPE github_ratelimit_remaining_total gauge\n",
+    "github_ratelimit_remaining_total{installationId=\"176535\"} NaN\n",
+    "# HELP http_request_duration_seconds Duration of HTTP requests in seconds\n",
+    "# TYPE http_request_duration_seconds histogram\n",
+    "http_request_duration_seconds_bucket{method=\"GET\",route=\"/nope\",status=\"4XX\",le=\"0.05\"} 1\n",
+    "http_request_duration_seconds_bucket{method=\"GET\",route=\"/nope\",status=\"4XX\",le=\"+Inf\"} 1\n",
+    "http_request_duration_seconds_sum{method=\"GET\",route=\"/nope\",status=\"4XX\"} 0.002\n",
+    "http_request_duration_seconds_count{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1\n",
+    "# HELP http_requests_total Counter for total requests received\n",
+    "# TYPE http_requests_total counter\n",
+    "http_requests_total{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1\n",
+);
+
+/// Whether two `/metrics` bodies compare equal after normalization.
+fn metrics_bodies_equal(expected: &str, actual: &str) -> bool {
+    compare(
+        &metrics_run(expected),
+        &metrics_run(actual),
+        Side::Reference,
+    )
+    .is_ok()
+}
+
+/// Whether [`TIKV_BODY`] changed by `from` -> `to` still equals [`PROM_CLIENT_BODY`].
+fn tikv_change_hidden(from: &str, to: &str) -> bool {
+    assert!(TIKV_BODY.contains(from), "{from}");
+    metrics_bodies_equal(PROM_CLIENT_BODY, &TIKV_BODY.replacen(from, to, 1))
+}
+
+#[test]
+fn rule_metrics_exposition_near_miss_kept() {
+    for (from, to) in [
+        (
+            "# TYPE http_requests_total counter",
+            "# TYPE http_requests_total gauge",
+        ),
+        (
+            "http_requests_total{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1",
+            "http_requests_total{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1\nhttp_requests_total{method=\"GET\",route=\"/x\",status=\"4XX\"} 1",
+        ),
+        (
+            "http_request_duration_seconds_count{method=\"GET\"",
+            "http_request_duration_seconds_count{method=\"POST\"",
+        ),
+    ] {
+        assert!(!tikv_change_hidden(from, to), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn metrics_exposition_ignores_layout() {
+    assert!(metrics_bodies_equal(PROM_CLIENT_BODY, TIKV_BODY));
+    assert!(metrics_bodies_equal(TIKV_BODY, PROM_CLIENT_BODY));
+}
+
+#[test]
+fn metrics_exposition_keeps_values() {
+    for (from, to) in [
+        (
+            "4XX\"} 1\n# HELP http_requests",
+            "4XX\"} 2\n# HELP http_requests",
+        ),
+        ("} NaN", "} 0"),
+        ("} 1000000000000000000000", "} 1000000000000000000001000"),
+        (
+            "_count{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1",
+            "_count{method=\"GET\",route=\"/nope\",status=\"4XX\"} 0",
+        ),
+    ] {
+        assert!(!tikv_change_hidden(from, to), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn metrics_exposition_keeps_labels() {
+    for (from, to) in [
+        (
+            "http_requests_total{method=\"GET\",route=\"/nope\"",
+            "http_requests_total{method=\"GET\",route=\"/other\"",
+        ),
+        (
+            "http_requests_total{method=\"GET\",",
+            "http_requests_total{",
+        ),
+        (
+            "http_requests_total{method=\"GET\",",
+            "http_requests_total{extra=\"1\",method=\"GET\",",
+        ),
+        (
+            "{installationId=\"176535\"} NaN",
+            "{installationid=\"176535\"} NaN",
+        ),
+    ] {
+        assert!(!tikv_change_hidden(from, to), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn metrics_exposition_keeps_missing_family() {
+    let without_counter = TIKV_BODY.replacen(
+        "# HELP http_requests_total Counter for total requests received\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",route=\"/nope\",status=\"4XX\"} 1\n",
+        "",
+        1,
+    );
+    assert_ne!(without_counter, TIKV_BODY);
+    assert!(!metrics_bodies_equal(PROM_CLIENT_BODY, &without_counter));
+    let extra = format!(
+        "{TIKV_BODY}# HELP extra_total An extra family\n# TYPE extra_total counter\nextra_total 1\n"
+    );
+    assert!(!metrics_bodies_equal(PROM_CLIENT_BODY, &extra));
+}
+
+#[test]
+fn metrics_exposition_keeps_help_text() {
+    for (from, to) in [
+        (
+            "Counter for total requests received",
+            "Counter for total requests received.",
+        ),
+        (
+            "# HELP http_requests_total Counter",
+            "# HELP http_requests_total  Counter",
+        ),
+    ] {
+        assert!(!tikv_change_hidden(from, to), "{from} -> {to}");
+    }
+    let escaped =
+        |help: &str| format!("# HELP a_total {help}\n# TYPE a_total counter\na_total 1\n");
+    assert!(metrics_bodies_equal(
+        &escaped("a\\\\b\\nc"),
+        &escaped("a\\\\b\\nc")
+    ));
+    assert!(!metrics_bodies_equal(
+        &escaped("a\\\\b\\nc"),
+        &escaped("a\\\\b nc")
+    ));
+}
+
+#[test]
+fn metrics_exposition_keeps_bucket_bounds() {
+    for (from, to) in [
+        ("le=\"0.05\"", "le=\"0.050\""),
+        ("le=\"0.05\"", "le=\"5e-2\""),
+        ("le=\"+Inf\"", "le=\"Inf\""),
+    ] {
+        assert!(!tikv_change_hidden(from, to), "{from} -> {to}");
+    }
+}
+
+#[test]
+fn metrics_exposition_keeps_nan_label_value() {
+    let with_label = |value: &str| {
+        format!("# HELP a_total A\n# TYPE a_total counter\na_total{{v=\"{value}\"}} 1\n")
+    };
+    assert!(!metrics_bodies_equal(
+        &with_label("Nan"),
+        &with_label("NaN")
+    ));
+    assert!(metrics_bodies_equal(&with_label("Nan"), &with_label("Nan")));
+}
+
+#[test]
+fn metrics_exposition_keeps_escaped_label_value() {
+    let with_route = |route: &str, order_le_first: bool| {
+        let labels = if order_le_first {
+            format!("le=\"+Inf\",route=\"{route}\"")
+        } else {
+            format!("route=\"{route}\",le=\"+Inf\"")
+        };
+        format!(
+            "# HELP h H\n# TYPE h histogram\nh_bucket{{{labels}}} 1\nh_sum{{route=\"{route}\"}} 1\nh_count{{route=\"{route}\"}} 1\n"
+        )
+    };
+    let route = r#"/a\"b\\c,d=\"}"#;
+    assert!(metrics_bodies_equal(
+        &with_route(route, true),
+        &with_route(route, false)
+    ));
+    assert!(!metrics_bodies_equal(
+        &with_route(route, true),
+        &with_route(r#"/a\"b\\d,d=\"}"#, false)
+    ));
+    assert!(!metrics_bodies_equal(
+        &with_route(route, true),
+        &with_route(r#"/a\"b\\c,d=\""#, false)
+    ));
+}
+
+#[test]
+fn metrics_exposition_unparseable_body_stays_raw() {
+    for body in [
+        "# HELP a_total A\n# TYPE a_total counter\na_total 1\n# EOF\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total 1\n# a comment\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total{x=\"1} 1\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total{x=1} 1\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total one\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total 1 1700000000\n",
+        "# HELP a_total A\n# TYPE a_total counter\nb_total 1\n",
+        "# HELP a_total A\n# TYPE a_total counter\na_total <timing>\n",
+        "# HELP a_total A\n# TYPE a_total bogus\na_total 1\n",
+        "a_total 1\n",
+        "mergeable_events_total 1",
+    ] {
+        assert_eq!(metrics_run(body).http[0].body, body);
+    }
+}
