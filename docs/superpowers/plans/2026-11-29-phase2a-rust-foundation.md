@@ -212,7 +212,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
   - `cargo xtask ci --with-rust` adds three steps: `rust-image`, the Rust docker tests (`cargo test -p harness --test rust_sut_smoke -- --ignored`), and `MERGEABLE_SUT=rust cargo test -p harness --test scenarios`.
   - `cargo xtask port-status` runs the Rust arm with `--include-ignored` and prints the unlisted scenarios that pass and the listed ones that fail.
   - CI job `harness-rust` runs `cargo xtask ci --with-rust --jobs "$(nproc)"`.
-- The image builds `cargo build --release --locked -p mergeable-server --features test-hooks` and pins both base images by digest, the same way as `REDIS_IMAGE`. The entrypoint is `/usr/local/bin/mergeable`, with no shell needed.
+- The image builds `cargo build --release --locked -p mergeable-server --features test-hooks` and pins both base images by digest, the same way as `REDIS_IMAGE`. The entrypoint is `/usr/local/bin/mergeable`; the binary needs no shell (`debian:bookworm-slim` still has `/bin/sh`).
 - Rust arm in `scenarios.rs`:
   - Fail at once with "run `cargo xtask rust-image` first" when `docker image inspect mergeable-rust-sut:dev` fails. This fixes the carry "Rust arm skips without checking".
   - A listed scenario becomes `Trial::test`. An unlisted one becomes `Trial::test(...).with_ignored_flag(true)`.
@@ -223,7 +223,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - [ ] **Step 1: Write the failing tests**
   - Unit test `port_listed_matches_ids_prefixes_star_and_comments`.
   - Docker tests (`#[ignore]`, run by `--with-rust`):
-    - `rust_sut_cannot_reach_internet`: same probe as `js_sut_cannot_reach_internet`, run from a sidecar container of the relay image that shares the SUT's network namespace (`--network container:<sut>`), since the runtime image has no shell.
+    - `rust_sut_cannot_reach_internet`: same probe as `js_sut_cannot_reach_internet`, run from a sidecar container of the relay image that shares the SUT's network namespace (`--network container:<sut>`). The runtime image (`debian:bookworm-slim`) has `/bin/sh`, but the probes run from the sidecar regardless.
     - `rust_sut_answers_ping_through_the_relay`.
     - `rust_sut_uses_the_frozen_clock`: a test-only route is not allowed in the binary. Instead, boot with `MERGEABLE_TEST_NOW=2024-01-01T00:00:00Z` and assert the startup log line `clock: fixed at 2024-01-01T00:00:00Z`, which the binary logs at `info` only with the `test-hooks` feature.
   - Unit test in xtask `ci_with_rust_adds_image_docker_tests_and_scenarios`, next to `ci_runs_the_six_checks_in_order`.
