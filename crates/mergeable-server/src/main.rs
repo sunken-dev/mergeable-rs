@@ -118,6 +118,10 @@ async fn main() -> anyhow::Result<()> {
         info!("{line}");
     }
     let config = Arc::new(Config::from_env(&text)?);
+    #[cfg(feature = "test-hooks")]
+    if !config.retry.enabled {
+        info!("github: retries and throttling disabled");
+    }
     let listener = bind(config.host.as_deref(), config.port)
         .await
         .with_context(|| format!("cannot listen on port {}", config.port))?;

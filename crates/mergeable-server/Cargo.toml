@@ -25,6 +25,7 @@ hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 mergeable-core.workspace = true
+mergeable-github.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "sync"] }

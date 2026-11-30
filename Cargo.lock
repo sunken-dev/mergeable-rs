@@ -1415,6 +1415,7 @@ dependencies = [
  "hyper-util",
  "jiff",
  "mergeable-core",
+ "mergeable-github",
  "rsa",
  "socket2",
  "thiserror",

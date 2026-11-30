@@ -100,6 +100,19 @@ async fn rust_sut_cannot_reach_internet() {
 
 #[tokio::test]
 #[ignore = "needs docker"]
+async fn rust_sut_retry_and_throttling_are_disabled() {
+    // The counterpart of js_sut_octokit_throttling_and_retry_are_disabled: RustSut::start sets
+    // MERGEABLE_TEST_DISABLE_RETRY=true, and the test-hooks image reads it.
+    let (_fakes, sut) = start_rust_sut(&[("LOG_LEVEL", "info")]).await;
+    let logs = sut.logs().await.unwrap();
+    assert!(
+        logs.contains("github: retries and throttling disabled"),
+        "{logs}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
 async fn rust_sut_uses_the_frozen_clock() {
     let (_fakes, sut) = start_rust_sut(&[("LOG_LEVEL", "info")]).await;
     let logs = sut.logs().await.unwrap();

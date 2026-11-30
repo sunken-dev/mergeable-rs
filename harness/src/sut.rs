@@ -147,10 +147,15 @@ impl Sut for JsSut {
 pub struct RustSut;
 
 impl Sut for RustSut {
-    async fn start(&self, env: SutEnv) -> anyhow::Result<RunningSut> {
+    /// Starts the Rust SUT with `MERGEABLE_TEST_DISABLE_RETRY=true` added to `env`: its
+    /// GitHub client then neither retries nor throttles, as `harness/js-sut/run.cjs` runs the
+    /// JS app, so no request waits on a timer (see [`wait_quiescent`]).
+    async fn start(&self, mut env: SutEnv) -> anyhow::Result<RunningSut> {
         if env.coverage_dir.is_some() {
             bail!("the Rust SUT writes no V8 coverage; coverage runs use the JS SUT");
         }
+        env.vars
+            .insert("MERGEABLE_TEST_DISABLE_RETRY".to_owned(), "true".to_owned());
         start_in_container(RUST_SUT_IMAGE, env).await
     }
 
@@ -567,8 +572,9 @@ async fn request_count(fakes: &Fakes) -> usize {
 /// Call it after every trigger: the SUT becoming ready (startup traffic such as
 /// the scheduler's `GET /app/installations`), each delivery response, each tick
 /// response and each `HttpCall` response. Counting requests until they pause is
-/// a sound completion signal only because the JS SUT runs with Octokit
-/// throttling and retry disabled (see `harness/js-sut/README.md`): no request is
+/// a sound completion signal only because both SUTs run with GitHub retries and
+/// throttling disabled: the JS SUT with Octokit's (see `harness/js-sut/README.md`), the
+/// Rust SUT with `MERGEABLE_TEST_DISABLE_RETRY=true` (see [`RustSut`]). No request is
 /// ever deferred by a timer. @octokit/webhooks 12.1.2 awaits the handlers before
 /// answering, so the delivery response normally arrives after the SUT's work.
 /// After 9 s it answers 202 `still processing` instead; the run fails on that

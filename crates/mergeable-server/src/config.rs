@@ -11,6 +11,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use mergeable_github::RetryPolicy;
 use thiserror::Error;
 
 const PEM_BEGIN: &str = "-----BEGIN RSA PRIVATE KEY-----";
@@ -103,6 +104,10 @@ pub struct Config {
     pub enable_metrics_endpoint: bool,
     /// `NODE_ENV`.
     pub node_env: Option<String>,
+    /// Whether GitHub requests are retried and throttled as Probot's Octokit does. With the
+    /// `test-hooks` feature, `MERGEABLE_TEST_DISABLE_RETRY=true` turns that off, as the
+    /// harness runs the JS app (`harness/js-sut/run.cjs`); without it the variable is ignored.
+    pub retry: RetryPolicy,
 }
 
 impl std::fmt::Debug for Config {
@@ -116,6 +121,7 @@ impl std::fmt::Debug for Config {
             .field("enable_ratelimit_endpoint", &self.enable_ratelimit_endpoint)
             .field("enable_metrics_endpoint", &self.enable_metrics_endpoint)
             .field("node_env", &self.node_env)
+            .field("retry", &self.retry)
             .finish_non_exhaustive()
     }
 }
@@ -163,8 +169,22 @@ impl Config {
                 == Some("true"),
             enable_metrics_endpoint: vars("ENABLE_METRICS_ENDPOINT").as_deref() == Some("true"),
             node_env: vars("NODE_ENV"),
+            retry: RetryPolicy {
+                enabled: !test_disables_retry(&vars),
+            },
         })
     }
+}
+
+/// `MERGEABLE_TEST_DISABLE_RETRY` is exactly `true`.
+#[cfg(feature = "test-hooks")]
+fn test_disables_retry(vars: &impl Fn(&str) -> Option<String>) -> bool {
+    vars("MERGEABLE_TEST_DISABLE_RETRY").as_deref() == Some("true")
+}
+
+#[cfg(not(feature = "test-hooks"))]
+fn test_disables_retry(_vars: &impl Fn(&str) -> Option<String>) -> bool {
+    false
 }
 
 /// `Number(text)` per ECMAScript `StringToNumber` (ECMA-262 §7.1.4.1.1); NaN when `text` is not
@@ -485,6 +505,27 @@ mod tests {
     fn missing_private_key_is_an_error() {
         let err = Config::from_env(vars(&[("APP_ID", "42")])).unwrap_err();
         assert!(matches!(err, ConfigError::PrivateKeyMissing), "{err}");
+    }
+
+    #[test]
+    fn retry_is_enabled_by_default() {
+        assert!(config_with(&[]).unwrap().retry.enabled);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    #[test]
+    fn test_switch_disables_retry_when_exactly_true() {
+        for (value, enabled) in [("true", false), ("TRUE", true), ("1", true), ("", true)] {
+            let config = config_with(&[("MERGEABLE_TEST_DISABLE_RETRY", value)]).unwrap();
+            assert_eq!(config.retry.enabled, enabled, "{value:?}");
+        }
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    #[test]
+    fn test_switch_is_ignored_without_test_hooks() {
+        let config = config_with(&[("MERGEABLE_TEST_DISABLE_RETRY", "true")]).unwrap();
+        assert!(config.retry.enabled);
     }
 
     #[test]
