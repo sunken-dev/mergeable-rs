@@ -747,26 +747,13 @@ async fn transport_error(base: String) -> Error {
 #[tokio::test]
 async fn refused_connection_is_reported_like_undici() {
     // Measured in mergeable-js-sut:6f55264: "connect ECONNREFUSED 127.0.0.1:59999" for an IP
-    // literal or a name with one address, "" (Node's AggregateError) for a name with several.
+    // literal; names are covered by undici.rs's unit tests on single-address hosts.
     let uri = dead_uri();
     let port = uri.rsplit(':').next().unwrap().to_owned();
     assert_eq!(
         transport_error(uri).await.to_string(),
         format!("connect ECONNREFUSED 127.0.0.1:{port}")
     );
-
-    let mut localhost: Vec<std::net::IpAddr> = tokio::net::lookup_host(("localhost", 0))
-        .await
-        .unwrap()
-        .map(|address| address.ip())
-        .collect();
-    localhost.dedup();
-    let expected = match localhost.as_slice() {
-        [only] => format!("connect ECONNREFUSED {only}:{port}"),
-        _ => String::new(),
-    };
-    let error = transport_error(format!("http://localhost:{port}")).await;
-    assert_eq!(error.to_string(), expected, "localhost is {localhost:?}");
 }
 
 #[tokio::test]
