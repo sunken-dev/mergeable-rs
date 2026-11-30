@@ -492,6 +492,47 @@ async fn success_bodies_are_read_by_content_type() {
     assert!(matches!(error, Error::Decode(_)), "{error:?}");
 }
 
+#[test]
+fn deep_json_bodies_are_decode_errors_without_overflow() {
+    // Decision 8 check, item 6: until the client parses API JSON at any depth, a body nested
+    // deeper than serde_json's limit is a decode error, never a panic or stack overflow. Run on
+    // the 2 MiB stack of tokio's worker threads.
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let server = MockServer::start().await;
+                mount_token(&server, "t-9").await;
+                let deep = format!("{{\"ok\":{}{}}}", "[".repeat(100_000), "]".repeat(100_000));
+                for (route, status) in [("/deep", 200), ("/deep-error", 422)] {
+                    Mock::given(method("GET"))
+                        .and(path(route))
+                        .respond_with(
+                            ResponseTemplate::new(status)
+                                .set_body_raw(deep.clone(), "application/json; charset=utf-8"),
+                        )
+                        .mount(&server)
+                        .await;
+                }
+                let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+                let error = installation.get::<Thing>("/deep").await.unwrap_err();
+                assert!(matches!(error, Error::Decode(_)), "{error:?}");
+                let error = installation.get::<Thing>("/deep-error").await.unwrap_err();
+                assert!(
+                    matches!(error, Error::Http { status: 422, .. }),
+                    "{error:?}"
+                );
+            });
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[tokio::test]
 async fn paths_are_appended_to_the_base_verbatim() {
     let server = MockServer::start().await;
