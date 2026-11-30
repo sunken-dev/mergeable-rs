@@ -894,6 +894,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn deep_values_after_a_syntax_error_or_under_a_repeated_name_answer_like_node() {
+        // Measured in mergeable-js-sut:6f55264 at depth 100,000: a syntax error after a deep
+        // element answers 400, a deep value replaced by a repeated name 200. Run on the 2 MiB
+        // stack of tokio's worker threads.
+        let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+        let cases = [
+            (
+                format!("[{deep}, x]"),
+                (
+                    StatusCode::BAD_REQUEST,
+                    "{\"error\":\"SyntaxError: Invalid JSON\"}".to_owned(),
+                ),
+            ),
+            (
+                format!("{{\"a\":{deep},\"a\":1}}"),
+                (StatusCode::OK, "ok\n".to_owned()),
+            ),
+        ];
+        std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_time()
+                    .build()
+                    .unwrap();
+                for (payload, expected) in cases {
+                    let answer =
+                        runtime.block_on(answer(delivery("ping", payload.as_bytes(), &[])));
+                    assert_eq!(answer, expected, "{}", &payload[payload.len() - 10..]);
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn json_that_only_json_parse_accepts_is_invalid() {
         // Decision 8 item 6: JSON.parse accepts these, the port answers 400 without panicking.
