@@ -794,7 +794,8 @@ fn escape_exposition(text: &str, label_value: bool) -> String {
     out
 }
 
-/// A sample value as one spelling of the `f64` it parses to.
+/// A sample value as one spelling of the `f64` it parses to; `-0` and `0` keep different
+/// spellings, as they are different `f64` values.
 fn canonical_sample_value(text: &str) -> Option<String> {
     let number: f64 = text.parse().ok()?;
     Some(if number.is_nan() {

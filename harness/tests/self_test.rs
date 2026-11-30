@@ -1585,6 +1585,13 @@ fn metrics_exposition_keeps_values() {
 }
 
 #[test]
+fn metrics_exposition_keeps_negative_zero() {
+    let gauge = |value: &str| format!("# HELP g G\n# TYPE g gauge\ng {value}\n");
+    assert!(!metrics_bodies_equal(&gauge("0"), &gauge("-0")));
+    assert!(metrics_bodies_equal(&gauge("0"), &gauge("0.0")));
+}
+
+#[test]
 fn metrics_exposition_keeps_labels() {
     for (from, to) in [
         (
@@ -1697,6 +1704,41 @@ fn metrics_exposition_keeps_escaped_label_value() {
         &with_route(route, true),
         &with_route(r#"/a\"b\\c,d=\""#, false)
     ));
+}
+
+#[test]
+fn metrics_exposition_fails_closed_on_duplicates_and_unknown_escapes() {
+    // Each body is out of canonical order, so a rendering would change it.
+    for body in [
+        // The same family in two blocks.
+        "# HELP a_total A\n# TYPE a_total counter\na_total 1\n# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# TYPE a_total counter\na_total{x=\"1\"} 1\n",
+        "# HELP a_total A\na_total 1\n# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# TYPE a_total counter\na_total{x=\"1\"} 1\n",
+        // A second HELP or TYPE line in one block.
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# HELP a_total A\n# TYPE a_total counter\na_total 1\n",
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# TYPE a_total counter\n# TYPE a_total counter\na_total 1\n",
+        // A label name twice in one sample.
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# TYPE a_total counter\na_total{x=\"2\",x=\"1\"} 1\n",
+        // Escapes the text format does not define, in a label value and in a HELP text.
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# TYPE a_total counter\na_total{x=\"\\t\"} 1\n",
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\\t\n# TYPE a_total counter\na_total 1\n",
+        // A label value whose closing quote is escaped.
+        "# HELP b_total B\n# TYPE b_total counter\nb_total 1\n# HELP a_total A\n# TYPE a_total counter\na_total{x=\"a\\\"} 1\n",
+    ] {
+        assert_eq!(metrics_run(body).http[0].body, body);
+    }
+}
+
+#[test]
+fn metrics_exposition_runs_after_the_other_metrics_rules() {
+    let position = |name: &str| {
+        RULES
+            .iter()
+            .position(|rule| rule.name == name)
+            .unwrap_or_else(|| panic!("no rule {name}"))
+    };
+    let exposition = position("metrics_exposition");
+    assert!(position("metrics_runtime") < exposition);
+    assert!(position("metrics_timing") < exposition);
 }
 
 #[test]
