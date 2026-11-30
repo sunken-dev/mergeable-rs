@@ -1,6 +1,6 @@
 # Proposal: compare `/metrics` bodies as parsed samples (`metrics_exposition`)
 
-Status: proposed (phase 2a Task 10, ruling 2a-R4). Nothing of it is committed to `harness/src/normalize.rs` before the gatekeeper's decision.
+Status: decided by decision 10 (`divergence-decisions.md`): tikv `prometheus` 0.14.0 and `metrics_exposition` approved with conditions, item 1 partly rejected (Probot's existing static files stay uncounted), items 2 to 4 not differences. The rule is in `harness/src/normalize.rs`, the port in `crates/mergeable-server/src/metrics.rs` and `app.rs` (`answered_before_metrics`).
 
 User decision of 2026-11-29 (ruling 2a-R4): "as it's not business related if no rust crate is compatible use one that has different formatting". The port uses the first maintained crate whose `/metrics` body equals the golden after the existing `RULES`; only if none does, the closest one plus a normalization rule approved here.
 
@@ -101,7 +101,11 @@ Goldens: the canonical text differs from the recorded bodies (order and the samp
 4. Route label: `url.parse(originalUrl).pathname` with `url-value-parser`'s default masks replaced by `#val`, and `/metrics` itself (after that normalization) not counted; the port copies both.
 
 ## Drafted differences entry (plan 2e)
-> **`/metrics` exposition layout.** The port renders `/metrics` with the `prometheus` crate in the Prometheus text format 0.0.4, with the same family names, HELP texts, types, labels, bucket bounds and values as mergeable 2.x. The layout differs: no blank lines between families, families and labels sorted by name (`le` last), `NaN` instead of `Nan` for a gauge set from a missing rate-limit header, and families without samples are omitted (`http_request_length_bytes` and `http_response_length_bytes` are never observed, so they no longer appear). Prometheus reads both layouts; only a scraper that parses the text strictly notices.
+> **`/metrics` exposition layout.** The port renders `/metrics` with the `prometheus` crate in the Prometheus text format 0.0.4, with the same family names, HELP texts, types, labels, bucket bounds and values as mergeable 2.x, and the same `Content-Type: text/plain; version=0.0.4; charset=utf-8`. The layout differs: no blank lines between families, labels sorted by name (`le` last), and families without samples are omitted (`http_request_length_bytes` and `http_response_length_bytes` are never observed, so they no longer appear; registered without buckets in JS, they carry the crate's default buckets in the port, which no scrape shows). A rate-limit gauge set from a response without `x-ratelimit-*` headers still holds NaN, printed `NaN` where mergeable 2.x printed `Nan` (BUG-031). Prometheus reads both layouts; only a scraper that parses the text strictly, or matches `Nan`, notices.
+>
+> Residuals of the route label and the counted set: a request target with a raw `#` is labelled as if it had no fragment (`http::Uri` drops it, where `url.parse` escapes the path on its slow path); a target `//user@host` without a path, for which `normalizePath` throws in JS, is not counted. Browsers and HTTP clients send neither.
+
+Addition to the 2a-R5 entry (Probot's default app): a percent-encoded, dot-segment or doubled-slash spelling of one of Probot's static files (`/probot/static/%72obot.svg`, `/probot/static/./robot.svg`, `/probot/static//robot.svg`) is served by mergeable 2.x and answered with the 404 page by the port, which counts it in `http_requests_total` (decision 10 item 1).
 
 ## Asked
 1. Approve tikv `prometheus` 0.14.0 plus `metrics_exposition` as specified, or name `prometheus-client` (with the extra rule items).
