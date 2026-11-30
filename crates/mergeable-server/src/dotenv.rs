@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use fancy_regex::Regex;
 
-use crate::config::is_js_whitespace;
+use mergeable_core::js::is_js_whitespace;
 
 /// ECMAScript `\s`: `WhiteSpace` and `LineTerminator` code points.
 const JS_SPACE: &str =

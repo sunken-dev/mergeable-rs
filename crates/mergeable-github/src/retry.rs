@@ -19,7 +19,9 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use crate::error::{Body, Error};
-use crate::js::{JsonValue, string_to_number, to_int32};
+use mergeable_core::js::string_to_number;
+
+use crate::js::{JsonValue, to_int32};
 
 /// Whether installation requests are retried and throttled.
 ///

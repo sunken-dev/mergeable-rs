@@ -39,50 +39,6 @@ pub(crate) fn number_to_string(number: f64) -> String {
     }
 }
 
-/// `Number(text)` (ECMA-262 §7.1.4.1.1, `StringToNumber`): surrounding white space is
-/// ignored, an empty text is 0, and text that is no numeric literal is `NaN`.
-pub(crate) fn string_to_number(text: &str) -> f64 {
-    let text = text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}');
-    if text.is_empty() {
-        return 0.0;
-    }
-    let radix = |prefix: [&str; 2], radix| {
-        prefix
-            .iter()
-            .find_map(|prefix| text.strip_prefix(prefix))
-            .map(|digits| {
-                if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-                    return f64::NAN;
-                }
-                digits.chars().fold(0.0, |number, c| {
-                    number * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
-                })
-            })
-    };
-    if let Some(number) = radix(["0x", "0X"], 16)
-        .or_else(|| radix(["0o", "0O"], 8))
-        .or_else(|| radix(["0b", "0B"], 2))
-    {
-        return number;
-    }
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if unsigned == "Infinity" {
-        return if text.starts_with('-') {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        };
-    }
-    if !unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.')
-        || !unsigned
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
-    {
-        return f64::NAN;
-    }
-    text.parse().unwrap_or(f64::NAN)
-}
-
 /// `ToInt32` (ECMA-262 §7.1.6), which `~~` applies: the number truncated and wrapped to 32
 /// bits, 0 for `NaN` and infinities.
 pub(crate) fn to_int32(number: f64) -> i32 {
@@ -286,34 +242,6 @@ mod tests {
         ];
         for (number, expected) in table {
             assert_eq!(number_to_string(number), expected, "{number:?}");
-        }
-    }
-
-    #[test]
-    fn strings_convert_to_numbers_like_javascript() {
-        // Number(text) in Node 20.
-        for (text, number) in [
-            ("1700000000", 1_700_000_000.0),
-            (" 12\n", 12.0),
-            ("", 0.0),
-            ("  ", 0.0),
-            ("+5", 5.0),
-            ("-5.5", -5.5),
-            (".5", 0.5),
-            ("5.", 5.0),
-            ("1e3", 1000.0),
-            ("0x1F", 31.0),
-            ("0b101", 5.0),
-            ("0o17", 15.0),
-            ("-Infinity", f64::NEG_INFINITY),
-            ("\u{FEFF}7\u{A0}", 7.0),
-        ] {
-            assert_eq!(super::string_to_number(text), number, "{text:?}");
-        }
-        for text in [
-            "abc", "1,5", "inf", "NaN", "infinity", "-0x1", "0x", "1_0", "e5", "\u{85}1",
-        ] {
-            assert!(super::string_to_number(text).is_nan(), "{text:?}");
         }
     }
 

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use mergeable_core::js::string_to_number;
 use mergeable_github::RetryPolicy;
 use thiserror::Error;
 
@@ -137,7 +138,7 @@ impl Config {
     /// markers.
     pub fn from_env(vars: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let set = |name: &str| vars(name).filter(|value| !value.is_empty());
-        let app_id = js_number(&vars("APP_ID").unwrap_or_default());
+        let app_id = string_to_number(&vars("APP_ID").unwrap_or_default());
         if app_id.is_nan() || app_id == 0.0 {
             return Err(ConfigError::AppId);
         }
@@ -149,7 +150,7 @@ impl Config {
             }
             None => DEFAULT_GITHUB_BASE.to_owned(),
         };
-        let port_number = js_number(&vars("PORT").unwrap_or_default());
+        let port_number = string_to_number(&vars("PORT").unwrap_or_default());
         let port = if port_number.is_nan() || port_number == 0.0 {
             DEFAULT_PORT
         } else {
@@ -185,78 +186,6 @@ fn test_disables_retry(vars: &impl Fn(&str) -> Option<String>) -> bool {
 #[cfg(not(feature = "test-hooks"))]
 fn test_disables_retry(_vars: &impl Fn(&str) -> Option<String>) -> bool {
     false
-}
-
-/// `Number(text)` per ECMAScript `StringToNumber` (ECMA-262 §7.1.4.1.1); NaN when `text` is not
-/// numeric.
-fn js_number(text: &str) -> f64 {
-    let text = text.trim_matches(is_js_whitespace);
-    if text.is_empty() {
-        return 0.0;
-    }
-    for (prefix, radix) in [
-        ("0x", 16),
-        ("0X", 16),
-        ("0o", 8),
-        ("0O", 8),
-        ("0b", 2),
-        ("0B", 2),
-    ] {
-        if let Some(digits) = text.strip_prefix(prefix) {
-            return radix_value(digits, radix);
-        }
-    }
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if unsigned == "Infinity" {
-        return if text.starts_with('-') {
-            f64::NEG_INFINITY
-        } else {
-            f64::INFINITY
-        };
-    }
-    if is_decimal_literal(unsigned) {
-        text.parse().unwrap_or(f64::NAN)
-    } else {
-        f64::NAN
-    }
-}
-
-/// ECMAScript `WhiteSpace` and `LineTerminator` code points.
-pub(crate) fn is_js_whitespace(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{FEFF}'
-}
-
-fn radix_value(digits: &str, radix: u32) -> f64 {
-    if digits.is_empty() {
-        return f64::NAN;
-    }
-    let mut value = 0.0;
-    for c in digits.chars() {
-        match c.to_digit(radix) {
-            Some(digit) => value = value * f64::from(radix) + f64::from(digit),
-            None => return f64::NAN,
-        }
-    }
-    value
-}
-
-/// An unsigned `StrDecimalLiteral`: `digits[.digits?] | .digits`, then an optional exponent.
-fn is_decimal_literal(text: &str) -> bool {
-    let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
-    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
-        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
-        None => (text, None),
-    };
-    let (integer, fraction) = match mantissa.split_once('.') {
-        Some((integer, fraction)) => (integer, Some(fraction)),
-        None => (mantissa, None),
-    };
-    let has_digit = !integer.is_empty() || fraction.is_some_and(|f| !f.is_empty());
-    let exponent_ok = exponent.is_none_or(|e| {
-        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
-        !e.is_empty() && all_digits(e)
-    });
-    has_digit && all_digits(integer) && fraction.is_none_or(all_digits) && exponent_ok
 }
 
 /// The port for a number `listen` accepts: an integer in 0..=65535.
@@ -322,7 +251,7 @@ mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
 
-    use super::{Config, ConfigError, js_number};
+    use super::{Config, ConfigError};
 
     use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
@@ -593,45 +522,6 @@ mod tests {
             let err = config_with(&[("PORT", value)]).unwrap_err();
             assert!(matches!(err, ConfigError::Port(_)), "{value}");
             assert!(err.to_string().contains("PORT"), "{value}");
-        }
-    }
-
-    #[test]
-    fn js_number_follows_ecmascript_string_to_number() {
-        let table: [(&str, Option<f64>); 22] = [
-            ("", Some(0.0)),
-            ("  \t\n ", Some(0.0)),
-            ("12", Some(12.0)),
-            ("  12 ", Some(12.0)),
-            ("+12", Some(12.0)),
-            ("-12", Some(-12.0)),
-            (".5", Some(0.5)),
-            ("5.", Some(5.0)),
-            ("1e3", Some(1000.0)),
-            ("1E+3", Some(1000.0)),
-            ("1.5e-1", Some(0.15)),
-            ("0x10", Some(16.0)),
-            ("0X1f", Some(31.0)),
-            ("0o17", Some(15.0)),
-            ("0b101", Some(5.0)),
-            ("Infinity", Some(f64::INFINITY)),
-            ("-Infinity", Some(f64::NEG_INFINITY)),
-            ("12abc", None),
-            ("+0x10", None),
-            ("0x", None),
-            ("1_000", None),
-            ("inf", None),
-        ];
-        for (text, expected) in table {
-            let got = Some(js_number(text)).filter(|n| !n.is_nan());
-            assert_eq!(
-                got.map(f64::to_bits),
-                expected.map(f64::to_bits),
-                "{text:?}"
-            );
-        }
-        for text in [".", "e5", "1e", "nan", "0b2", "--1", "1 2"] {
-            assert!(js_number(text).is_nan(), "{text:?}");
         }
     }
 
