@@ -598,48 +598,168 @@ async fn proxy_variables_are_ignored_like_node_fetch() {
     assert!(stdout.contains("1 passed"), "child ran no test: {stdout}");
 }
 
-/// Accepts connections on a local port and answers each request with `answer`, then keeps the
-/// connection open without writing more.
-async fn stalling_server(answer: &'static [u8]) -> String {
+/// Accepts connections on a local port, answers the token request and then the next request with
+/// `answer`, and keeps the connection open without writing more, or closes it when `close` is
+/// set.
+async fn answering_server(answer: &'static [u8], close: bool) -> String {
+    const TOKEN_BODY: &str = r#"{"token":"t-9","expires_at":"2099-01-01T00:00:00Z"}"#;
+    let token = format!(
+        "HTTP/1.1 201 Created\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{TOKEN_BODY}",
+        TOKEN_BODY.len()
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let uri = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
         let mut open = Vec::new();
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buffer = [0; 4096];
-            let _ = stream.read(&mut buffer).await.unwrap();
-            stream.write_all(answer).await.unwrap();
-            open.push(stream);
+            loop {
+                let mut buffer = [0; 4096];
+                let read = stream.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                if buffer[..read]
+                    .windows(13)
+                    .any(|part| part == b"access_tokens")
+                {
+                    stream.write_all(token.as_bytes()).await.unwrap();
+                    continue;
+                }
+                stream.write_all(answer).await.unwrap();
+                if !close {
+                    open.push(stream);
+                }
+                break;
+            }
         }
     });
     uri
 }
 
+/// A response with `status` and `content_type` that promises 40 body bytes and sends one.
+fn cut_body(status: u16, content_type: &str) -> &'static [u8] {
+    format!("HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\ncontent-length: 40\r\n\r\n{{")
+        .into_bytes()
+        .leak()
+}
+
+/// Runs `request` under a [`ClockHold`] and checks that it ends exactly `after` paused time:
+/// not before, and once the clock gets there.
+async fn ends_after<T: Send + 'static>(
+    after: Duration,
+    request: impl Future<Output = T> + Send + 'static,
+) -> T {
+    async fn settle() {
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(100)))
+            .await
+            .unwrap();
+    }
+    let _hold = ClockHold::start();
+    let task = tokio::spawn(request);
+    settle().await;
+    tokio::time::advance(after.saturating_sub(Duration::from_millis(1))).await;
+    settle().await;
+    assert!(!task.is_finished(), "ended before {after:?}");
+    tokio::time::advance(Duration::from_millis(1)).await;
+    settle().await;
+    assert!(task.is_finished(), "still running after {after:?}");
+    task.await.unwrap()
+}
+
 #[tokio::test(start_paused = true)]
 async fn stalled_responses_time_out_after_300_seconds_like_undici() {
     // undici's headersTimeout and bodyTimeout are 300 s; Node 20's fetch reports the first as
-    // "Headers Timeout Error" (measured in mergeable-js-sut:6f55264).
-    for answer in [
-        &b""[..],
-        b"HTTP/1.1 201 Created\r\ncontent-type: application/json\r\ncontent-length: 40\r\n\r\n{",
+    // "Headers Timeout Error" (measured in mergeable-js-sut:6f55264). A body that is not JSON
+    // fails the request; a JSON body reads as "" (json_body_that_breaks_off_reads_as_empty).
+    for (answer, json) in [
+        (&b""[..], false),
+        (cut_body(200, "text/plain"), false),
+        (cut_body(200, "application/json"), true),
     ] {
-        let uri = stalling_server(answer).await;
+        let uri = answering_server(answer, false).await;
         let github =
             GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
-        let start = tokio::time::Instant::now();
+        let installation = github.installation(9);
 
-        let error = tokio::time::timeout(
-            Duration::from_secs(1000),
-            github.installation(9).get::<Thing>("/x"),
-        )
-        .await
-        .expect("no timeout within 1000 s")
-        .unwrap_err();
+        let result = ends_after(Duration::from_secs(300), async move {
+            installation.get::<String>("/x").await
+        })
+        .await;
 
-        assert!(matches!(error, Error::Transport(_)), "{error:?}");
-        assert_eq!(start.elapsed(), Duration::from_secs(300));
+        if json {
+            assert_eq!(result.unwrap().body, "");
+        } else {
+            let error = result.unwrap_err();
+            assert!(matches!(error, Error::Transport(_)), "{error:?}");
+        }
     }
+}
+
+#[tokio::test]
+async fn json_body_that_breaks_off_reads_as_empty() {
+    // @octokit/request 8.2.0 getResponseData reads a JSON body with
+    // json().catch(() => text()).catch(() => ""), so a body that fails reads as "". Measured
+    // in mergeable-js-sut:6f55264 with a connection closed mid-body: 200 JSON resolves with
+    // data "", 404 JSON is a 404 with message "", and text or binary bodies are a status-500
+    // error "other side closed".
+    for (status, content_type, expected) in [
+        (200, "application/json", Ok("")),
+        (404, "application/json; charset=utf-8", Err(Some(404))),
+        (200, "text/plain", Err(Some(500))),
+        (404, "application/octet-stream", Err(Some(500))),
+    ] {
+        let uri = answering_server(cut_body(status, content_type), true).await;
+        let github =
+            GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
+
+        let result = github.installation(9).get::<String>("/x").await;
+
+        match (result, expected) {
+            (Ok(response), Ok(body)) => assert_eq!(response.body, body),
+            (Err(error), Err(status)) => {
+                assert_eq!(error.status(), status, "{content_type}: {error:?}");
+                if status == Some(404) {
+                    assert_eq!(error.to_string(), "");
+                }
+            }
+            (result, expected) => panic!("{content_type}: {result:?}, expected {expected:?}"),
+        }
+    }
+}
+
+/// A local port whose listen queue is full, so a further connection attempt gets no answer.
+fn unanswering_port() -> (std::net::TcpListener, Vec<std::net::TcpStream>, String) {
+    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    socket
+        .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())
+        .unwrap();
+    socket.listen(1).unwrap();
+    let listener: std::net::TcpListener = socket.into();
+    let address = listener.local_addr().unwrap();
+    let fillers = (0..8)
+        .filter_map(|_| {
+            std::net::TcpStream::connect_timeout(&address, Duration::from_millis(100)).ok()
+        })
+        .collect();
+    (listener, fillers, format!("http://{address}"))
+}
+
+#[tokio::test(start_paused = true)]
+async fn unanswered_connect_times_out_after_10_seconds_like_undici() {
+    // undici's connect timeout is 10 s; Node 20's fetch reports "Connect Timeout Error
+    // (attempted address: <host>:<port>, timeout: 10000ms)" (measured in mergeable-js-sut:6f55264).
+    let (_listener, _fillers, uri) = unanswering_port();
+    let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
+    let installation = github.installation(9);
+
+    let error = ends_after(Duration::from_secs(10), async move {
+        installation.get::<Thing>("/x").await
+    })
+    .await
+    .unwrap_err();
+
+    assert!(matches!(error, Error::Transport(_)), "{error:?}");
 }
 
 fn secs(seconds: &[u64]) -> Vec<Duration> {

@@ -26,8 +26,10 @@ const USER_AGENT_VALUE: &str = concat!("mergeable-github/", env!("CARGO_PKG_VERS
 /// Node's `fetch` (undici) follows at most 20 redirects.
 const MAX_REDIRECTS: usize = 20;
 /// undici's `headersTimeout` and `bodyTimeout` (300 s each), which Node 20's `fetch` keeps:
-/// a request fails when no headers, or no further body bytes, arrive for this long.
+/// a request ends when no headers, or no further body bytes, arrive for this long.
 const READ_TIMEOUT: Duration = Duration::from_mins(5);
+/// undici's `connectTimeout` (10 s), which Node 20's `fetch` keeps.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN_TTL: Duration = Duration::from_mins(59);
 /// How long after minting a token `@octokit/auth-app` retries a 401, in milliseconds.
 const TOKEN_REPLICATION_MS: i64 = 5_000;
@@ -210,9 +212,11 @@ impl GitHub {
     ///
     /// Request paths are appended to `base` as they are, as Octokit does, so a `base` ending
     /// in `/` gives `//` in the URL. The key is read when the first app JWT is signed. Proxy
-    /// variables such as `HTTPS_PROXY` are ignored, as Node 20's `fetch` ignores them. A
-    /// response that sends no headers, or stops sending its body, for 300 s fails with
-    /// [`Error::Transport`], as undici's timeouts end it.
+    /// variables such as `HTTPS_PROXY` are ignored, as Node 20's `fetch` ignores them. As
+    /// undici's timeouts do, a connection not made within 10 s, or a response that sends no
+    /// headers or stops sending its body for 300 s, ends the request with
+    /// [`Error::Transport`]; a JSON body that breaks off reads as empty instead, as Octokit
+    /// reads it.
     ///
     /// # Errors
     ///
@@ -230,6 +234,7 @@ impl GitHub {
         let http = reqwest::Client::builder()
             .default_headers(headers)
             .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+            .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             .no_proxy()
             .build()
@@ -444,11 +449,23 @@ async fn send<T: DeserializeOwned>(
     let content_type = headers
         .get(CONTENT_TYPE)
         .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|error| Error::Transport(error_chain(&error)))?;
-    let body = Body::read(content_type.as_deref(), &bytes);
+    // getResponseData reads a JSON body with json().catch(() => text()).catch(() => ""), so a
+    // JSON body that fails to arrive reads as ""; any other body fails the request.
+    let bytes = match response.bytes().await {
+        Ok(bytes) => Some(bytes),
+        Err(_)
+            if content_type
+                .as_deref()
+                .is_some_and(|value| value.contains("application/json")) =>
+        {
+            None
+        }
+        Err(error) => return Err(Error::Transport(error_chain(&error)).into()),
+    };
+    let body = Body::read(
+        content_type.as_deref(),
+        bytes.as_deref().unwrap_or_default(),
+    );
     if status == 304 {
         return Err(Error::Http {
             status,
