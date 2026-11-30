@@ -166,7 +166,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - Modify: `main.rs` (tokio runtime, tracing subscriber from `LOG_LEVEL`, bind `HOST` (Probot's falsy rule; resolved as Node `listen(port, host)` does) or, without it, `[::]` dual-stack with a `0.0.0.0` fallback; no signal handler, since Probot and mergeable install none and SIGTERM ends the process as in Node)
 
 **Interfaces:**
-- Produces: `pub fn router(state: AppState) -> axum::Router`, where `#[derive(Clone)] pub struct AppState { config: Arc<Config>, clock: Arc<dyn Clock> }`; Task 6 adds `github: mergeable_github::GitHub`, Task 10 `metrics: Arc<Metrics>`.
+- Produces: `pub fn router(state: AppState) -> axum::Router`, where `#[derive(Clone)] pub struct AppState { config: Arc<Config>, clock: Arc<dyn Clock> }`; Task 9 adds `github: mergeable_github::GitHub`, Task 10 `metrics: Arc<Metrics>`.
 - Behaviour from the goldens `harness/scenarios/runtime/ping/*.yml`:
   - `GET /ping` answers 200 `PONG`.
   - Any unrouted method or path answers 404 with express's finalhandler HTML: `Cannot <METHOD> <path>`, HTML-escaped as finalhandler does (read `finalhandler` in the image for the escaping rules).
@@ -241,13 +241,13 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 
 **Interfaces:**
 - Produces:
-  - `pub struct GitHub` (Clone): `GitHub::new(base: Url, app_id: u64, key: EncodingKey, clock: Arc<dyn Clock>) -> Result<GitHub, Error>`.
+  - `pub struct GitHub` (Clone): `GitHub::new(base: String, app_id: f64, private_key: String, clock: Arc<dyn Clock>) -> Result<GitHub, Error>`, taking `Config`'s `github_base` (paths appended verbatim, as Octokit joins them), `app_id` (a JavaScript number) and the PEM text, which is read when the first app JWT is signed.
   - `GitHub::installation(&self, id: u64) -> Installation`.
   - `Installation::get<T: DeserializeOwned>(&self, path: &str) -> Result<Response<T>, Error>`, where `pub struct Response<T> { pub status: u16, pub headers: HeaderMap, pub body: T }`. Later plans add `post`, `patch`, `put` and `delete` with the same shape.
-  - `pub enum Error { Http { status: u16, message: String, url: String }, Transport(String), Decode(String) }`. `Display` of `Http` is Octokit's `RequestError` message, the response body's `message` (read `@octokit/request-error` in the image for the exact rule).
+  - `pub enum Error { Http { status: u16, message: String, url: String }, Transport(String), Decode(String), AppKey(String) }`; `AppKey` carries jsonwebtoken's message when the key cannot sign. `Display` of `Http` is Octokit's `RequestError` message, the response body's `message` (read `@octokit/request-error` in the image for the exact rule).
 - Tokens:
   - `POST /app/installations/{id}/access_tokens` with an RS256 app JWT. Use the `iat` and `exp` offsets of Probot's `@octokit/auth-app`, read in the image and cited.
-  - The token is minted lazily on the first request (scenario `enabled_true_token_error_returns_installation_error`, notes) and cached per installation until `expires_at` from the token response, compared against the injected clock.
+  - The token is minted lazily on the first request (scenario `enabled_true_token_error_returns_installation_error`, notes) and reused per installation while at most 59 minutes old, measured on monotonic time: Probot's LRU token cache has that TTL (`probot/lib/probot.js:31-36`) and never reads `expires_at`. The JWT's `iat` comes from the injected clock.
   - Token request failures surface as `Error::Http` of the token response.
 - Headers on every request:
   - `accept: application/vnd.github.v3+json`;
@@ -259,7 +259,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 
 - [ ] **Step 1: Write the failing tests**, against wiremock:
   - `installation_request_mints_token_once_and_reuses_it`: two GETs make one token POST.
-  - `expired_token_is_minted_again`: with `FixedClock` moved past `expires_at`, there is a new POST.
+  - `expired_token_is_minted_again`: with paused tokio time moved past 59 minutes after minting, there is a new POST; moving the injected clock alone does not age the token.
   - `app_jwt_has_probot_claims`: decode the received JWT with the public key; check `iss`, `iat` and `exp` against the cited offsets.
   - `octokit_default_headers_are_sent`: exact `accept`, `content-type` (on a POST body) and `authorization`.
   - `http_error_display_matches_octokit`: a 404 `{"message":"Not Found"}` displays as `Not Found`.
@@ -334,7 +334,8 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - Modify: `app.rs`, `harness/port-passing.txt` (add `runtime/ratelimit/`)
 
 **Interfaces:**
-- Consumes: `GitHub::installation`, `Installation::get` (Task 6).
+- Consumes: `GitHub::new`, `GitHub::installation`, `Installation::get` (Task 6).
+- Produces: `AppState` gains `github: mergeable_github::GitHub`, built in `main.rs` from `Config` (`github_base`, `app_id`, the private key PEM) and the process clock.
 - Behaviour comes from `lib/utils/githubRateLimitEndpoint.js` and the goldens in `harness/scenarios/runtime/ratelimit/*.yml`, BUG-032 included:
   - The route exists only when `ENABLE_GITHUB_RATELIMIT_ENDPOINT` is exactly `true`.
   - Success answers with `resources.core` from `GET /rate_limit`.
