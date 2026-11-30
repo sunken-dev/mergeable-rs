@@ -76,6 +76,7 @@ async fn handle(github: &GitHub, installation_id: &str) -> Result<Option<String>
     }
     let data = github
         .installation(id)
+        .with_throttle_group(installation_id)
         .get::<Data>("/rate_limit")
         .await
         .map_err(|error| format!("installation error: {error}"))?

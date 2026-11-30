@@ -303,6 +303,7 @@ impl GitHub {
         Installation {
             github: self.clone(),
             id,
+            throttle_group: number_to_string(id),
         }
     }
 
@@ -376,9 +377,26 @@ impl GitHub {
 pub struct Installation {
     github: GitHub,
     id: f64,
+    throttle_group: String,
 }
 
 impl Installation {
+    /// The installation with its requests throttled in the group named `group`.
+    ///
+    /// Probot names an installation's throttle group `String(installationId)` of the value
+    /// passed to `auth()` (`octokit/get-authenticated-octokit.js:26`): the raw text where a
+    /// route passes its parameter, so `1e3` and `1000` throttle apart while sharing a token.
+    /// The default is `String` of the number, as for a webhook payload's id.
+    #[must_use]
+    pub fn with_throttle_group(mut self, group: impl Into<String>) -> Self {
+        self.throttle_group = group.into();
+        self
+    }
+
+    fn limits(&self) -> Arc<retry::Limits> {
+        self.github.inner.limits.get(&self.throttle_group)
+    }
+
     /// `GET` of `path`, an expanded route such as [`expand`] returns.
     ///
     /// The body is decoded from JSON under a JSON content type and from the text otherwise;
@@ -405,7 +423,7 @@ impl Installation {
         path: &str,
     ) -> Result<Response<T>, Error> {
         let inner = &self.github.inner;
-        let limits = inner.limits.get(self.id.to_bits());
+        let limits = self.limits();
         retry::run(
             inner.policy,
             &limits,
@@ -559,6 +577,30 @@ mod tests {
     use tokio::time::Instant;
 
     use super::{Token, expand, is_empty_trust_store};
+
+    #[test]
+    fn throttle_groups_follow_probots_string_and_tokens_the_number() {
+        // Probot keys throttling by String(installationId) of the value passed to auth()
+        // (octokit/get-authenticated-octokit.js:26); auth-app keys tokens by Number() (gatekeeper
+        // decision 9 item 3).
+        let github = super::GitHub::new(
+            "http://127.0.0.1:9".to_owned(),
+            1.0,
+            String::new(),
+            std::sync::Arc::new(mergeable_core::clock::SystemClock),
+            crate::RetryPolicy { enabled: false },
+        )
+        .unwrap();
+        let raw_1e3 = github.installation(1e3).with_throttle_group("1e3");
+        let raw_1000 = github.installation(1000.0).with_throttle_group("1000");
+        let number = github.installation(1e3);
+        assert!(!std::sync::Arc::ptr_eq(
+            &raw_1e3.limits(),
+            &raw_1000.limits()
+        ));
+        assert!(std::sync::Arc::ptr_eq(&raw_1000.limits(), &number.limits()));
+        assert_eq!(raw_1e3.id.to_bits(), raw_1000.id.to_bits());
+    }
 
     #[test]
     fn only_the_empty_store_error_is_an_empty_trust_store() {

@@ -382,20 +382,20 @@ impl Throttle<'_> {
     }
 }
 
-/// Per-installation [`Limits`] by the bits of the installation id, created on first use.
+/// Per-installation [`Limits`] by throttle group, created on first use.
 #[derive(Debug, Default)]
-pub(crate) struct LimitsByInstallation(Mutex<HashMap<u64, Arc<Limits>>>);
+pub(crate) struct LimitsByInstallation(Mutex<HashMap<String, Arc<Limits>>>);
 
 impl LimitsByInstallation {
-    pub(crate) fn get(&self, id: u64) -> Arc<Limits> {
+    pub(crate) fn get(&self, group: &str) -> Arc<Limits> {
         Arc::clone(
             self.lock()
-                .entry(id)
+                .entry(group.to_owned())
                 .or_insert_with(|| Arc::new(Limits::new())),
         )
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<u64, Arc<Limits>>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Arc<Limits>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

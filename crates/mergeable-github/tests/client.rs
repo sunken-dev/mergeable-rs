@@ -674,6 +674,38 @@ async fn bodies_decode_into_octokits_data_kinds() {
 }
 
 #[tokio::test]
+async fn throttle_groups_share_the_installations_token() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/app/installations/1000/access_tokens"))
+        .respond_with(token_response("t-1000"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    let github = github(&server, ManualClock::at_second(NOW));
+
+    for group in ["1e3", "1000"] {
+        github
+            .installation(1e3)
+            .with_throttle_group(group)
+            .get::<Thing>("/x")
+            .await
+            .unwrap();
+    }
+
+    let posts = received(&server)
+        .await
+        .iter()
+        .filter(|request| request.method.as_str() == "POST")
+        .count();
+    assert_eq!(posts, 1);
+}
+
+#[tokio::test]
 async fn key_that_cannot_sign_fails_at_the_first_request() {
     let server = MockServer::start().await;
     let garbage = "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n";
