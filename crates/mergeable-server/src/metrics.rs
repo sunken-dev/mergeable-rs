@@ -632,7 +632,8 @@ mod tests {
         }
     }
 
-    /// Name, HELP text, type, label names and bucket bounds of a registered family.
+    /// Name, HELP text, type, label names and bucket bounds of a registered family; a histogram
+    /// without bounds is one that is never observed.
     type Family<'a> = (
         &'a str,
         &'a str,
@@ -641,9 +642,10 @@ mod tests {
         Option<&'a [f64]>,
     );
 
-    #[test]
-    fn all_six_families_are_registered() {
-        let metrics = Metrics::new();
+    #[tokio::test]
+    async fn all_six_families_are_registered() {
+        let state = enabled();
+        let metrics = &state.metrics;
         let duration_bounds = [
             0.05,
             0.087_500_000_000_000_01,
@@ -654,9 +656,6 @@ mod tests {
             1.436_145_019_531_250_2,
             2.513_253_784_179_688,
         ];
-        // An empty bucket list makes the crate use its default buckets; the middleware never
-        // observes the two length histograms, so no bound of theirs is ever rendered.
-        let default_bounds: &[f64] = prometheus::DEFAULT_BUCKETS;
         let request = ["route", "method", "status"];
         let expected: [Family; 6] = [
             (
@@ -692,22 +691,26 @@ mod tests {
                 "Content-Length of HTTP request",
                 MetricType::HISTOGRAM,
                 &request,
-                Some(default_bounds),
+                None,
             ),
             (
                 "http_response_length_bytes",
                 "Content-Length of HTTP response",
                 MetricType::HISTOGRAM,
                 &request,
-                Some(default_bounds),
+                None,
             ),
         ];
         metrics.set_ratelimit(1, Some(1.0), Some(1.0));
-        metrics.observe_request("/", "GET", 200, 0.0);
-        for histogram in [&metrics.request_length, &metrics.response_length] {
-            histogram
-                .with_label_values(&["/", "GET", "2XX"])
-                .observe(1.0);
+        let with_body = Request::builder()
+            .method("POST")
+            .uri("/nope")
+            .header("content-length", "3")
+            .body(Body::from("abc"))
+            .unwrap();
+        router(state.clone()).oneshot(with_body).await.unwrap();
+        for (method, uri) in [("GET", "/nope"), ("OPTIONS", "/ping"), ("GET", "/metrics")] {
+            send(&state, method, uri).await;
         }
         let collectors = metrics.collectors();
         assert_eq!(collectors.len(), expected.len());
@@ -718,6 +721,12 @@ mod tests {
             assert_eq!(desc.variable_labels, labels, "{name}");
             let family = &collector.collect()[0];
             assert_eq!(family.get_field_type(), kind, "{name}");
+            // The two length histograms have no buckets in the middleware, so no request leaves a
+            // sample in them (decision 10 check (d)).
+            if kind == MetricType::HISTOGRAM && bounds.is_none() {
+                assert!(family.get_metric().is_empty(), "{name} was observed");
+                continue;
+            }
             let actual_bounds: Option<Vec<f64>> = (kind == MetricType::HISTOGRAM).then(|| {
                 family.get_metric()[0]
                     .get_histogram()
