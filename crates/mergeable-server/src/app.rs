@@ -20,7 +20,7 @@ use axum::middleware::Next;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
-use crate::connection::{ImplicitLength, RawAnswer, names_word, start_reading};
+use crate::connection::{Continue, ImplicitLength, RawAnswer, names_word, start_reading};
 use crate::webhook::{self, Webhooks};
 
 /// What the handlers share.
@@ -153,7 +153,10 @@ async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response
     }
     if names_word(request.headers(), &header::EXPECT, b"100-continue") {
         let (parts, body) = request.into_parts();
-        let body = start_reading(body).await;
+        let body = match parts.extensions.get::<Continue>() {
+            Some(answer) => answer.send(body).await,
+            None => start_reading(body).await,
+        };
         return next.run(Request::from_parts(parts, body)).await;
     }
     let mut response = Response::new(Body::from_stream(futures_util::stream::empty::<
@@ -1019,28 +1022,51 @@ mod tests {
         assert!(response.ends_with("\r\n\r\nPONG"), "{response}");
     }
 
+    /// A signed-looking delivery head for the webhook route, its 2-byte body not yet sent.
+    fn webhook_head(expect: &str) -> String {
+        format!(
+            "POST /api/github/webhooks HTTP/1.1\r\nHost: a\r\ncontent-type: application/json\r\n\
+             x-github-event: ping\r\nx-github-delivery: d\r\nx-hub-signature-256: sha256=00\r\n\
+             {expect}Content-Length: 2\r\nConnection: close\r\n\r\n"
+        )
+    }
+
     #[tokio::test]
-    async fn expectations_hyper_does_not_continue() {
+    async fn every_expectation_node_continues_gets_one_100_continue() {
         use tokio::io::AsyncWriteExt as _;
 
-        // Node answers 100 Continue to both: to any Expect matching
-        // /(?:^|\W)100-continue(?:$|\W)/i, with or without a body. hyper continues only an
-        // Expect of exactly 100-continue on a request with a body.
-        let mut stream = connect_app().await;
-        stream
-            .write_all(
-                b"POST /ping HTTP/1.1\r\nHost: a\r\nExpect: x, 100-continue\r\n\
-                  Content-Length: 2\r\nConnection: close\r\n\r\n",
-            )
-            .await
-            .unwrap();
-        let interim = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
-        assert!(!interim.contains("100 Continue"), "{interim}");
+        // Node writes 100 Continue for any Expect matching /(?:^|\W)100-continue(?:$|\W)/i
+        // (repeated headers joined), with or without a body. hyper continues only an Expect
+        // whose last value is exactly 100-continue on a request with a body; the port writes
+        // the others itself.
+        for expect in [
+            "Expect: 100-continue\r\n",
+            "Expect: x, 100-continue\r\n",
+            "Expect: 100-continue\r\nExpect: x\r\n",
+        ] {
+            let mut stream = connect_app().await;
+            stream
+                .write_all(webhook_head(expect).as_bytes())
+                .await
+                .unwrap();
+            let interim = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+            assert_eq!(interim, "HTTP/1.1 100 Continue\r\n\r\n", "{expect}");
+            stream.write_all(b"{}").await.unwrap();
+            let response = read_for(&mut stream, std::time::Duration::from_secs(1)).await;
+            assert!(
+                response.starts_with("HTTP/1.1 400 Bad Request\r\n"),
+                "{expect}: {response}"
+            );
+        }
         let response = wire_as_written(
             "GET /ping HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
         )
         .await;
-        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+        assert!(
+            response.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n"),
+            "{response}"
+        );
+        assert_eq!(response.matches("100 Continue").count(), 1, "{response}");
     }
 
     #[tokio::test]

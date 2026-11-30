@@ -342,6 +342,8 @@ struct Connection {
     expired: Notify,
     /// Signals that the idle rule may have started to apply.
     idle: Notify,
+    /// Signals every waiter that a response was written out.
+    flush: Notify,
 }
 
 impl Connection {
@@ -352,6 +354,20 @@ impl Connection {
     fn flushed(&self) {
         if self.state().flushed(Instant::now()) {
             self.idle.notify_one();
+            self.flush.notify_waiters();
+        }
+    }
+
+    /// Returns once hyper holds no unwritten bytes of an earlier response.
+    async fn previous_response_flushed(&self) {
+        loop {
+            let flushed = self.flush.notified();
+            tokio::pin!(flushed);
+            flushed.as_mut().enable();
+            if self.state().unflushed.is_none() {
+                return;
+            }
+            flushed.await;
         }
     }
 
@@ -588,6 +604,7 @@ pub(crate) async fn serve_with(
             state: Mutex::new(State::new(Instant::now())),
             expired: Notify::new(),
             idle: Notify::new(),
+            flush: Notify::new(),
         });
         registry_lock(&registry).insert(id, Arc::clone(&connection));
         let registry = Arc::clone(&registry);
@@ -709,15 +726,22 @@ async fn serve_connection(
         connection: Arc::clone(&connection),
     };
     let service_connection = Arc::clone(&connection);
+    let service_stream = Arc::clone(&stream);
     let service = service_fn(move |request: Request<Incoming>| {
         let router = router.clone();
         let connection = Arc::clone(&service_connection);
+        let stream = Arc::clone(&service_stream);
         let cases = Arc::clone(&cases);
         async move {
             if request.method() == Method::CONNECT {
                 return Err(ConnectClosed);
             }
-            let (parts, body) = request.into_parts();
+            let (mut parts, body) = request.into_parts();
+            parts.extensions.insert(Continue {
+                connection: Arc::clone(&connection),
+                stream,
+                hyper_sends: hyper_sends_continue(parts.version, &parts.headers, &body),
+            });
             let keep_alive = wants_keep_alive(parts.version, &parts.headers);
             let version = parts.version;
             let chunked_by_default = version != Version::HTTP_10 || accepts_chunked(&parts.headers);
@@ -863,6 +887,10 @@ pub(crate) fn names_word(headers: &HeaderMap, name: &HeaderName, word: &[u8]) ->
 /// The first read only asks hyper for the body; hyper's connection task, which runs the app,
 /// writes the `100 Continue` on its next turn, when it reads before it polls the app again. The
 /// yield gives it that turn before the app can answer, which would end the `Continue` state.
+/// This rests on the order of hyper's dispatcher loop (`poll_read` before `poll_write` in
+/// `hyper-1.13.0/src/proto/h1/dispatch.rs`), which no API promises;
+/// `app::tests::expect_100_continue_is_answered_before_the_response_like_node` fails if it
+/// changes.
 pub(crate) async fn start_reading(mut body: Body) -> Body {
     let first = poll_fn(|cx| Poll::Ready(Pin::new(&mut body).poll_frame(cx))).await;
     tokio::task::yield_now().await;
@@ -873,6 +901,59 @@ pub(crate) async fn start_reading(mut body: Body) -> Body {
         }),
         Poll::Ready(None) | Poll::Pending => body,
     }
+}
+
+const CONTINUE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+
+/// Sends a request's `100 Continue` (Node's `writeContinue`). The connection puts it in the
+/// extensions of every request; requests that reach the app without it (in tests) get hyper's.
+#[derive(Clone)]
+pub(crate) struct Continue {
+    connection: Arc<Connection>,
+    stream: Arc<TcpStream>,
+    /// hyper writes the line itself when the body is first read: for HTTP/1.1 with a body and a
+    /// last `Expect` value of exactly `100-continue` (`role.rs:328-333`, `conn.rs:308-318` of
+    /// hyper 1.13).
+    hyper_sends: bool,
+}
+
+impl Continue {
+    /// Writes `HTTP/1.1 100 Continue` once, before the response, and returns the body.
+    ///
+    /// Where hyper sends the line, the body is read at once ([`start_reading`]). Otherwise the
+    /// line is written here after the previous response is written out, as Node queues a
+    /// pipelined request's `writeContinue` behind it. hyper writes nothing for this request
+    /// until the app answers, so nothing overtakes the line. It is no response start: the
+    /// request timeout still answers 408.
+    pub(crate) async fn send(&self, body: Body) -> Body {
+        if self.hyper_sends {
+            return start_reading(body).await;
+        }
+        self.connection.previous_response_flushed().await;
+        let mut written = 0;
+        while written < CONTINUE.len() {
+            if self.stream.writable().await.is_err() {
+                break;
+            }
+            match self.stream.try_write(&CONTINUE[written..]) {
+                Ok(count) => written += count,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(_) => break,
+            }
+        }
+        body
+    }
+}
+
+/// Whether hyper answers this request's `Expect` with `100 Continue` by itself.
+fn hyper_sends_continue(version: Version, headers: &HeaderMap, body: &Incoming) -> bool {
+    version == Version::HTTP_11
+        && !body.is_end_stream()
+        && headers
+            .get_all(axum::http::header::EXPECT)
+            .iter()
+            .next_back()
+            .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"100-continue"))
 }
 
 /// A body whose first frame was already read.
@@ -1033,6 +1114,14 @@ mod tests {
             )
             .route("/big", any(|| async { vec![b'x'; BIG] }))
             .route(
+                "/continue",
+                any(|request: axum::extract::Request| async move {
+                    let answer = request.extensions().get::<super::Continue>().cloned();
+                    let _body = answer.unwrap().send(request.into_body()).await;
+                    "continued"
+                }),
+            )
+            .route(
                 "/unsized",
                 get(|| async {
                     Body::from_stream(futures_util::stream::iter([Ok::<_, Infallible>(
@@ -1122,6 +1211,30 @@ mod tests {
         let response = response.to_ascii_lowercase();
         let (head, _) = response.split_once("\r\n\r\n").unwrap();
         (format!("{head}\r\n"), response.matches("http/1.").count())
+    }
+
+    #[tokio::test]
+    async fn a_pipelined_100_continue_waits_for_the_previous_response() {
+        let mut stream = connect().await;
+        stream
+            .write_all(
+                b"GET /big HTTP/1.1\r\nHost: a\r\n\r\n\
+                  GET /continue HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        // The socket buffers fill while the big answer is unread, so hyper still holds part of it.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let (response, _) = read_to_close(&mut stream).await;
+        let (_, rest) = response.split_once("\r\n\r\n").unwrap();
+        let after_big = rest.trim_start_matches('x');
+        assert_eq!(rest.len() - after_big.len(), BIG);
+        assert!(
+            after_big.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n"),
+            "{}",
+            &after_big[..after_big.len().min(80)]
+        );
+        assert!(after_big.ends_with("continued"));
     }
 
     #[tokio::test]
