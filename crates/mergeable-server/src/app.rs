@@ -95,15 +95,23 @@ const HEADER_OVERFLOW_ANSWER: &[u8] =
     b"HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n";
 
 /// The head size Node's parser checks against `maxHeaderSize` (`TrackHeader` in
-/// `node_http_parser.cc`): the request target, each header name and each value. Measured in
-/// mergeable-js-sut:6f55264: a value's leading white space does not count, its trailing white
-/// space does. Of the target only the path and query count: `http` keeps no fragment, and the
-/// scheme and host of an absolute-form target are not part of them.
+/// `node_http_parser.cc`): the request target as sent, each header name and each value.
+/// Measured in mergeable-js-sut:6f55264: a value's leading white space does not count, its
+/// trailing white space does. `http::Uri` keeps an absolute-form target's scheme (in lower case)
+/// and authority, so the target counts as sent but for a fragment, which `http` drops, and for
+/// a missing path, which `http` reads as `/`.
 fn node_header_size(request: &Request<Body>) -> usize {
-    let target = request
-        .uri()
-        .path_and_query()
-        .map_or(0, |target| target.as_str().len());
+    let uri = request.uri();
+    let origin = uri
+        .scheme_str()
+        .zip(uri.authority())
+        .map_or(0, |(scheme, authority)| {
+            scheme.len() + "://".len() + authority.as_str().len()
+        });
+    let target = origin
+        + uri
+            .path_and_query()
+            .map_or(0, |target| target.as_str().len());
     request
         .headers()
         .iter()
@@ -859,6 +867,35 @@ mod tests {
                 assert!(
                     response.starts_with("HTTP/1.1 200 OK\r\n"),
                     "{summary}: {response}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn absolute_form_targets_count_as_sent() {
+        // Measured in mergeable-js-sut:6f55264: Node counts the target as sent, scheme and host
+        // included; at one byte under the limit it answers (302 for `http://a`, 200 otherwise).
+        // `http` reads a target without a path as `/`, so the port counts `http://a` one byte
+        // longer than Node and answers 431 one byte earlier.
+        for target in ["http://a/ping", "http://a", "HTTP://a/ping"] {
+            let counted = if target == "http://a" {
+                9
+            } else {
+                target.len()
+            };
+            let value = 16_384 - 21 - counted;
+            for (value, rejected) in [(value - 1, false), (value, true)] {
+                let response = wire_as_written(format!(
+                    "GET {target} HTTP/1.1\r\nHost: a\r\nX:{}\r\nConnection: close\r\n\r\n",
+                    "v".repeat(value)
+                ))
+                .await;
+                assert_eq!(
+                    response.starts_with("HTTP/1.1 431 "),
+                    rejected,
+                    "{target} {value}: {}",
+                    &response[..response.len().min(40)]
                 );
             }
         }
