@@ -302,7 +302,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 
 **Interfaces:**
 - Produces:
-  - `POST /api/github/webhooks`. It verifies, parses and hands `Delivery { id: String, event: String, payload: serde_json::Value }` to `pub trait Dispatch: Send + Sync { fn dispatch(&self, delivery: Delivery) -> BoxFuture<'_, Result<(), HandlerError>>; }`.
+  - `POST /api/github/webhooks`. It verifies, parses and hands `Delivery { id: String, event: String, payload: mergeable_core::json::Json }` (any depth, iterative drop; `Delivery` is neither `Clone` nor `PartialEq`, decision 8 item 6) to `pub trait Dispatch: Send + Sync { fn dispatch(&self, delivery: Delivery) -> BoxFuture<'_, Result<(), HandlerError>>; }`.
   - 2a's `Dispatch` is `NoHandlers`: it accepts every event and does nothing. Plan 2b replaces it.
 - Exact statuses and bodies are those of the goldens in `harness/scenarios/runtime/webhook/*.yml`:
   - missing `x-github-event` or `x-github-delivery`;
