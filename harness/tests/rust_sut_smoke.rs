@@ -155,6 +155,15 @@ async fn rust_sut_requests_a_stubbed_502_once() {
 
 #[tokio::test]
 #[ignore = "needs docker"]
+async fn rust_sut_trusts_the_os_ca_store() {
+    // The image installs ca-certificates; with an empty store the SUT logs an error at startup.
+    let (_fakes, sut) = start_rust_sut(&[]).await;
+    let logs = sut.logs().await.unwrap();
+    assert!(!logs.contains("OS CA store holds no certificate"), "{logs}");
+}
+
+#[tokio::test]
+#[ignore = "needs docker"]
 async fn rust_sut_uses_the_frozen_clock() {
     let (_fakes, sut) = start_rust_sut(&[("LOG_LEVEL", "info")]).await;
     let logs = sut.logs().await.unwrap();

@@ -18,9 +18,12 @@ use app::AppState;
 use config::Config;
 use socket2::{Domain, Socket, Type};
 use tokio::net::{TcpListener, lookup_host};
-use tracing::info;
+use tracing::{error, info};
 use tracing_subscriber::filter::LevelFilter;
 use webhook::{NoHandlers, Webhooks};
+
+/// The startup error for an empty OS CA store (gatekeeper decision 9 item 6).
+const NO_TRUSTED_ROOT: &str = "github: the OS CA store holds no certificate, so every HTTPS request to GitHub fails to verify; install the OS CA bundle (ca-certificates)";
 
 /// A `LOG_LEVEL` that pino rejects at startup.
 #[derive(Debug, thiserror::Error)]
@@ -131,6 +134,9 @@ async fn main() -> anyhow::Result<()> {
     info!("Listening on http://{}", listener.local_addr()?);
     let webhooks = Arc::new(Webhooks::new(&config, Arc::new(NoHandlers)));
     let state = AppState::new(config, clock, webhooks).context("cannot build the GitHub client")?;
+    if state.github.trusts_no_root() {
+        error!("{NO_TRUSTED_ROOT}");
+    }
     let router = app::router(state);
     // Neither Probot nor mergeable installs a signal handler, so SIGTERM and SIGINT end the
     // process at once, as they end the Node app: no connection is drained.

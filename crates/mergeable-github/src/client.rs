@@ -176,6 +176,7 @@ struct Inner {
     clock: Arc<dyn Clock>,
     policy: RetryPolicy,
     resolver: Resolver,
+    trusts_no_root: bool,
     /// Minted tokens by the bits of the installation id.
     tokens: Mutex<HashMap<u64, Token>>,
     limits: LimitsByInstallation,
@@ -223,11 +224,12 @@ impl GitHub {
     ///
     /// HTTPS servers are verified against the operating system's CA store. Where that store
     /// holds no certificate the client is still built, as Node starts without one, and every
-    /// HTTPS server fails to verify; plain HTTP is unaffected.
+    /// HTTPS server fails to verify ([`GitHub::trusts_no_root`]); plain HTTP is unaffected.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Transport`] when the HTTP client cannot be built.
+    /// Returns [`Error::Transport`] when the HTTP client cannot be built for another reason than
+    /// an empty OS trust store.
     pub fn new(
         base: String,
         app_id: f64,
@@ -249,15 +251,20 @@ impl GitHub {
                 .no_proxy()
         };
         // rustls-platform-verifier refuses an empty OS trust store, as on a slim Linux image
-        // without ca-certificates; the client is then built with no trusted root.
-        let http = builder()
-            .build()
-            .or_else(|_| {
+        // without ca-certificates; the client is then built with no trusted root. Any other
+        // build failure is returned.
+        let mut trusts_no_root = false;
+        let http = match builder().build() {
+            Ok(http) => http,
+            Err(error) if is_empty_trust_store(&error_chain(&error)) => {
+                trusts_no_root = true;
                 builder()
                     .tls_certs_only(std::iter::empty::<reqwest::Certificate>())
                     .build()
-            })
-            .map_err(|error| Error::Transport(error_chain(&error)))?;
+                    .map_err(|error| Error::Transport(error_chain(&error)))?
+            }
+            Err(error) => return Err(Error::Transport(error_chain(&error))),
+        };
         Ok(Self {
             inner: Arc::new(Inner {
                 http,
@@ -267,10 +274,18 @@ impl GitHub {
                 clock,
                 policy,
                 resolver,
+                trusts_no_root,
                 tokens: Mutex::new(HashMap::new()),
                 limits: LimitsByInstallation::default(),
             }),
         })
+    }
+
+    /// Whether the OS CA store held no certificate when the client was built, so that every
+    /// HTTPS server fails to verify.
+    #[must_use]
+    pub fn trusts_no_root(&self) -> bool {
+        self.inner.trusts_no_root
     }
 
     /// The installation `id`. Its token is minted on its first request.
@@ -435,6 +450,12 @@ impl Installation {
     }
 }
 
+/// Whether a client-build error is rustls-platform-verifier's refusal of an empty OS trust
+/// store (`verification/others.rs:106` in 0.7.1).
+fn is_empty_trust_store(error_chain: &str) -> bool {
+    error_chain.contains("No CA certificates were loaded from the system")
+}
+
 /// The 401 that ends auth-app's retries, with its message.
 fn replication_401(failure: Failure, retries: u32, token_age_ms: i64) -> Failure {
     let Error::Http { status, url, .. } = failure.error else {
@@ -534,7 +555,23 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{Token, expand};
+    use super::{Token, expand, is_empty_trust_store};
+
+    #[test]
+    fn only_the_empty_store_error_is_an_empty_trust_store() {
+        // reqwest's text for rustls-platform-verifier 0.7.1's error (verification/others.rs:106),
+        // as the Rust SUT image without ca-certificates reported it.
+        assert!(is_empty_trust_store(
+            "builder error: unexpected error: No CA certificates were loaded from the system"
+        ));
+        for other in [
+            "builder error: unexpected error: Failed to load certificates",
+            "builder error: invalid TLS configuration",
+            "",
+        ] {
+            assert!(!is_empty_trust_store(other), "{other}");
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn token_is_fresh_for_59_minutes() {
