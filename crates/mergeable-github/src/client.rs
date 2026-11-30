@@ -22,6 +22,9 @@ const JSON_BODY: &str = "application/json; charset=utf-8";
 const USER_AGENT_VALUE: &str = concat!("mergeable-github/", env!("CARGO_PKG_VERSION"));
 /// Node's `fetch` (undici) follows at most 20 redirects.
 const MAX_REDIRECTS: usize = 20;
+/// undici's `headersTimeout` and `bodyTimeout` (300 s each), which Node 20's `fetch` keeps:
+/// a request fails when no headers, or no further body bytes, arrive for this long.
+const READ_TIMEOUT: Duration = Duration::from_mins(5);
 const TOKEN_TTL: Duration = Duration::from_mins(59);
 
 /// What `encodeURIComponent` encodes, plus `!'()*`: everything except `A-Za-z0-9-._~`.
@@ -195,7 +198,9 @@ impl GitHub {
     ///
     /// Request paths are appended to `base` as they are, as Octokit does, so a `base` ending
     /// in `/` gives `//` in the URL. The key is read when the first app JWT is signed. Proxy
-    /// variables such as `HTTPS_PROXY` are ignored, as Node 20's `fetch` ignores them.
+    /// variables such as `HTTPS_PROXY` are ignored, as Node 20's `fetch` ignores them. A
+    /// response that sends no headers, or stops sending its body, for 300 s fails with
+    /// [`Error::Transport`], as undici's timeouts end it.
     ///
     /// # Errors
     ///
@@ -212,6 +217,7 @@ impl GitHub {
         let http = reqwest::Client::builder()
             .default_headers(headers)
             .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+            .read_timeout(READ_TIMEOUT)
             .no_proxy()
             .build()
             .map_err(|error| Error::Transport(error_chain(&error)))?;

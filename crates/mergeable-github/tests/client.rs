@@ -1,5 +1,7 @@
 //! The GitHub client against a wiremock GitHub.
 
+mod support;
+
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -13,8 +15,11 @@ use rsa::pkcs1v15::{Signature, VerifyingKey};
 use rsa::sha2::Sha256;
 use rsa::signature::Verifier as _;
 use serde::Deserialize;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+use support::ClockHold;
 
 const TOKEN_PATH: &str = "/app/installations/9/access_tokens";
 const NOW: i64 = 1_700_000_000;
@@ -161,15 +166,15 @@ async fn expired_token_is_minted_again() {
         .await;
     let clock = ManualClock::at_second(NOW);
     let installation = github(&server, Arc::clone(&clock)).installation(9);
+    let _hold = ClockHold::start();
 
     installation.get::<Thing>("/x").await.unwrap();
     // A token's age is monotonic time, as lru-cache measures it with performance.now; the
     // injected clock, which only dates the JWT, does not age it.
     clock.advance(SignedDuration::from_hours(2));
     installation.get::<Thing>("/x").await.unwrap();
-    // Probot's token cache keeps an entry while at most 59 minutes old. Paused time also
-    // jumps to reqwest's pool timers while a request waits on I/O, so these steps keep clear
-    // of the boundary, which the unit test token_is_fresh_for_59_minutes pins.
+    // Probot's token cache keeps an entry while at most 59 minutes old; the unit test
+    // token_is_fresh_for_59_minutes pins the boundary.
     tokio::time::advance(Duration::from_mins(30)).await;
     installation.get::<Thing>("/x").await.unwrap();
     tokio::time::advance(Duration::from_mins(30)).await;
@@ -588,4 +593,47 @@ async fn proxy_variables_are_ignored_like_node_fetch() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "child failed: {stdout}");
     assert!(stdout.contains("1 passed"), "child ran no test: {stdout}");
+}
+
+/// Accepts connections on a local port and answers each request with `answer`, then keeps the
+/// connection open without writing more.
+async fn stalling_server(answer: &'static [u8]) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let mut open = Vec::new();
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            let _ = stream.read(&mut buffer).await.unwrap();
+            stream.write_all(answer).await.unwrap();
+            open.push(stream);
+        }
+    });
+    uri
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_responses_time_out_after_300_seconds_like_undici() {
+    // undici's headersTimeout and bodyTimeout are 300 s; Node 20's fetch reports the first as
+    // "Headers Timeout Error" (measured in mergeable-js-sut:6f55264).
+    for answer in [
+        &b""[..],
+        b"HTTP/1.1 201 Created\r\ncontent-type: application/json\r\ncontent-length: 40\r\n\r\n{",
+    ] {
+        let uri = stalling_server(answer).await;
+        let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW)).unwrap();
+        let start = tokio::time::Instant::now();
+
+        let error = tokio::time::timeout(
+            Duration::from_secs(1000),
+            github.installation(9).get::<Thing>("/x"),
+        )
+        .await
+        .expect("no timeout within 1000 s")
+        .unwrap_err();
+
+        assert!(matches!(error, Error::Transport(_)), "{error:?}");
+        assert_eq!(start.elapsed(), Duration::from_secs(300));
+    }
 }
