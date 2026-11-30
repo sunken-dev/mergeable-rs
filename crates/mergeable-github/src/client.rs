@@ -221,6 +221,10 @@ impl GitHub {
     /// [`Error::Transport`]; a JSON body that breaks off reads as empty instead, as Octokit
     /// reads it. A request that gets no response fails with undici's message where it is known.
     ///
+    /// HTTPS servers are verified against the operating system's CA store. Where that store
+    /// holds no certificate the client is still built, as Node starts without one, and every
+    /// HTTPS server fails to verify; plain HTTP is unaffected.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Transport`] when the HTTP client cannot be built.
@@ -235,14 +239,24 @@ impl GitHub {
         headers.insert(ACCEPT, HeaderValue::from_static(ACCEPT_V3));
         headers.insert(USER_AGENT, HeaderValue::from_static(USER_AGENT_VALUE));
         let resolver = Resolver::default();
-        let http = reqwest::Client::builder()
-            .dns_resolver(Arc::new(resolver.clone()))
-            .default_headers(headers)
-            .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .no_proxy()
+        let builder = || {
+            reqwest::Client::builder()
+                .dns_resolver(Arc::new(resolver.clone()))
+                .default_headers(headers.clone())
+                .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .read_timeout(READ_TIMEOUT)
+                .no_proxy()
+        };
+        // rustls-platform-verifier refuses an empty OS trust store, as on a slim Linux image
+        // without ca-certificates; the client is then built with no trusted root.
+        let http = builder()
             .build()
+            .or_else(|_| {
+                builder()
+                    .tls_certs_only(std::iter::empty::<reqwest::Certificate>())
+                    .build()
+            })
             .map_err(|error| Error::Transport(error_chain(&error)))?;
         Ok(Self {
             inner: Arc::new(Inner {
