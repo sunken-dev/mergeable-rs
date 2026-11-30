@@ -19,7 +19,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use support::ClockHold;
+use support::{ClockHold, VirtualClock, drive};
 
 const TOKEN_PATH: &str = "/app/installations/9/access_tokens";
 const NOW: i64 = 1_700_000_000;
@@ -636,4 +636,94 @@ async fn stalled_responses_time_out_after_300_seconds_like_undici() {
         assert!(matches!(error, Error::Transport(_)), "{error:?}");
         assert_eq!(start.elapsed(), Duration::from_secs(300));
     }
+}
+
+fn secs(seconds: &[u64]) -> Vec<Duration> {
+    seconds.iter().copied().map(Duration::from_secs).collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn installation_401_is_retried_while_the_token_is_under_5_seconds_old() {
+    // @octokit/auth-app 6.0.4 sendRequestWithRetries: a 401 within 5 s of minting the token is
+    // retried after 1 s, 2 s, 3 s, ...; the age is taken before each request. Measured in
+    // mergeable-js-sut:6f55264: requests at 0, 1, 3 and 6 s, then the error below.
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_raw(r#"{"message":"Bad credentials"}"#, "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let github = GitHub::new(
+        server.uri(),
+        42.0,
+        private_key(),
+        VirtualClock::at_second(NOW),
+    )
+    .unwrap();
+    let installation = github.installation(9);
+
+    let (result, arrivals) = drive(
+        &server,
+        async move { installation.get::<Thing>("/x").await },
+    )
+    .await;
+
+    assert_eq!(arrivals, secs(&[0, 0, 1, 3, 6]));
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, Error::Http { status: 401, .. }),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "After 3 retries within 6s of creating the installation access token, the response remains 401. At this point, the cause may be an authentication problem or a system outage. Please check https://www.githubstatus.com for status information"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn installation_401_with_a_token_over_5_seconds_old_is_not_retried() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ok_response())
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_raw(r#"{"message":"Bad credentials"}"#, "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let github = GitHub::new(
+        server.uri(),
+        42.0,
+        private_key(),
+        VirtualClock::at_second(NOW),
+    )
+    .unwrap();
+    let installation = github.installation(9);
+
+    let (first, _) = drive(&server, {
+        let installation = installation.clone();
+        async move { installation.get::<Thing>("/x").await }
+    })
+    .await;
+    first.unwrap();
+    tokio::time::advance(Duration::from_secs(5)).await;
+    let (result, arrivals) = drive(
+        &server,
+        async move { installation.get::<Thing>("/x").await },
+    )
+    .await;
+
+    assert_eq!(arrivals.len(), 3, "{arrivals:?}");
+    assert_eq!(result.unwrap_err().to_string(), "Bad credentials");
 }

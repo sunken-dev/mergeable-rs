@@ -13,6 +13,7 @@ use serde::de::value::{StrDeserializer, UnitDeserializer};
 use tokio::time::Instant;
 
 use crate::error::{Body, Error, http_error};
+use crate::js::number_to_string;
 use crate::jwt;
 
 /// `@octokit/endpoint`'s default `accept`.
@@ -26,6 +27,8 @@ const MAX_REDIRECTS: usize = 20;
 /// a request fails when no headers, or no further body bytes, arrive for this long.
 const READ_TIMEOUT: Duration = Duration::from_mins(5);
 const TOKEN_TTL: Duration = Duration::from_mins(59);
+/// How long after minting a token `@octokit/auth-app` retries a 401, in milliseconds.
+const TOKEN_REPLICATION_MS: i64 = 5_000;
 
 /// What `encodeURIComponent` encodes, plus `!'()*`: everything except `A-Za-z0-9-._~`.
 const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
@@ -171,6 +174,8 @@ struct Inner {
 struct Token {
     value: String,
     minted_at: Instant,
+    /// `Date.now()` when the token arrived, in milliseconds, as auth-app's `createdAt` keeps it.
+    created_ms: i64,
 }
 
 impl Token {
@@ -252,11 +257,11 @@ impl GitHub {
     /// `getInstallationAuthentication` (`dist-node/index.js`) has no in-flight deduplication.
     /// The token request has the body `{}` because auth-app passes its unset options as
     /// `undefined` parameters.
-    async fn installation_token(&self, id: u64) -> Result<String, Error> {
+    async fn installation_token(&self, id: u64) -> Result<(String, i64), Error> {
         if let Some(token) = self.tokens().get(&id)
             && token.is_fresh()
         {
-            return Ok(token.value.clone());
+            return Ok((token.value.clone(), token.created_ms));
         }
         let jwt = jwt::app_jwt(
             self.inner.app_id,
@@ -276,14 +281,20 @@ impl GitHub {
             .header(CONTENT_TYPE, JSON_BODY)
             .body("{}");
         let token = send::<AccessToken>(request).await?.body.token;
+        let created_ms = self.now_ms();
         self.tokens().insert(
             id,
             Token {
                 value: token.clone(),
                 minted_at: Instant::now(),
+                created_ms,
             },
         );
-        Ok(token)
+        Ok((token, created_ms))
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.inner.clock.now().as_millisecond()
     }
 
     fn tokens(&self) -> MutexGuard<'_, HashMap<u64, Token>> {
@@ -311,20 +322,60 @@ impl Installation {
     /// The body is decoded from JSON under a JSON content type and from the text otherwise;
     /// 204 and 205 decode from nothing, so they suit `Option<T>` or `()`.
     ///
+    /// A 401 is retried after 1 s, 2 s, 3 s and so on while the token is under 5 s old by the
+    /// injected clock when the request is sent, as `@octokit/auth-app` 6.0.4's
+    /// `sendRequestWithRetries` (`dist-node/index.js:407-430`) waits out token replication; it
+    /// measures the age with `Date`, so a frozen clock retries without end. The 401 that ends
+    /// retrying says how many retries were made and how old the token was.
+    ///
     /// # Errors
     ///
     /// The token request's or this request's [`Error::Http`] for a status of 304 or 400 and
     /// more, [`Error::Transport`] without a response, [`Error::Decode`] for a body of another
     /// shape, and [`Error::AppKey`] when the private key cannot sign the token request.
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Response<T>, Error> {
-        let token = self.github.installation_token(self.id).await?;
-        let request = self
-            .github
-            .inner
-            .http
-            .get(self.github.url(path))
-            .header(AUTHORIZATION, format!("token {token}"));
-        send(request).await
+        let (token, created_ms) = self.github.installation_token(self.id).await?;
+        let mut retries: u32 = 0;
+        loop {
+            let token_age_ms = self.github.now_ms() - created_ms;
+            let request = self
+                .github
+                .inner
+                .http
+                .get(self.github.url(path))
+                .header(AUTHORIZATION, format!("token {token}"));
+            match send(request).await {
+                Err(Error::Http {
+                    status: 401,
+                    message,
+                    url,
+                }) => {
+                    if token_age_ms >= TOKEN_REPLICATION_MS {
+                        #[expect(
+                            clippy::cast_precision_loss,
+                            reason = "a Date difference is a JavaScript number, exact below 2^53 ms"
+                        )]
+                        let seconds = token_age_ms as f64 / 1000.0;
+                        let message = if retries == 0 {
+                            message
+                        } else {
+                            format!(
+                                "After {retries} retries within {}s of creating the installation access token, the response remains 401. At this point, the cause may be an authentication problem or a system outage. Please check https://www.githubstatus.com for status information",
+                                number_to_string(seconds)
+                            )
+                        };
+                        return Err(Error::Http {
+                            status: 401,
+                            message,
+                            url,
+                        });
+                    }
+                    retries += 1;
+                    tokio::time::sleep(Duration::from_secs(retries.into())).await;
+                }
+                result => return result,
+            }
+        }
     }
 }
 
@@ -404,6 +455,7 @@ mod tests {
         let token = Token {
             value: "t".to_owned(),
             minted_at: Instant::now(),
+            created_ms: 0,
         };
         tokio::time::advance(Duration::from_mins(59)).await;
         assert!(token.is_fresh());
