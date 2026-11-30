@@ -5,6 +5,7 @@ mod config;
 mod connection;
 mod dotenv;
 mod express;
+mod metrics;
 mod ratelimit;
 mod webhook;
 

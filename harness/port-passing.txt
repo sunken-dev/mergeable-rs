@@ -2,6 +2,15 @@
 # One entry per line: an exact scenario id, a prefix ending in "/", or "*" for
 # every scenario. "#" starts a comment. Unlisted scenarios run as ignored tests;
 # `cargo xtask port-status` lists the unlisted ones that pass.
+# runtime/metrics/ but the two rate_limit_headers_* scenarios, whose gauges the pull_request handlers set (plan 2b).
+runtime/metrics/disabled_by_default_not_found
+runtime/metrics/enabled_1_not_enabled
+runtime/metrics/enabled_capital_true_not_enabled
+runtime/metrics/enabled_empty_not_enabled
+runtime/metrics/enabled_true_second_scrape_does_not_count_metrics_path
+runtime/metrics/enabled_true_serves_metrics
+runtime/metrics/enabled_true_unknown_path_counted
+runtime/metrics/enabled_yes_not_enabled
 runtime/ping/
 runtime/ratelimit/
 # runtime/webhook/ but webhook_proxy_url_inert_pass, whose delivery runs the pull_request handlers.

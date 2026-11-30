@@ -26,6 +26,7 @@ use mergeable_github::GitHub;
 use crate::config::Config;
 use crate::connection::{Continue, ImplicitLength, RawAnswer, names_word, start_reading};
 use crate::express;
+use crate::metrics::{self, Metrics};
 use crate::ratelimit;
 use crate::webhook::{self, Webhooks};
 
@@ -33,11 +34,17 @@ use crate::webhook::{self, Webhooks};
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
-    #[allow(dead_code, reason = "the metrics route reads the clock")]
+    #[allow(
+        dead_code,
+        reason = "no route reads the clock yet; the GitHub client holds its own handle"
+    )]
     pub clock: Arc<dyn Clock>,
     pub webhooks: Arc<Webhooks>,
     /// The GitHub App of `APP_ID` and the private key, at `config.github_base`.
     pub github: GitHub,
+    /// The Prometheus registry; served and fed by requests when `ENABLE_METRICS_ENDPOINT` is
+    /// `true`.
+    pub metrics: Arc<Metrics>,
 }
 
 impl AppState {
@@ -63,6 +70,7 @@ impl AppState {
             clock,
             webhooks,
             github,
+            metrics: Arc::new(Metrics::new()),
         })
     }
 }
@@ -212,9 +220,63 @@ async fn express(State(state): State<AppState>, request: Request<Body>) -> Respo
     response
 }
 
-/// The routes after the webhook middleware: `/ping`, the rate-limit endpoint when it is enabled,
-/// then finalhandler's 404.
+/// The routes after the webhook middleware. With the metrics endpoint enabled, a request that
+/// reaches mergeable's metrics middleware is counted, unless its route label is `/metrics`.
 async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
+    let method = request.method().clone();
+    let path = pathname(request.uri().path()).to_owned();
+    let route_label = metrics::route_label(request.uri());
+    let counted = state.config.enable_metrics_endpoint
+        && !answered_before_metrics(&state.config, &method, &path)
+        && route_label
+            .as_deref()
+            .is_some_and(|route| route != metrics::METRICS_PATH);
+    let started = std::time::Instant::now();
+    let response = route(state, request).await;
+    if let (true, Some(route_label)) = (counted, route_label) {
+        state.metrics.observe_request(
+            &route_label,
+            method.as_str(),
+            response.status().as_u16(),
+            started.elapsed().as_secs_f64(),
+        );
+    }
+    response
+}
+
+/// The files of Probot 13.0.2's `static/` directory, served at `/probot/static/`.
+const PROBOT_STATIC_FILES: [&str; 3] = ["primer.css", "probot-head.png", "robot.svg"];
+
+/// Whether JavaScript answers the request before mergeable's router reaches the metrics
+/// middleware (measured in mergeable-js-sut:6f55264, decision 10 item 1): Probot's
+/// `/probot/static/` files and the redirect of the bare directory (`GET`, `HEAD`), `GET`
+/// and `HEAD /ping`, the default app's `/` and `/probot` (`GET`, `HEAD`, and the `OPTIONS`
+/// answer of its router), and the rate-limit route's `GET` and `HEAD` and its undecodable
+/// parameter, whose error skips the middleware. Those default-app and static routes are not
+/// ported (ruling 2a-R5), so the port answers them with the 404 page, uncounted. A static
+/// file's percent-encoded, dot-segment or doubled-slash spelling is counted (decision 10
+/// residual).
+fn answered_before_metrics(config: &Config, method: &Method, path: &str) -> bool {
+    let get_or_head = *method == Method::GET || *method == Method::HEAD;
+    let lower = path.to_ascii_lowercase();
+    let default_app = matches!(lower.as_str(), "/" | "/probot" | "/probot/");
+    let static_file = lower == "/probot/static"
+        || lower
+            .strip_prefix("/probot/static/")
+            .is_some_and(|_| PROBOT_STATIC_FILES.contains(&&path["/probot/static/".len()..]));
+    let ratelimit = config
+        .enable_ratelimit_endpoint
+        .then(|| ratelimit::installation_param(path))
+        .flatten()
+        .map(|param| ratelimit::decode_uri_component(param).is_none() || get_or_head);
+    (get_or_head && (static_file || is_ping_path(path)))
+        || (default_app && (get_or_head || *method == Method::OPTIONS))
+        || ratelimit == Some(true)
+}
+
+/// Probot's routes and mergeable's: `/ping`, the rate-limit endpoint and `/metrics` when they
+/// are enabled, then finalhandler's 404.
+async fn route(state: &AppState, request: Request<Body>) -> Response<Body> {
     let path = pathname(request.uri().path()).to_owned();
     let path = path.as_str();
     let method = &request.method().clone();
@@ -258,6 +320,15 @@ async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
                 after_body(request, response).await
             }
         }
+    } else if state.config.enable_metrics_endpoint && is_metrics_path(path) {
+        if *method == Method::GET || *method == Method::HEAD {
+            metrics_answer(&state.metrics, method)
+        } else if *method == Method::OPTIONS {
+            options_answer()
+        } else {
+            let response = not_found(method, path);
+            after_body(request, response).await
+        }
     } else {
         let response = not_found(method, path);
         after_body(request, response).await
@@ -296,6 +367,30 @@ async fn after_body(request: Request<Body>, response: Response<Body>) -> Respons
 /// The request path as `parseurl` reads it: without fragment and query.
 fn pathname(path: &str) -> &str {
     path.split('#').next().unwrap_or(path)
+}
+
+/// The middleware's route `GET /metrics` (path-to-regexp 0.1.7: `/^\/metrics\/?$/i`).
+fn is_metrics_path(path: &str) -> bool {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    path.eq_ignore_ascii_case(metrics::METRICS_PATH)
+}
+
+/// The scrape: prom-client's content type and `res.end(body)`, which Node frames like `/ping`.
+fn metrics_answer(metrics: &Metrics, method: &Method) -> Response<Body> {
+    let mut response = if *method == Method::HEAD {
+        Response::new(Body::from_stream(futures_util::stream::empty::<
+            Result<Bytes, Infallible>,
+        >()))
+    } else {
+        let mut response = Response::new(Body::from(metrics.render()));
+        response.extensions_mut().insert(ImplicitLength);
+        response
+    };
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(metrics::CONTENT_TYPE),
+    );
+    response
 }
 
 /// Express's route `/ping` (path-to-regexp 0.1.7: `/^\/ping\/?$/i`).
@@ -459,6 +554,100 @@ mod tests {
         format!(
             "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{message}</pre>\n</body>\n</html>\n"
         )
+    }
+
+    #[test]
+    fn requests_js_answers_before_the_metrics_middleware_are_not_counted() {
+        // Measured in mergeable-js-sut:6f55264 with both endpoints enabled (decision 10 item 1).
+        let env = |name: &str| match name {
+            "APP_ID" => Some("1".to_owned()),
+            "PRIVATE_KEY" => Some(
+                "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----".to_owned(),
+            ),
+            "ENABLE_GITHUB_RATELIMIT_ENDPOINT" | "ENABLE_METRICS_ENDPOINT" => {
+                Some("true".to_owned())
+            }
+            _ => None,
+        };
+        let config = Config::from_env(env).unwrap();
+        let uncounted = [
+            ("GET", "/"),
+            ("HEAD", "/"),
+            ("OPTIONS", "/"),
+            ("GET", "/probot"),
+            ("HEAD", "/PROBOT"),
+            ("OPTIONS", "/Probot/"),
+            ("GET", "/probot/"),
+            ("GET", "/probot/static"),
+            ("HEAD", "/PROBOT/STATIC"),
+            ("GET", "/probot/static/primer.css"),
+            ("HEAD", "/probot/static/probot-head.png"),
+            ("GET", "/probot/static/robot.svg"),
+            ("GET", "/PROBOT/STATIC/robot.svg"),
+            ("GET", "/Probot/Static/primer.css"),
+            ("GET", "/ping"),
+            ("HEAD", "/PING/"),
+            ("GET", "/github-ratelimit/1"),
+            ("HEAD", "/GITHUB-RATELIMIT/1/"),
+            ("GET", "/github-ratelimit/%zz"),
+            ("POST", "/github-ratelimit/%zz"),
+            ("OPTIONS", "/github-ratelimit/%zz"),
+        ];
+        let counted = [
+            ("POST", "/"),
+            ("PUT", "/probot"),
+            ("DELETE", "/probot/"),
+            ("PATCH", "/"),
+            ("GET", "/probot//"),
+            ("GET", "/probot/x"),
+            ("OPTIONS", "/probot/static"),
+            ("POST", "/probot/static"),
+            ("GET", "/probot/static/"),
+            ("GET", "/PROBOT/STATIC/"),
+            ("OPTIONS", "/probot/static/primer.css"),
+            ("POST", "/probot/static/robot.svg"),
+            ("GET", "/probot/static/robot.svg/"),
+            ("GET", "/probot/static/ROBOT.SVG"),
+            ("GET", "/probot/static/nope.css"),
+            ("GET", "/probot/static.x"),
+            ("GET", "/probot/staticx"),
+            ("GET", "/x/../probot"),
+            ("OPTIONS", "/ping"),
+            ("POST", "/ping"),
+            ("OPTIONS", "/github-ratelimit/1"),
+            ("POST", "/github-ratelimit/1"),
+            ("GET", "/github-ratelimit/"),
+            // Spellings serve-static resolves to a file; counted by the port (decision 10
+            // item 1 residual).
+            ("GET", "/probot/static/%72obot.svg"),
+            ("GET", "/probot/static/./robot.svg"),
+            ("GET", "/probot/static/x/../robot.svg"),
+            ("GET", "/probot/static//robot.svg"),
+        ];
+        for (method, path) in uncounted {
+            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            assert!(
+                super::answered_before_metrics(&config, &method, path),
+                "{method} {path}"
+            );
+        }
+        for (method, path) in counted {
+            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            assert!(
+                !super::answered_before_metrics(&config, &method, path),
+                "{method} {path}"
+            );
+        }
+        let without_ratelimit = Config::from_env(|name: &str| match name {
+            "ENABLE_GITHUB_RATELIMIT_ENDPOINT" => None,
+            _ => env(name),
+        })
+        .unwrap();
+        assert!(!super::answered_before_metrics(
+            &without_ratelimit,
+            &Method::GET,
+            "/github-ratelimit/%zz"
+        ));
     }
 
     #[tokio::test]
