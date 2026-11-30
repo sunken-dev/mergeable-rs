@@ -176,6 +176,7 @@ struct Inner {
     clock: Arc<dyn Clock>,
     policy: RetryPolicy,
     resolver: Resolver,
+    /// Minted tokens by the bits of the installation id.
     tokens: Mutex<HashMap<u64, Token>>,
     limits: LimitsByInstallation,
 }
@@ -259,8 +260,17 @@ impl GitHub {
     }
 
     /// The installation `id`. Its token is minted on its first request.
+    ///
+    /// The id is a JavaScript number, as `@octokit/auth-app` 6.0.4 keeps it
+    /// (`Number(installationId)`), so `-1` or `1.5` name an installation as well; it appears in
+    /// the token request's path as `String` writes it. auth-app rejects `NaN` and 0 before any
+    /// request, so callers do too.
     #[must_use]
-    pub fn installation(&self, id: u64) -> Installation {
+    pub fn installation(&self, id: f64) -> Installation {
+        debug_assert!(
+            !id.is_nan() && id != 0.0,
+            "auth-app rejects installation id {id}"
+        );
         Installation {
             github: self.clone(),
             id,
@@ -277,8 +287,8 @@ impl GitHub {
     /// `getInstallationAuthentication` (`dist-node/index.js`) has no in-flight deduplication.
     /// The token request has the body `{}` because auth-app passes its unset options as
     /// `undefined` parameters.
-    async fn installation_token(&self, id: u64) -> Result<(String, i64), Failure> {
-        if let Some(token) = self.tokens().get(&id)
+    async fn installation_token(&self, id: f64) -> Result<(String, i64), Failure> {
+        if let Some(token) = self.tokens().get(&id.to_bits())
             && token.is_fresh()
         {
             return Ok((token.value.clone(), token.created_ms));
@@ -291,7 +301,7 @@ impl GitHub {
         .map_err(|error| Error::AppKey(error.to_string()))?;
         let path = expand(
             "/app/installations/{installation_id}/access_tokens",
-            &[("installation_id", &id.to_string())],
+            &[("installation_id", &number_to_string(id))],
         );
         let request = self
             .inner
@@ -306,7 +316,7 @@ impl GitHub {
             .token;
         let created_ms = self.now_ms();
         self.tokens().insert(
-            id,
+            id.to_bits(),
             Token {
                 value: token.clone(),
                 minted_at: Instant::now(),
@@ -336,7 +346,7 @@ impl GitHub {
 #[derive(Clone, Debug)]
 pub struct Installation {
     github: GitHub,
-    id: u64,
+    id: f64,
 }
 
 impl Installation {
@@ -366,7 +376,7 @@ impl Installation {
         path: &str,
     ) -> Result<Response<T>, Error> {
         let inner = &self.github.inner;
-        let limits = inner.limits.get(self.id);
+        let limits = inner.limits.get(self.id.to_bits());
         retry::run(
             inner.policy,
             &limits,

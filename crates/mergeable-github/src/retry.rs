@@ -382,7 +382,7 @@ impl Throttle<'_> {
     }
 }
 
-/// Per-installation [`Limits`], created on first use.
+/// Per-installation [`Limits`] by the bits of the installation id, created on first use.
 #[derive(Debug, Default)]
 pub(crate) struct LimitsByInstallation(Mutex<HashMap<u64, Arc<Limits>>>);
 

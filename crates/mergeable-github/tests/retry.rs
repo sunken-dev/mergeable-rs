@@ -28,7 +28,7 @@ fn installation(server: &MockServer, policy: RetryPolicy) -> Installation {
         policy,
     )
     .unwrap()
-    .installation(9)
+    .installation(9.0)
 }
 
 async fn mount_token(server: &MockServer) {

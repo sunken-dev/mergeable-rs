@@ -129,9 +129,9 @@ async fn installation_request_mints_token_once_and_reuses_it() {
         .await;
     let github = github(&server, ManualClock::at_second(NOW));
 
-    let first = github.installation(9).get::<Thing>("/x").await.unwrap();
-    let second = github.installation(9).get::<Thing>("/x").await.unwrap();
-    github.installation(10).get::<Thing>("/x").await.unwrap();
+    let first = github.installation(9.0).get::<Thing>("/x").await.unwrap();
+    let second = github.installation(9.0).get::<Thing>("/x").await.unwrap();
+    github.installation(10.0).get::<Thing>("/x").await.unwrap();
 
     assert_eq!((first.status, first.body), (200, Thing { ok: true }));
     assert_eq!(second.body, Thing { ok: true });
@@ -167,7 +167,7 @@ async fn expired_token_is_minted_again() {
         .mount(&server)
         .await;
     let clock = ManualClock::at_second(NOW);
-    let installation = github(&server, Arc::clone(&clock)).installation(9);
+    let installation = github(&server, Arc::clone(&clock)).installation(9.0);
     let _hold = ClockHold::start();
 
     installation.get::<Thing>("/x").await.unwrap();
@@ -208,7 +208,7 @@ async fn app_jwt_has_probot_claims() {
         .mount(&server)
         .await;
     github(&server, ManualClock::at_second(NOW))
-        .installation(9)
+        .installation(9.0)
         .get::<Thing>("/x")
         .await
         .unwrap();
@@ -245,7 +245,7 @@ async fn octokit_default_headers_are_sent() {
         .mount(&server)
         .await;
     github(&server, ManualClock::at_second(NOW))
-        .installation(9)
+        .installation(9.0)
         .get::<Thing>("/x")
         .await
         .unwrap();
@@ -289,7 +289,7 @@ async fn http_error_display_matches_octokit() {
         .await;
 
     let error = github(&server, ManualClock::at_second(NOW))
-        .installation(9)
+        .installation(9.0)
         .get::<Thing>("/x")
         .await
         .unwrap_err();
@@ -315,7 +315,7 @@ async fn token_request_failure_is_the_token_response_error() {
         .await;
 
     let error = github(&server, ManualClock::at_second(NOW))
-        .installation(9)
+        .installation(9.0)
         .get::<Thing>("/x")
         .await
         .unwrap_err();
@@ -427,7 +427,7 @@ async fn error_messages_follow_octokit_request() {
             .mount(&server)
             .await;
     }
-    let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9.0);
 
     for (index, &(_, _, body, expected_status, expected_message)) in ERROR_CASES.iter().enumerate()
     {
@@ -471,7 +471,7 @@ async fn success_bodies_are_read_by_content_type() {
             .mount(&server)
             .await;
     }
-    let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9.0);
 
     assert_eq!(
         installation.get::<Thing>("/json").await.unwrap().body,
@@ -518,7 +518,7 @@ fn deep_json_bodies_are_decode_errors_without_overflow() {
                         .mount(&server)
                         .await;
                 }
-                let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+                let installation = github(&server, ManualClock::at_second(NOW)).installation(9.0);
                 let error = installation.get::<Thing>("/deep").await.unwrap_err();
                 assert!(matches!(error, Error::Decode(_)), "{error:?}");
                 let error = installation.get::<Thing>("/deep-error").await.unwrap_err();
@@ -547,7 +547,7 @@ async fn paths_are_appended_to_the_base_verbatim() {
     let base = format!("{}/api/v3/", server.uri());
     GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW), ONCE)
         .unwrap()
-        .installation(9)
+        .installation(9.0)
         .get::<Thing>("/x")
         .await
         .unwrap();
@@ -564,6 +564,51 @@ async fn paths_are_appended_to_the_base_verbatim() {
 }
 
 #[tokio::test]
+async fn installation_ids_are_javascript_numbers() {
+    // auth-app keeps Number(installationId) and expands it into the token path with String:
+    // runtime/ratelimit/negative_installation_id mints for "-1".
+    let server = MockServer::start().await;
+    for (id, token_path) in [
+        (-1.0, "/app/installations/-1/access_tokens"),
+        (1.5, "/app/installations/1.5/access_tokens"),
+        (1e21, "/app/installations/1e%2B21/access_tokens"),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(token_path))
+            .respond_with(token_response(&format!("t{id}")))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    let github = github(&server, ManualClock::at_second(NOW));
+
+    for id in [-1.0, 1.5, 1e21, -1.0] {
+        github.installation(id).get::<Thing>("/x").await.unwrap();
+    }
+
+    let tokens: Vec<_> = summary(&received(&server).await)
+        .into_iter()
+        .map(|(method, path, token)| format!("{method} {path} {}", token.unwrap_or("-")))
+        .collect();
+    assert_eq!(
+        tokens,
+        [
+            "POST /app/installations/-1/access_tokens -",
+            "GET /x token t-1",
+            "POST /app/installations/1.5/access_tokens -",
+            "GET /x token t1.5",
+            "POST /app/installations/1e%2B21/access_tokens -",
+            "GET /x token t1000000000000000000000",
+            "GET /x token t-1",
+        ]
+    );
+}
+
+#[tokio::test]
 async fn key_that_cannot_sign_fails_at_the_first_request() {
     let server = MockServer::start().await;
     let garbage = "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n";
@@ -576,7 +621,11 @@ async fn key_that_cannot_sign_fails_at_the_first_request() {
     )
     .unwrap();
 
-    let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
+    let error = github
+        .installation(9.0)
+        .get::<Thing>("/x")
+        .await
+        .unwrap_err();
 
     assert!(matches!(error, Error::AppKey(_)), "{error:?}");
     assert_eq!(
@@ -589,7 +638,11 @@ async fn key_that_cannot_sign_fails_at_the_first_request() {
 /// The error of an installation request to `base`.
 async fn transport_error(base: String) -> Error {
     let github = GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
-    let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
+    let error = github
+        .installation(9.0)
+        .get::<Thing>("/x")
+        .await
+        .unwrap_err();
     assert!(matches!(error, Error::Transport(_)), "{error:?}");
     error
 }
@@ -656,7 +709,7 @@ async fn proxy_variables_are_ignored_like_node_fetch() {
             .mount(&server)
             .await;
         let response = github(&server, ManualClock::at_second(NOW))
-            .installation(9)
+            .installation(9.0)
             .get::<Thing>("/x")
             .await
             .unwrap();
@@ -771,7 +824,7 @@ async fn stalled_responses_time_out_after_300_seconds_like_undici() {
         let uri = answering_server(answer, false).await;
         let github =
             GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
-        let installation = github.installation(9);
+        let installation = github.installation(9.0);
 
         let result = ends_after(Duration::from_secs(300), async move {
             installation.get::<String>("/x").await
@@ -806,7 +859,7 @@ async fn json_body_that_breaks_off_reads_as_empty() {
         let github =
             GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
 
-        let result = github.installation(9).get::<String>("/x").await;
+        let result = github.installation(9.0).get::<String>("/x").await;
 
         match (result, expected) {
             (Ok(response), Ok(body)) => assert_eq!(response.body, body),
@@ -848,7 +901,7 @@ async fn unanswered_connect_times_out_after_10_seconds_like_undici() {
     let (_listener, _fillers, uri) = unanswering_port();
     let address = uri.trim_start_matches("http://").to_owned();
     let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
-    let installation = github.installation(9);
+    let installation = github.installation(9.0);
 
     let error = ends_after(Duration::from_secs(10), async move {
         installation.get::<Thing>("/x").await
@@ -890,7 +943,7 @@ async fn installation_401_is_retried_while_the_token_is_under_5_seconds_old() {
         ONCE,
     )
     .unwrap();
-    let installation = github.installation(9);
+    let installation = github.installation(9.0);
 
     let (result, arrivals) = drive(
         &server,
@@ -936,7 +989,7 @@ async fn installation_401_with_a_token_over_5_seconds_old_is_not_retried() {
         ONCE,
     )
     .unwrap();
-    let installation = github.installation(9);
+    let installation = github.installation(9.0);
 
     let (first, _) = drive(&server, {
         let installation = installation.clone();
