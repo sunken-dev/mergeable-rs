@@ -48,9 +48,159 @@ pub(crate) fn json_number(number: f64) -> String {
     }
 }
 
+/// A JSON value as `JSON.parse` builds it: numbers are doubles, and object members keep their
+/// order, a repeated name keeping its first place and its last value.
+#[derive(Debug, PartialEq)]
+pub(crate) enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<JsonValue>),
+    Object(Vec<(String, JsonValue)>),
+}
+
+impl JsonValue {
+    /// The member `name` of an object.
+    pub(crate) fn get(&self, name: &str) -> Option<&JsonValue> {
+        match self {
+            Self::Object(members) => members
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value),
+            _ => None,
+        }
+    }
+
+    /// `ToString`, as a template literal interpolates the value.
+    pub(crate) fn to_js_string(&self) -> String {
+        match self {
+            Self::Null => "null".to_owned(),
+            Self::Bool(value) => value.to_string(),
+            Self::Number(number) => number_to_string(*number),
+            Self::String(text) => text.clone(),
+            Self::Array(items) => items
+                .iter()
+                .map(|item| match item {
+                    Self::Null => String::new(),
+                    item => item.to_js_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+            Self::Object(_) => "[object Object]".to_owned(),
+        }
+    }
+
+    /// `JSON.stringify`: array-index member names first in ascending order, as JavaScript
+    /// orders an object's keys, then the others in insertion order.
+    pub(crate) fn stringify(&self) -> String {
+        match self {
+            Self::Null => "null".to_owned(),
+            Self::Bool(value) => value.to_string(),
+            Self::Number(number) => json_number(*number),
+            Self::String(text) => json_string(text),
+            Self::Array(items) => {
+                let items: Vec<String> = items.iter().map(Self::stringify).collect();
+                format!("[{}]", items.join(","))
+            }
+            Self::Object(members) => {
+                let mut ordered: Vec<&(String, JsonValue)> = members.iter().collect();
+                ordered.sort_by_key(|(key, _)| array_index(key).map_or((1, 0), |index| (0, index)));
+                let members: Vec<String> = ordered
+                    .iter()
+                    .map(|(key, value)| format!("{}:{}", json_string(key), value.stringify()))
+                    .collect();
+                format!("{{{}}}", members.join(","))
+            }
+        }
+    }
+}
+
+/// `JSON.stringify` of a string; `serde_json` escapes the same characters, with lowercase hex.
+fn json_string(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_default()
+}
+
+/// The index of an array-index property name: a canonical integer below 2^32 - 1.
+fn array_index(key: &str) -> Option<u32> {
+    let index: u32 = key.parse().ok()?;
+    (index != u32::MAX && index.to_string() == key).then_some(index)
+}
+
+impl<'de> serde::Deserialize<'de> for JsonValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(JsonValueVisitor)
+    }
+}
+
+struct JsonValueVisitor;
+
+impl<'de> serde::de::Visitor<'de> for JsonValueVisitor {
+    type Value = JsonValue;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<JsonValue, E> {
+        Ok(JsonValue::Bool(value))
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "JSON.parse reads numbers as doubles"
+    )]
+    fn visit_i64<E>(self, value: i64) -> Result<JsonValue, E> {
+        Ok(JsonValue::Number(value as f64))
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "JSON.parse reads numbers as doubles"
+    )]
+    fn visit_u64<E>(self, value: u64) -> Result<JsonValue, E> {
+        Ok(JsonValue::Number(value as f64))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<JsonValue, E> {
+        Ok(JsonValue::Number(value))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<JsonValue, E> {
+        Ok(JsonValue::String(value.to_owned()))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<JsonValue, E> {
+        Ok(JsonValue::String(value))
+    }
+
+    fn visit_unit<E>(self) -> Result<JsonValue, E> {
+        Ok(JsonValue::Null)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<JsonValue, A::Error> {
+        let mut items = Vec::new();
+        while let Some(item) = seq.next_element()? {
+            items.push(item);
+        }
+        Ok(JsonValue::Array(items))
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<JsonValue, A::Error> {
+        let mut members: Vec<(String, JsonValue)> = Vec::new();
+        while let Some((key, value)) = map.next_entry::<String, JsonValue>()? {
+            match members.iter_mut().find(|(existing, _)| *existing == key) {
+                Some(member) => member.1 = value,
+                None => members.push((key, value)),
+            }
+        }
+        Ok(JsonValue::Object(members))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{json_number, number_to_string};
+    use super::{JsonValue, json_number, number_to_string};
 
     #[test]
     fn numbers_format_like_javascript() {
@@ -84,5 +234,16 @@ mod tests {
         assert_eq!(json_number(42.0), "42");
         assert_eq!(json_number(f64::INFINITY), "null");
         assert_eq!(json_number(f64::NAN), "null");
+    }
+
+    #[test]
+    fn json_stringify_orders_index_keys_first() {
+        let value: JsonValue =
+            serde_json::from_str(r#"{"b":1,"2":[true,null],"1":"x\n","01":{},"4294967295":1.0}"#)
+                .unwrap();
+        assert_eq!(
+            value.stringify(),
+            r#"{"1":"x\n","2":[true,null],"b":1,"01":{},"4294967295":1}"#
+        );
     }
 }

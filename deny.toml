@@ -19,6 +19,11 @@ allow = [
     "AGPL-3.0-only",
 ]
 
+# The Mozilla CA root certificates that reqwest's rustls verifier bundles.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

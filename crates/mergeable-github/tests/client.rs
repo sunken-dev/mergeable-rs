@@ -1,0 +1,591 @@
+//! The GitHub client against a wiremock GitHub.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jiff::{SignedDuration, Timestamp};
+use mergeable_core::clock::Clock;
+use mergeable_github::{Error, GitHub};
+use rsa::pkcs1::DecodeRsaPrivateKey as _;
+use rsa::pkcs1v15::{Signature, VerifyingKey};
+use rsa::sha2::Sha256;
+use rsa::signature::Verifier as _;
+use serde::Deserialize;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+const TOKEN_PATH: &str = "/app/installations/9/access_tokens";
+const NOW: i64 = 1_700_000_000;
+
+/// A clock tests move by hand.
+#[derive(Debug)]
+struct ManualClock(Mutex<Timestamp>);
+
+impl ManualClock {
+    fn at_second(second: i64) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Timestamp::from_second(second).unwrap())))
+    }
+
+    fn advance(&self, by: SignedDuration) {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *now = now.checked_add(by).unwrap();
+    }
+}
+
+impl Clock for ManualClock {
+    fn now(&self) -> Timestamp {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+struct Thing {
+    ok: bool,
+}
+
+fn private_key() -> String {
+    harness::keys::test_private_key_pem().unwrap().to_owned()
+}
+
+fn github(server: &MockServer, clock: Arc<ManualClock>) -> GitHub {
+    GitHub::new(server.uri(), 42.0, private_key(), clock).unwrap()
+}
+
+fn token_response(token: &str) -> ResponseTemplate {
+    ResponseTemplate::new(201).set_body_raw(
+        format!(r#"{{"token":"{token}","expires_at":"2099-01-01T00:00:00Z"}}"#),
+        "application/json; charset=utf-8",
+    )
+}
+
+fn ok_response() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(r#"{"ok":true}"#, "application/json; charset=utf-8")
+}
+
+async fn mount_token(server: &MockServer, token: &str) {
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(token_response(token))
+        .mount(server)
+        .await;
+}
+
+/// A URL on a local port nothing listens on.
+fn dead_uri() -> String {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    format!("http://127.0.0.1:{port}")
+}
+
+async fn received(server: &MockServer) -> Vec<Request> {
+    server.received_requests().await.unwrap()
+}
+
+fn header<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
+    request
+        .headers
+        .get(name)
+        .map(|value| value.to_str().unwrap())
+}
+
+fn summary(requests: &[Request]) -> Vec<(String, String, Option<&str>)> {
+    requests
+        .iter()
+        .map(|request| {
+            (
+                request.method.to_string(),
+                request.url.path().to_owned(),
+                header(request, "authorization").filter(|value| value.starts_with("token ")),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn installation_request_mints_token_once_and_reuses_it() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("POST"))
+        .and(path("/app/installations/10/access_tokens"))
+        .respond_with(token_response("t-10"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    let github = github(&server, ManualClock::at_second(NOW));
+
+    let first = github.installation(9).get::<Thing>("/x").await.unwrap();
+    let second = github.installation(9).get::<Thing>("/x").await.unwrap();
+    github.installation(10).get::<Thing>("/x").await.unwrap();
+
+    assert_eq!((first.status, first.body), (200, Thing { ok: true }));
+    assert_eq!(second.body, Thing { ok: true });
+    assert_eq!(
+        summary(&received(&server).await),
+        [
+            ("POST".to_owned(), TOKEN_PATH.to_owned(), None),
+            ("GET".to_owned(), "/x".to_owned(), Some("token t-9")),
+            ("GET".to_owned(), "/x".to_owned(), Some("token t-9")),
+            (
+                "POST".to_owned(),
+                "/app/installations/10/access_tokens".to_owned(),
+                None
+            ),
+            ("GET".to_owned(), "/x".to_owned(), Some("token t-10")),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_token_is_minted_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(token_response("first"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_token(&server, "second").await;
+    Mock::given(method("GET"))
+        .and(path("/x"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    let clock = ManualClock::at_second(NOW);
+    let installation = github(&server, Arc::clone(&clock)).installation(9);
+
+    installation.get::<Thing>("/x").await.unwrap();
+    // A token's age is monotonic time, as lru-cache measures it with performance.now; the
+    // injected clock, which only dates the JWT, does not age it.
+    clock.advance(SignedDuration::from_hours(2));
+    installation.get::<Thing>("/x").await.unwrap();
+    // Probot's token cache keeps an entry while at most 59 minutes old. Paused time also
+    // jumps to reqwest's pool timers while a request waits on I/O, so these steps keep clear
+    // of the boundary, which the unit test token_is_fresh_for_59_minutes pins.
+    tokio::time::advance(Duration::from_mins(30)).await;
+    installation.get::<Thing>("/x").await.unwrap();
+    tokio::time::advance(Duration::from_mins(30)).await;
+    installation.get::<Thing>("/x").await.unwrap();
+
+    let tokens: Vec<_> = summary(&received(&server).await)
+        .into_iter()
+        .map(|(method, _, token)| token.map_or(method, str::to_owned))
+        .collect();
+    assert_eq!(
+        tokens,
+        [
+            "POST",
+            "token first",
+            "token first",
+            "token first",
+            "POST",
+            "token second"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn app_jwt_has_probot_claims() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    github(&server, ManualClock::at_second(NOW))
+        .installation(9)
+        .get::<Thing>("/x")
+        .await
+        .unwrap();
+
+    let requests = received(&server).await;
+    let jwt = header(&requests[0], "authorization")
+        .unwrap()
+        .strip_prefix("bearer ")
+        .unwrap();
+    let (signed, signature) = jwt.rsplit_once('.').unwrap();
+    let key = rsa::PrivateKey::from_pkcs1_pem(&private_key()).unwrap();
+    VerifyingKey::<Sha256>::new(key.to_public_key())
+        .verify(
+            signed.as_bytes(),
+            &Signature::try_from(URL_SAFE_NO_PAD.decode(signature).unwrap().as_slice()).unwrap(),
+        )
+        .unwrap();
+    let payload = URL_SAFE_NO_PAD
+        .decode(signed.split_once('.').unwrap().1)
+        .unwrap();
+    // universal-github-app-jwt 1.1.2: iat = now - 30, exp = iat + 600.
+    assert_eq!(
+        String::from_utf8(payload).unwrap(),
+        format!(r#"{{"iat":{},"exp":{},"iss":42}}"#, NOW - 30, NOW + 570)
+    );
+}
+
+#[tokio::test]
+async fn octokit_default_headers_are_sent() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    github(&server, ManualClock::at_second(NOW))
+        .installation(9)
+        .get::<Thing>("/x")
+        .await
+        .unwrap();
+
+    let requests = received(&server).await;
+    let (token, get) = (&requests[0], &requests[1]);
+    assert_eq!(
+        header(token, "accept"),
+        Some("application/vnd.github.v3+json")
+    );
+    assert_eq!(
+        header(token, "content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(token.body, b"{}");
+    assert!(
+        header(token, "authorization")
+            .unwrap()
+            .starts_with("bearer ")
+    );
+    assert!(header(token, "user-agent").is_some());
+    assert_eq!(
+        header(get, "accept"),
+        Some("application/vnd.github.v3+json")
+    );
+    assert_eq!(header(get, "authorization"), Some("token t-9"));
+    assert_eq!(header(get, "content-type"), None);
+    assert!(header(get, "user-agent").is_some());
+}
+
+#[tokio::test]
+async fn http_error_display_matches_octokit() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404).set_body_raw(
+            r#"{"message":"Not Found"}"#,
+            "application/json; charset=utf-8",
+        ))
+        .mount(&server)
+        .await;
+
+    let error = github(&server, ManualClock::at_second(NOW))
+        .installation(9)
+        .get::<Thing>("/x")
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.to_string(), "Not Found");
+    let Error::Http { status, url, .. } = error else {
+        panic!("{error:?}");
+    };
+    assert_eq!((status, url), (404, format!("{}/x", server.uri())));
+}
+
+#[tokio::test]
+async fn token_request_failure_is_the_token_response_error() {
+    // runtime/ratelimit/enabled_true_token_error_returns_installation_error
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(TOKEN_PATH))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_raw(r#"{"message": "Not Found"}"#, "application/json"),
+        )
+        .mount(&server)
+        .await;
+
+    let error = github(&server, ManualClock::at_second(NOW))
+        .installation(9)
+        .get::<Thing>("/x")
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.to_string(), "Not Found");
+    assert!(
+        matches!(error, Error::Http { status: 404, .. }),
+        "{error:?}"
+    );
+    assert_eq!(received(&server).await.len(), 1);
+}
+
+/// (status, content-type, body, error status, message)
+type ErrorCase = (u16, Option<&'static str>, &'static str, u16, &'static str);
+
+// @octokit/request 8.2.0's
+// fetchWrapper and toErrorMessage, run in mergeable-js-sut:6f55264.
+const ERROR_CASES: [ErrorCase; 15] = [
+    (
+        404,
+        Some("application/json; charset=utf-8"),
+        r#"{"message":"Not Found","documentation_url":"https://docs"}"#,
+        404,
+        "Not Found - https://docs",
+    ),
+    (
+        422,
+        Some("application/json"),
+        r#"{"message":"Validation Failed","errors":[{"resource":"Issue","field":"title","code":"missing_field","2":1,"1":0.5}],"documentation_url":"https://d"}"#,
+        422,
+        r#"Validation Failed: {"1":0.5,"2":1,"resource":"Issue","field":"title","code":"missing_field"} - https://d"#,
+    ),
+    (400, Some("application/json"), "not json", 400, ""),
+    (
+        400,
+        Some("application/json"),
+        "5",
+        500,
+        "Cannot use 'in' operator to search for 'documentation_url' in 5",
+    ),
+    (
+        400,
+        Some("application/json"),
+        "null",
+        500,
+        "Cannot use 'in' operator to search for 'documentation_url' in null",
+    ),
+    (
+        400,
+        Some("application/json"),
+        r#""just a string""#,
+        400,
+        "just a string",
+    ),
+    (
+        400,
+        Some("application/json"),
+        "[1,2]",
+        400,
+        "Unknown error: [1,2]",
+    ),
+    (
+        400,
+        Some("application/json"),
+        r#"{"message":[1,null,[2,3]],"documentation_url":{"a":1}}"#,
+        400,
+        "1,,2,3 - [object Object]",
+    ),
+    (
+        400,
+        Some("application/json"),
+        r#"{"message":1e21,"errors":"x"}"#,
+        400,
+        "1e+21",
+    ),
+    (
+        400,
+        Some("application/json"),
+        r#"{"a":1,"a":2,"b":1.0}"#,
+        400,
+        r#"Unknown error: {"a":2,"b":1}"#,
+    ),
+    (
+        400,
+        Some("application/octet-stream"),
+        "abc",
+        400,
+        "Unknown error: {}",
+    ),
+    (400, None, "plain body", 400, "plain body"),
+    (400, Some("text/html"), "<b>x</b>", 400, "<b>x</b>"),
+    (304, Some("application/json"), "", 304, "Not modified"),
+    (500, Some("application/json"), "", 500, ""),
+];
+
+#[tokio::test]
+async fn error_messages_follow_octokit_request() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    for (index, &(status, content_type, body, _, _)) in ERROR_CASES.iter().enumerate() {
+        let mut response = ResponseTemplate::new(status);
+        response = match content_type {
+            Some(content_type) => response.set_body_raw(body, content_type),
+            None => response.set_body_bytes(body),
+        };
+        Mock::given(method("GET"))
+            .and(path(format!("/{index}")))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+    }
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+
+    for (index, &(_, _, body, expected_status, expected_message)) in ERROR_CASES.iter().enumerate()
+    {
+        let error = installation
+            .get::<Thing>(&format!("/{index}"))
+            .await
+            .unwrap_err();
+        let Error::Http {
+            status, message, ..
+        } = error
+        else {
+            panic!("{body}: {error:?}");
+        };
+        assert_eq!(
+            (status, message.as_str()),
+            (expected_status, expected_message),
+            "{body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn success_bodies_are_read_by_content_type() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    for (route, response) in [
+        ("/json", ok_response()),
+        (
+            "/text",
+            ResponseTemplate::new(200).set_body_raw("raw text", "text/plain"),
+        ),
+        (
+            "/bad-json",
+            ResponseTemplate::new(200).set_body_raw("not json", "application/json"),
+        ),
+        ("/empty", ResponseTemplate::new(204)),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+    }
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9);
+
+    assert_eq!(
+        installation.get::<Thing>("/json").await.unwrap().body,
+        Thing { ok: true }
+    );
+    assert_eq!(
+        installation.get::<String>("/text").await.unwrap().body,
+        "raw text"
+    );
+    // Octokit reads a body that is not JSON under a JSON content type as "".
+    assert_eq!(
+        installation.get::<String>("/bad-json").await.unwrap().body,
+        ""
+    );
+    let empty = installation.get::<Option<Thing>>("/empty").await.unwrap();
+    assert_eq!((empty.status, empty.body), (204, None));
+    let error = installation.get::<Thing>("/text").await.unwrap_err();
+    assert!(matches!(error, Error::Decode(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn paths_are_appended_to_the_base_verbatim() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(token_response("t-9"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ok_response())
+        .mount(&server)
+        .await;
+    let base = format!("{}/api/v3/", server.uri());
+    GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW))
+        .unwrap()
+        .installation(9)
+        .get::<Thing>("/x")
+        .await
+        .unwrap();
+
+    let paths: Vec<_> = received(&server)
+        .await
+        .iter()
+        .map(|request| request.url.path().to_owned())
+        .collect();
+    assert_eq!(
+        paths,
+        ["/api/v3//app/installations/9/access_tokens", "/api/v3//x"]
+    );
+}
+
+#[tokio::test]
+async fn key_that_cannot_sign_fails_at_the_first_request() {
+    let server = MockServer::start().await;
+    let garbage = "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n";
+    let github = GitHub::new(
+        server.uri(),
+        42.0,
+        garbage.to_owned(),
+        ManualClock::at_second(NOW),
+    )
+    .unwrap();
+
+    let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
+
+    assert!(matches!(error, Error::AppKey(_)), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        "secretOrPrivateKey must be an asymmetric key when using RS256"
+    );
+    assert!(received(&server).await.is_empty());
+}
+
+#[tokio::test]
+async fn unreachable_github_is_a_transport_error() {
+    let uri = dead_uri();
+    let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW)).unwrap();
+
+    let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
+
+    assert!(matches!(error, Error::Transport(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn proxy_variables_are_ignored_like_node_fetch() {
+    const CHILD: &str = "MERGEABLE_GITHUB_PROXY_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let server = MockServer::start().await;
+        mount_token(&server, "t-9").await;
+        Mock::given(method("GET"))
+            .respond_with(ok_response())
+            .mount(&server)
+            .await;
+        let response = github(&server, ManualClock::at_second(NOW))
+            .installation(9)
+            .get::<Thing>("/x")
+            .await
+            .unwrap();
+        assert_eq!(response.body, Thing { ok: true });
+        return;
+    }
+    // Node 20's fetch (undici) reads no proxy variables; the child runs with every proxy
+    // variable pointing at a dead port, so a client that honours them fails.
+    let dead = dead_uri();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", "proxy_variables_are_ignored_like_node_fetch"])
+        .env(CHILD, "1")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy");
+    for name in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        command.env(name, &dead);
+    }
+    let output = command.output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "child failed: {stdout}");
+    assert!(stdout.contains("1 passed"), "child ran no test: {stdout}");
+}

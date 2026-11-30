@@ -1,6 +1,28 @@
 //! Requests to the GitHub API, shaped as Octokit shapes them.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use mergeable_core::clock::Clock;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::de::value::{StrDeserializer, UnitDeserializer};
+use tokio::time::Instant;
+
+use crate::error::{Body, Error, http_error};
+use crate::jwt;
+
+/// `@octokit/endpoint`'s default `accept`.
+const ACCEPT_V3: &str = "application/vnd.github.v3+json";
+/// The `content-type` `@octokit/endpoint` adds to a request with a body.
+const JSON_BODY: &str = "application/json; charset=utf-8";
+const USER_AGENT_VALUE: &str = concat!("mergeable-github/", env!("CARGO_PKG_VERSION"));
+/// Node's `fetch` (undici) follows at most 20 redirects.
+const MAX_REDIRECTS: usize = 20;
+const TOKEN_TTL: Duration = Duration::from_mins(59);
 
 /// What `encodeURIComponent` encodes, plus `!'()*`: everything except `A-Za-z0-9-._~`.
 const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
@@ -113,9 +135,275 @@ fn push_reserved(out: &mut String, literal: &str) {
     }
 }
 
+/// A GitHub response.
+#[derive(Debug)]
+pub struct Response<T> {
+    /// The status code.
+    pub status: u16,
+    /// The response headers.
+    pub headers: HeaderMap,
+    /// The decoded body.
+    pub body: T,
+}
+
+/// The GitHub App: its identity, its HTTP client and the installation tokens it has minted.
+///
+/// Requests follow Probot 13.0.2's Octokit (`@octokit/core` 5.1.0, `@octokit/endpoint` 9.0.4,
+/// `@octokit/request` 8.2.0, `@octokit/auth-app` 6.0.4) as installed in
+/// `mergeable-js-sut:6f55264`. Each request is sent once.
+#[derive(Clone)]
+pub struct GitHub {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    http: reqwest::Client,
+    base: String,
+    app_id: f64,
+    private_key: String,
+    clock: Arc<dyn Clock>,
+    tokens: Mutex<HashMap<u64, Token>>,
+}
+
+struct Token {
+    value: String,
+    minted_at: Instant,
+}
+
+impl Token {
+    fn is_fresh(&self) -> bool {
+        self.minted_at.elapsed() <= TOKEN_TTL
+    }
+}
+
+#[derive(Deserialize)]
+struct AccessToken {
+    token: String,
+}
+
+impl std::fmt::Debug for GitHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHub")
+            .field("base", &self.inner.base)
+            .field("app_id", &self.inner.app_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GitHub {
+    /// The app with id `app_id` and the PEM `private_key`, calling the API at `base`.
+    ///
+    /// Request paths are appended to `base` as they are, as Octokit does, so a `base` ending
+    /// in `/` gives `//` in the URL. The key is read when the first app JWT is signed. Proxy
+    /// variables such as `HTTPS_PROXY` are ignored, as Node 20's `fetch` ignores them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Transport`] when the HTTP client cannot be built.
+    pub fn new(
+        base: String,
+        app_id: f64,
+        private_key: String,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, Error> {
+        let mut headers = HeaderMap::new();
+        headers.insert(ACCEPT, HeaderValue::from_static(ACCEPT_V3));
+        headers.insert(USER_AGENT, HeaderValue::from_static(USER_AGENT_VALUE));
+        let http = reqwest::Client::builder()
+            .default_headers(headers)
+            .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+            .no_proxy()
+            .build()
+            .map_err(|error| Error::Transport(error_chain(&error)))?;
+        Ok(Self {
+            inner: Arc::new(Inner {
+                http,
+                base,
+                app_id,
+                private_key,
+                clock,
+                tokens: Mutex::new(HashMap::new()),
+            }),
+        })
+    }
+
+    /// The installation `id`. Its token is minted on its first request.
+    #[must_use]
+    pub fn installation(&self, id: u64) -> Installation {
+        Installation {
+            github: self.clone(),
+            id,
+        }
+    }
+
+    /// The installation's cached token, or a new one from
+    /// `POST /app/installations/{installation_id}/access_tokens`.
+    ///
+    /// Probot caches tokens per installation in an LRU cache with a TTL of 59 minutes
+    /// (`probot/lib/probot.js:31-36`), and `lru-cache` 10.2.0 serves an entry while it is at
+    /// most that old by `performance.now`, a monotonic clock; the token's `expires_at` is not
+    /// read. Concurrent first requests of one installation each mint a token, as auth-app's
+    /// `getInstallationAuthentication` (`dist-node/index.js`) has no in-flight deduplication.
+    /// The token request has the body `{}` because auth-app passes its unset options as
+    /// `undefined` parameters.
+    async fn installation_token(&self, id: u64) -> Result<String, Error> {
+        if let Some(token) = self.tokens().get(&id)
+            && token.is_fresh()
+        {
+            return Ok(token.value.clone());
+        }
+        let jwt = jwt::app_jwt(
+            self.inner.app_id,
+            &self.inner.private_key,
+            self.inner.clock.now(),
+        )
+        .map_err(|error| Error::AppKey(error.to_string()))?;
+        let path = expand(
+            "/app/installations/{installation_id}/access_tokens",
+            &[("installation_id", &id.to_string())],
+        );
+        let request = self
+            .inner
+            .http
+            .post(self.url(&path))
+            .header(AUTHORIZATION, format!("bearer {jwt}"))
+            .header(CONTENT_TYPE, JSON_BODY)
+            .body("{}");
+        let token = send::<AccessToken>(request).await?.body.token;
+        self.tokens().insert(
+            id,
+            Token {
+                value: token.clone(),
+                minted_at: Instant::now(),
+            },
+        );
+        Ok(token)
+    }
+
+    fn tokens(&self) -> MutexGuard<'_, HashMap<u64, Token>> {
+        self.inner
+            .tokens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.inner.base)
+    }
+}
+
+/// Requests as one installation, authorized with `token <installation token>`.
+#[derive(Clone, Debug)]
+pub struct Installation {
+    github: GitHub,
+    id: u64,
+}
+
+impl Installation {
+    /// `GET` of `path`, an expanded route such as [`expand`] returns.
+    ///
+    /// The body is decoded from JSON under a JSON content type and from the text otherwise;
+    /// 204 and 205 decode from nothing, so they suit `Option<T>` or `()`.
+    ///
+    /// # Errors
+    ///
+    /// The token request's or this request's [`Error::Http`] for a status of 304 or 400 and
+    /// more, [`Error::Transport`] without a response, [`Error::Decode`] for a body of another
+    /// shape, and [`Error::AppKey`] when the private key cannot sign the token request.
+    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Response<T>, Error> {
+        let token = self.github.installation_token(self.id).await?;
+        let request = self
+            .github
+            .inner
+            .http
+            .get(self.github.url(path))
+            .header(AUTHORIZATION, format!("token {token}"));
+        send(request).await
+    }
+}
+
+/// Sends `request` and reads the response as `fetchWrapper` does.
+async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<Response<T>, Error> {
+    let response = request
+        .send()
+        .await
+        .map_err(|error| Error::Transport(error_chain(&error)))?;
+    let status = response.status().as_u16();
+    let url = response.url().to_string();
+    let headers = response.headers().clone();
+    if status == 204 || status == 205 {
+        let body = T::deserialize(UnitDeserializer::<serde::de::value::Error>::new())
+            .map_err(|error| Error::Decode(error.to_string()))?;
+        return Ok(Response {
+            status,
+            headers,
+            body,
+        });
+    }
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| Error::Transport(error_chain(&error)))?;
+    let body = Body::read(content_type.as_deref(), &bytes);
+    if status == 304 {
+        return Err(Error::Http {
+            status,
+            message: "Not modified".to_owned(),
+            url,
+        });
+    }
+    if status >= 400 {
+        return Err(http_error(status, &body, url));
+    }
+    let body = match &body {
+        Body::Json(text) => {
+            serde_json::from_str(text).map_err(|error| Error::Decode(error.to_string()))?
+        }
+        Body::Text(text) => T::deserialize(StrDeserializer::<serde::de::value::Error>::new(text))
+            .map_err(|error| Error::Decode(error.to_string()))?,
+        Body::Binary => return Err(Error::Decode("binary response body".to_owned())),
+    };
+    Ok(Response {
+        status,
+        headers,
+        body,
+    })
+}
+
+/// An error and its sources, as one line.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
-    use super::expand;
+    use std::time::Duration;
+
+    use tokio::time::Instant;
+
+    use super::{Token, expand};
+
+    #[tokio::test(start_paused = true)]
+    async fn token_is_fresh_for_59_minutes() {
+        let token = Token {
+            value: "t".to_owned(),
+            minted_at: Instant::now(),
+        };
+        tokio::time::advance(Duration::from_mins(59)).await;
+        assert!(token.is_fresh());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!token.is_fresh());
+    }
 
     /// (template, params, expected path)
     type Row = (

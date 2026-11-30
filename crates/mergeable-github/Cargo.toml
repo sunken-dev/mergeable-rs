@@ -10,12 +10,20 @@ description = "GitHub API client of the mergeable GitHub App"
 [dependencies]
 base64.workspace = true
 jiff.workspace = true
+mergeable-core.workspace = true
 percent-encoding.workspace = true
+reqwest = { workspace = true, features = ["rustls"] }
 rsa.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 harness.workspace = true
 rand.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+wiremock.workspace = true
 
 [lints]
 workspace = true
