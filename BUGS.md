@@ -280,9 +280,9 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Kind: operational
 - Found in: reference/mergeable/lib/mergeable.js:54-64 (`statEventReceived`)
 - Scenario(s): runtime/metrics/rate_limit_headers_absent_gauges_nan (with headers: runtime/metrics/rate_limit_headers_set_gauges_by_installation)
-- Behaviour (JS 2.17.3): the `request` hook sets `github_ratelimit_remaining_total` and `github_ratelimit_limit_total` to `Number(response.headers['x-ratelimit-remaining'])` / `...-limit` after every successful response. A response without these headers (for example GHES with rate limiting disabled) sets the gauges to `Number(undefined)`, NaN, and the last response wins. prom-client 13.2.0 prints NaN as `Nan` (lib/util.js:5), so `/metrics` shows `github_ratelimit_remaining_total{installationId="176535"} Nan`. The Rust encoder must reproduce `Nan` exactly while parity holds.
+- Behaviour (JS 2.17.3): the `request` hook sets `github_ratelimit_remaining_total` and `github_ratelimit_limit_total` to `Number(response.headers['x-ratelimit-remaining'])` / `...-limit` after every successful response. A response without these headers (for example GHES with rate limiting disabled) sets the gauges to `Number(undefined)`, NaN, and the last response wins. prom-client 13.2.0 prints NaN as `Nan` (lib/util.js:5), so `/metrics` shows `github_ratelimit_remaining_total{installationId="176535"} Nan`. The port keeps the NaN value; its encoder (tikv `prometheus`) prints it as `NaN`, which the `metrics_exposition` rule reads as the same value (ruling 2a-R4, decision 10).
 - Expected per docs: none; the gauges are documented only by their help text ("The total amount of Rate Limit requests remaining"), which a NaN does not satisfy.
-- Status: preserved (phase 2)
+- Status: not reproduced: formatting per 2a-R4 and decision 10
 
 ## BUG-032: the rate-limit endpoint answers HTTP 200 with a JSON string on every error
 
