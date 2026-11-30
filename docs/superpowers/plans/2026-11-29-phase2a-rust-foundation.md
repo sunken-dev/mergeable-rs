@@ -298,7 +298,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 
 **Files:**
 - Create: `crates/mergeable-server/src/webhook.rs`
-- Modify: `app.rs`, `harness/port-passing.txt` (add `runtime/webhook/`)
+- Modify: `app.rs`, `harness/port-passing.txt` (add every `runtime/webhook/` scenario but `webhook_proxy_url_inert_pass`, whose pull_request delivery needs the handlers; carried to plan 2b in `phase2-carries.md`)
 
 **Interfaces:**
 - Produces:
@@ -323,7 +323,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
   - `oversized_body_answers_like_probot`: record scenario `runtime/webhook/oversized_body` with a 26 MB body first, and use its golden.
 - [ ] **Step 2: Run** `cargo test -p mergeable-server webhook`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `cargo xtask ci --with-rust --jobs 4`. Expected: `runtime/ping/` and `runtime/webhook/` pass, including the two new scenarios. `cargo xtask record --check --filter runtime/webhook` passes twice. `cargo xtask traceability` is OK; add the two new scenarios to the matrix rows they belong to.
+- [ ] **Step 4: Run** `cargo xtask ci --with-rust --jobs 4`. Expected: `runtime/ping/` and `runtime/webhook/` pass but `webhook_proxy_url_inert_pass`, including the two new scenarios. `cargo xtask record --check --filter runtime/webhook` passes twice. `cargo xtask traceability` is OK; add the two new scenarios to the matrix rows they belong to.
 - [ ] **Step 5: Commit** in two commits:
   - `Record duplicate-signature and oversized webhook scenarios`: the JS goldens only.
   - `Verify and accept webhook deliveries`.
@@ -368,7 +368,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
   - server: one test per golden (compared through the harness normalizer), `metrics_path_is_not_counted`, `nan_gauge_is_exposed`.
 - [ ] **Step 3: Run.** Expected: FAIL.
 - [ ] **Step 4: Implement.**
-- [ ] **Step 5: Run** `cargo test -p harness --test self_test`, `cargo xtask record --check --filter runtime/metrics` (twice; goldens unchanged) and `cargo xtask ci --with-rust --jobs 4`. Expected: every `runtime/` scenario passes; collapse the ratchet's three `runtime/` lines into `runtime/`.
+- [ ] **Step 5: Run** `cargo test -p harness --test self_test`, `cargo xtask record --check --filter runtime/metrics` (twice; goldens unchanged) and `cargo xtask ci --with-rust --jobs 4`. Expected: every `runtime/` scenario but `runtime/webhook/webhook_proxy_url_inert_pass` passes; the ratchet keeps its explicit `runtime/webhook/` list until plan 2b adds that scenario.
 - [ ] **Step 6: Commit** `Serve Prometheus metrics`; if the rule was needed, first `Compare metrics bodies as parsed samples` (rule, near-miss tests, decision entry).
 
 ### Task 11: Phase 2a exit
