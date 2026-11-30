@@ -8,7 +8,14 @@ publish.workspace = true
 description = "GitHub API client of the mergeable GitHub App"
 
 [dependencies]
+base64.workspace = true
+jiff.workspace = true
 percent-encoding.workspace = true
+rsa.workspace = true
+
+[dev-dependencies]
+harness.workspace = true
+rand.workspace = true
 
 [lints]
 workspace = true

@@ -1198,7 +1198,12 @@ dependencies = [
 name = "mergeable-github"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
+ "harness",
+ "jiff",
  "percent-encoding",
+ "rand",
+ "rsa",
 ]
 
 [[package]]
