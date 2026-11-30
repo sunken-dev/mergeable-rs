@@ -238,3 +238,36 @@ Recorded by the controller; the gatekeeper was informed. Each gets a differences
 ### Probot's default app routes
 - Decision (user): option (b). The port does not serve Probot's `defaultApp` routes: `GET /` (302 to `/probot`), `GET /probot` (landing page with package name, version and description) and `/probot/static/` (css, images) answer the express 404 page.
 - Consequence: the ported helm chart (plan 2e) probes `/ping` for liveness and readiness; the reference chart (`reference/mergeable/helm/mergeable/templates/deployment.yaml`, lines 61 and 65) probes `/probot`. Task 4b of the phase-2a plan is removed.
+
+## Decision 9 — rate-limit endpoint edges (phase 2a Task 9)
+- Source: `task-9-report.md` (package `74ef332..fe1d4da`), concerns 1 and 2 and carry 2. Rulings rest on the implementer's measurements in `mergeable-js-sut:6f55264` and on Probot 13.0.2's `octokit/get-authenticated-octokit.js:26` (`id: String(installationId)`), read in the image.
+
+### Item 1 — an undecodable route parameter (`/github-ratelimit/%zz`)
+- JS: finalhandler's 400 page; with `NODE_ENV=production` its `<pre>` holds `Bad Request`, otherwise the escaped `err.stack` (`URIError: Failed to decode param '%zz'` and its frames).
+- Ruling: parity for the mode switch; the stack frames fall under design §2 and §5.4 (runtime text). The `URIError: Failed to decode param '<value>'` line is authored by express (`router/layer.js` `decode_param`) and must match.
+- Conditions: the port reads `NODE_ENV` as finalhandler does (`production` → status message; anything else, unset included → the error page with express's message line, HTML-escaped as finalhandler does, frames omitted); router tests for both modes; a scenario with `NODE_ENV=production` if the harness can set it, otherwise a carry naming the harness gap; differences entry with the dev-mode before/after (§5.4 class; frames contain JS file paths).
+
+### Item 2 — a `/rate_limit` 2xx body with a binary content type
+- JS: Octokit returns an `ArrayBuffer`; `data.resources.core` throws, so the endpoint answers `installation error: Cannot read properties of undefined (reading 'core')`.
+- Decision: REJECTED (implement parity).
+- Reasons: the port already produces V8's TypeError texts for a missing `resources`; an `ArrayBuffer` (and a string body for text content types) has no `resources` property, so treating such a body as a value without properties gives the same text.
+- Conditions: the body follows Octokit's data kinds (JSON value, string, `ArrayBuffer`) with JavaScript property access on each; tests for a binary and a text content type.
+
+### Item 3 — throttle group key
+- JS: `String(installationId)` of the value passed to `auth()`; the endpoint passes the raw parameter text (per the implementer's report), so `1e3` and `1000` are separate groups, while auth-app's `Number()` makes them share a token.
+- Decision: REJECTED (implement parity): tokens stay keyed by the number; throttle groups are keyed by the string Probot uses (the raw parameter text for this route, the JavaScript `String` of the payload's number for webhooks).
+- Conditions: a unit test that `1e3` and `1000` share a token and use separate throttle groups.
+
+### Item 4 — transport failures still carrying reqwest's text
+- Ruling: covered by design §5.4 (library and runtime error text), no divergence proposal needed; the mergeable-authored prefix (`installation error: `) must match.
+- Conditions: any golden that contains such text uses a typed placeholder (e.g. `<transport-error>`); the differences entry lists the unmatched kinds (TLS errors, other errnos including ENETUNREACH's local-address suffix, mixed refused/timed-out multi-address, more than about 40 addresses, unmapped getaddrinfo codes) with an example.
+
+### Item 5 — multi-address order
+- Ruling: accepted with the ASSUMPTION (unverified) kept marked in code and docs: the order shows only in the multi-address connect-timeout text (item 4's class) and in which address is tried first; both reach the same host.
+- Conditions: no golden depends on the order of a mixed-family host; tests use single-address or single-family hosts.
+
+### Item 6 — an empty OS trust store
+- Ruling: accepted as part of the user's CA trust decision (an empty OS store trusts nothing); starting the app, as Node does, is correct.
+- Conditions: a warning at startup when no trusted roots were loaded (logs are not contract; this is operational safety); the CA trust differences entry adds that an empty OS store makes every HTTPS request fail, with the migration path "install the OS CA bundle (e.g. `ca-certificates`)"; plan 2e's production image installs it (carry), and a smoke test there makes one HTTPS request.
+
+Earlier decisions stand.
