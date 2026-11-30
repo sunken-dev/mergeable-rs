@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::{SignedDuration, Timestamp};
 use mergeable_core::clock::Clock;
-use mergeable_github::{Error, GitHub, RetryPolicy};
+use mergeable_github::{Error, GitHub, JsonValue, RetryPolicy};
 use rsa::pkcs1::DecodeRsaPrivateKey as _;
 use rsa::pkcs1v15::{Signature, VerifyingKey};
 use rsa::sha2::Sha256;
@@ -606,6 +606,36 @@ async fn installation_ids_are_javascript_numbers() {
             "GET /x token t-1",
         ]
     );
+}
+
+#[tokio::test]
+async fn bodies_decode_into_json_values_as_json_parse_reads_them() {
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    Mock::given(method("GET"))
+        .and(path("/json"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"limit":5000, "used":1,"2":true,"1":null,"a":1.50,"a":"x\/y"}"#,
+            "application/json; charset=utf-8",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/text"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("plain", "text/plain"))
+        .mount(&server)
+        .await;
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9.0);
+
+    let json = installation.get::<JsonValue>("/json").await.unwrap().body;
+    let text = installation.get::<JsonValue>("/text").await.unwrap().body;
+
+    assert_eq!(json.get("used"), Some(&JsonValue::Number(1.0)));
+    assert_eq!(
+        json.stringify(),
+        r#"{"1":null,"2":true,"limit":5000,"used":1,"a":"x/y"}"#
+    );
+    assert_eq!(text, JsonValue::String("plain".to_owned()));
 }
 
 #[tokio::test]

@@ -65,20 +65,30 @@ pub(crate) fn json_number(number: f64) -> String {
 }
 
 /// A JSON value as `JSON.parse` builds it: numbers are doubles, and object members keep their
-/// order, a repeated name keeping its first place and its last value.
+/// order, a repeated name keeping its first place and its last value. A response body decodes
+/// into it where JavaScript passes the parsed value on as it is.
+///
+/// Decoding follows `serde_json`'s nesting limit of 128 levels.
 #[derive(Debug, PartialEq)]
-pub(crate) enum JsonValue {
+pub enum JsonValue {
+    /// `null`.
     Null,
+    /// `true` or `false`.
     Bool(bool),
+    /// A number.
     Number(f64),
+    /// A string.
     String(String),
+    /// An array.
     Array(Vec<JsonValue>),
+    /// An object's members in order.
     Object(Vec<(String, JsonValue)>),
 }
 
 impl JsonValue {
-    /// The member `name` of an object.
-    pub(crate) fn get(&self, name: &str) -> Option<&JsonValue> {
+    /// The member `name` of an object; `None` for other values.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&JsonValue> {
         match self {
             Self::Object(members) => members
                 .iter()
@@ -109,7 +119,8 @@ impl JsonValue {
 
     /// `JSON.stringify`: array-index member names first in ascending order, as JavaScript
     /// orders an object's keys, then the others in insertion order.
-    pub(crate) fn stringify(&self) -> String {
+    #[must_use]
+    pub fn stringify(&self) -> String {
         match self {
             Self::Null => "null".to_owned(),
             Self::Bool(value) => value.to_string(),
