@@ -18,6 +18,8 @@ use prometheus::{
     Encoder as _, GaugeVec, HistogramOpts, HistogramVec, IntCounterVec, Opts, TextEncoder,
 };
 
+use crate::ratelimit::decode_uri_component;
+
 /// prom-client's `register.contentType`.
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
@@ -170,10 +172,11 @@ fn status_class(status: u16) -> &'static str {
 
 /// The middleware's route label of a request target: `url.parse(originalUrl).pathname` with
 /// `url-value-parser` 2.2.0's values replaced by `#val` (`normalizePath`). `None` where
-/// `url.parse` finds no pathname and `normalizePath` throws (`//user@host` without a path).
+/// `normalizePath` throws: `url.parse` finds no pathname (`//user@host` without a path) or
+/// cannot decode the auth part (`//a%zz@host/`).
 ///
 /// `http::Uri` drops a fragment, so a target with a raw `#` is labelled as if it had none;
-/// `url.parse` would escape it on its slow path (decision 10 residual).
+/// `url.parse` would escape the path on its slow path (decision 10 check (b)).
 pub fn route_label(uri: &Uri) -> Option<String> {
     let pathname = if uri.scheme().is_some() {
         auto_escape(&uri.path().replace('\\', "/"))
@@ -184,25 +187,71 @@ pub fn route_label(uri: &Uri) -> Option<String> {
     Some(replace_path_values(&pathname))
 }
 
-/// `url.parse(target).pathname` of a target without scheme (Node 20's legacy parser): a
-/// backslash before the query reads as `/`; a target with `@` there, or one that does not
-/// start with one or two slashes and a non-slash, takes the slow path, which percent-escapes
-/// `autoEscapeChars` and reads `//user@host` as an authority.
+/// `url.parse(target).pathname` of a target without scheme (Node 20's legacy parser,
+/// `lib/url.js`); `None` where it has none or throws. A backslash before the query reads as
+/// `/`. A target without `@` there that starts with one or two slashes and a non-slash takes
+/// the fast path and keeps its characters; any other takes the slow path, which reads
+/// `//user@host` as an authority ([`after_authority`]) and percent-escapes `autoEscapeChars`.
 fn url_parse_pathname(target: &str) -> Option<String> {
     static HOST: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("^//[^@/]+@[^@/]+").expect("the pattern compiles"));
     let split = target.find('?').unwrap_or(target.len());
-    let (path, _) = target.split_at(split);
+    let (path, query) = target.split_at(split);
     let path = path.replace('\\', "/");
-    let simple = !path.contains('@') && path.starts_with('/') && !path.starts_with("///");
-    if simple {
+    if !path.contains('@') && path.starts_with('/') && !path.starts_with("///") {
         return Some(path);
     }
-    if HOST.is_match(&path).unwrap_or(false) {
-        let after_host = path[2..].find('/')?;
-        return Some(auto_escape(&path[2 + after_host..]));
+    let rest = format!("{path}{query}");
+    let rest = if HOST.is_match(&rest).unwrap_or(false) {
+        after_authority(&rest[2..])?
+    } else {
+        rest
+    };
+    let rest = auto_escape(&rest);
+    let end = rest.find('?').unwrap_or(rest.len());
+    (end > 0).then(|| rest[..end].to_owned())
+}
+
+/// What `url.parse` leaves of `//`-less `rest` after the authority: the auth part ends at the
+/// last `@`, the host at the first of Node's `nonHostChars` or host-ending characters after it;
+/// a hostname that keeps a `:` without a numeric port moves its rest into the path
+/// (`getHostname`). `None` where `decodeURIComponent` of the auth part throws.
+fn after_authority(rest: &str) -> Option<String> {
+    let mut non_host = None;
+    let mut at_sign = None;
+    for (i, c) in rest.char_indices() {
+        match c {
+            ' ' | '"' | '%' | '\'' | ';' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}' => {
+                non_host.get_or_insert(i);
+            }
+            '#' | '/' | '?' => {
+                non_host.get_or_insert(i);
+                break;
+            }
+            '@' => {
+                at_sign = Some(i);
+                non_host = None;
+            }
+            _ => {}
+        }
     }
-    Some(auto_escape(&path))
+    let start = match at_sign {
+        Some(at_sign) => {
+            decode_uri_component(&rest[..at_sign])?;
+            at_sign + 1
+        }
+        None => 0,
+    };
+    let (host, path) = rest[start..].split_at(non_host.unwrap_or(rest.len()) - start);
+    let hostname = host
+        .rfind(':')
+        .filter(|colon| host[colon + 1..].bytes().all(|b| b.is_ascii_digit()))
+        .map_or(host, |colon| &host[..colon]);
+    let ipv6 = hostname.starts_with('[') && hostname.ends_with(']');
+    match hostname.find(':').filter(|_| !ipv6) {
+        Some(colon) => Some(format!("/{}{path}", &hostname[colon..])),
+        None => Some(path.to_owned()),
+    }
 }
 
 /// Node's `autoEscapeStr` for the characters a request target can hold.
@@ -875,6 +924,44 @@ mod tests {
             ("/@|", Some("/@%7C")),
             ("/@}", Some("/@%7D")),
             ("/@~", Some("/@~")),
+            // `//user@host` targets, the authority ending at url.parse's non-host characters.
+            ("//a@b;x/y", Some("/;x/y")),
+            ("//a@b%20/c", Some("/%20/c")),
+            ("//a@b'q/c", Some("/%27q/c")),
+            ("//a@b:80/c", Some("/c")),
+            ("//a@b!c/d", Some("/d")),
+            ("//a@b,c/d", Some("/d")),
+            ("//a@b/c", Some("/c")),
+            ("//a@b", None),
+            ("//a@b?x", None),
+            ("//a@b;x", Some("/;x")),
+            ("//a@b@c/d", Some("/d")),
+            ("//a%zz@b/c", None),
+            ("//a@B/c", Some("/c")),
+            ("//a@b:x/c", Some("/:x/c")),
+            ("//a@[::1]/c", Some("/c")),
+            ("//a@b.c-d_e+f/g", Some("/g")),
+            ("//a@b~c/d", Some("/d")),
+            ("//a@b*c/d", Some("/d")),
+            ("//a@b$c/d", Some("/d")),
+            ("//a@b=c/d", Some("/d")),
+            ("//a@b(c/d", Some("/d")),
+            ("//a@b&c/d", Some("/d")),
+            ("//a@b\"c/d", Some("/%22c/d")),
+            ("//a@b<c/d", Some("/%3Cc/d")),
+            ("//a@b{c}/d", Some("/%7Bc%7D/d")),
+            ("//a@b|c/d", Some("/%7Cc/d")),
+            ("//a@b^c/d", Some("/%5Ec/d")),
+            ("//a@b`c/d", Some("/%60c/d")),
+            ("//a@b\\c/d", Some("/c/d")),
+            (
+                "//a@hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh/c",
+                Some("/c"),
+            ),
+            ("//a@b:c:d/e", Some("/:c:d/e")),
+            ("//a@:80/c", Some("/c")),
+            ("//a@b..c/d", Some("/d")),
+            ("//a@-b/c", Some("/c")),
         ];
         let mut mismatches = Vec::new();
         let mut rejected = Vec::new();
@@ -900,7 +987,9 @@ mod tests {
                 "HTTP://h/a<b",
                 "/@<",
                 "/@>",
-                "/@`"
+                "/@`",
+                "//a@b<c/d",
+                "//a@b`c/d"
             ]
         );
     }
