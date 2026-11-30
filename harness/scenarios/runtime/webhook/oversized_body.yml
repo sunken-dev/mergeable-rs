@@ -1,0 +1,24 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "A signed 26 MiB delivery (a ping payload padded with spaces), more than GitHub's 25 MB payload cap. Probot sets no body limit: @octokit/webhooks 12.1.2 reads the whole body (middleware/node/get-payload.js) and accepts it."
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /api/github/webhooks
+    headers: {"content-type":"application/json","x-github-event":"ping","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "{\"zen\":\"Keep it logically awesome.\",\"hook_id\":1}"
+    pad_body_to: 27262976
+    sign: true
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /api/github/webhooks
+    status: 200
+    body: |
+      ok
+  ordering: []
