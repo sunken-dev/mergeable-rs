@@ -8,13 +8,11 @@ Measured on 2026-11-30 with raw sockets against `mergeable-js-sut:6f55264` (Node
 - Node: `5c\r\n{"error":...}\r\n0\r\n\r\n`; port: `5C\r\n...`. Affects the chunked answers (415, 400 for missing headers, 404 `Unknown route`, 422, 417) whose length has a hex letter.
 - Why: hyper writes `{len:X}` (`hyper-1.13.0/src/proto/h1/encode.rs:361`); no option. Rewriting it is the output rewriter decision 6 item 1 rejected.
 - Effect: none for a conforming client; `chunk-size = 1*HEXDIG` (RFC 9112 §7.1) and ABNF letters are case-insensitive (RFC 5234 §2.3).
-- Pinned by `app::tests::webhook_answers_after_write_head_are_framed_like_node`.
 - Asked: approve as a difference.
 
 ## Item 2 — HTTP/1.0 with `TE: chunked` and a `writeHead` answer
 - Node: `Transfer-Encoding: chunked` with the keep-alive pair; port: `Content-Length` with the keep-alive pair. The connection stays open on both.
 - Why: hyper never sends chunked encoding to an HTTP/1.0 client (`role.rs:933-937`); decision 6 item 2's carry sends this case back. The other option, a close-delimited body with `Connection: close`, would also lose the keep-alive.
-- Pinned by `app::tests::webhook_answers_after_write_head_are_framed_like_node`.
 - Asked: approve the `Content-Length` form.
 
 ## Item 3 — `Expect` values hyper does not continue
@@ -47,7 +45,7 @@ Node answers `HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\
 
 ## Item 7 — a payload that is neither object, array nor false-like (decision 2)
 - A signed `1`, `"x"` or `true`: `@octokit/webhooks`' `receive` throws a `TypeError` (`"action" in payload`), and the middleware's catch block fails on it (`err.message` of `undefined`, `dist-node/index.js:629`), so the Node process exits with no answer (measured).
-- Port: 500 `{"error":"Error: An Unspecified error occurred"}`, the middleware's text for an error it cannot describe; nothing is dispatched. Pinned by `webhook::tests::payloads_and_event_names_are_checked_like_receive`.
+- Port: 500 `{"error":"Error: An Unspecified error occurred"}`, the middleware's text for an error it cannot describe; nothing is dispatched.
 - Asked: confirm this answer under decision 2 C3; the crash needs a `BUGS.md` id and the C7 differences entry.
 
 ## Item 8 — found on the way, not changed: Express's 404 waits for the request body
