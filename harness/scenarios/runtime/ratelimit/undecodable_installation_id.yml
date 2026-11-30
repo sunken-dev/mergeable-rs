@@ -1,0 +1,31 @@
+source:
+  - "code:lib/utils/githubRateLimitEndpoint.js"
+notes: "express's decode_param throws a URIError (status 400) for a parameter decodeURIComponent rejects; finalhandler answers its 400 page, which holds the status message under the harness's NODE_ENV=production."
+env:
+  ENABLE_GITHUB_RATELIMIT_ENDPOINT: "true"
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /github-ratelimit/%zz
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/%zz
+    status: 400
+    body: |
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <title>Error</title>
+      </head>
+      <body>
+      <pre>Bad Request</pre>
+      </body>
+      </html>
+  ordering: []
