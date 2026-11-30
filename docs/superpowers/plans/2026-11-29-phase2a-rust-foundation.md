@@ -52,6 +52,7 @@
 - **2a-R3, ratchet over expected-fail (user decision 2026-11-29).** `harness/port-passing.txt` lists the scenario-id prefixes the port must pass. Unlisted scenarios run as ignored tests.
   - Phase 2 exit (design §6.5) requires the file to say `*`, meaning every scenario.
 - **2a-R4, `/metrics` from a maintained crate (user decision 2026-11-29: "as it's not business related if no rust crate is compatible use one that has different formatting").** Task 10 does not hand-write a renderer. It tries maintained crates that emit prom-client's Prometheus 0.0.4 text format first (the tikv `prometheus` crate's `TextEncoder`, its maintenance status checked on crates.io; `prometheus-client`'s text output) and uses the first compatible one. "Compatible" means the rendered body equals the golden after the existing normalization `RULES`. Only if none is compatible does Task 10 use `prometheus-client` (or the closest maintained crate) with a new normalization rule `metrics_exposition`, which compares parsed samples (family names, types, HELP texts, label sets, bucket bounds and values) and needs a gatekeeper approval before it lands and a differences-chapter entry (plan 2e). Cost if wrong: scrapers that parse prom-client's layout strictly; Prometheus itself reads both.
+- **2a-R5, Probot's default app routes are not ported (user decision 2026-11-30, option (b)).** `GET /`, `GET /probot` and `/probot/static/` answer the express 404 page, as Task 4 implements. The ported helm chart (plan 2e) probes `/ping` instead of `/probot`. The decision and its differences-chapter entry are in `docs/migration/divergence-decisions.md` ("User decisions (2026-11-30)") and `docs/migration/proposals/probot-default-app.md`.
 
 ## Review Focus
 
@@ -179,20 +180,6 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Serve /ping and express-style not-found pages`
-
-### Task 4b: Probot's default app routes
-
-`probot run` loads Probot's `defaultApp` (`apps/default.js`, mirrored by `harness/js-sut/run.cjs`), and `server.js` serves `/probot/static/`. Task 4 answers these paths with 404, so no golden covers them yet. Task 4b runs after Task 5: its last step edits `harness/port-passing.txt`, which Task 5 creates (recording against JS needs only the JS image).
-
-**Files:**
-- Create: `harness/scenarios/runtime/probot/*.yml` (recorded, never hand-written), `crates/mergeable-server/src/default_app.rs`, the static assets under `crates/mergeable-server/static/` with Probot's license text
-- Modify: `crates/mergeable-server/src/app.rs` (routes), `harness/port-passing.txt` (after Task 5), the differences chapter if the gatekeeper rules a difference
-
-- [ ] **Step 1: Record against JS first** with `cargo xtask record`: `GET /` (the redirect to `/probot`), `GET /probot` (the page), `HEAD /probot`, `GET` of one file of each type under `/probot/static/` (read the directory in the image for the types), and `GET` of an unknown static file (express's static 404 or fall-through). Before recording `probot-head.png`, check how the recorder stores a non-UTF-8 body: `expected.rs` keeps a response body as a `String`, so unless a PNG round-trips unchanged, record `robot.svg` and `primer.css` instead and note the PNG decision in the commit body. Review the recorded goldens; do not edit `expected:` blocks.
-- [ ] **Step 2: Write the failing tests** from the goldens (`oneshot` on `router`), then **run** `cargo test -p mergeable-server default_app`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `defaultApp` reads `package.json` from the working directory (`/app` in the image), so the page shows mergeable's name, description and `pkg.version`, which is 2.17.3 in the JS app. The port renders the name and description from mergeable's `package.json`; the version is a gatekeeper question because the port's crate version is 3.0.0 while the golden shows 2.17.3. Take it to the divergence gatekeeper (design §7.1) before the port's page differs from the golden. Probot's static assets are copied with their license.
-- [ ] **Step 4: Run** the tests, then `cargo xtask ci`. Expected: PASS. After Task 5, add `runtime/probot/` to `harness/port-passing.txt`.
-- [ ] **Step 5: Commit** `Serve Probot's default app routes`
 
 ### Task 5: Rust SUT in the harness, ratchet and CI job
 
