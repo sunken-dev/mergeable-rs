@@ -1,0 +1,21 @@
+source:
+  - "code:lib/utils/githubRateLimitEndpoint.js"
+notes: "probot.auth throws for an :installationId that Number() reads as NaN (@octokit/auth-app getInstallationAuthentication): the endpoint answers 200 with the JSON string \"invalid parameter `installationId`\" and makes no request."
+env:
+  ENABLE_GITHUB_RATELIMIT_ENDPOINT: "true"
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: /github-ratelimit/abc
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/abc
+    status: 200
+    body: "\"invalid parameter `installationId`\""
+  ordering: []

@@ -1,0 +1,33 @@
+source:
+  - "code:lib/utils/githubRateLimitEndpoint.js"
+notes: "A negative :installationId is a number other than 0, so probot.auth accepts it: the token is minted for installation -1 and the endpoint answers with resources.core of GET /rate_limit."
+env:
+  ENABLE_GITHUB_RATELIMIT_ENDPOINT: "true"
+presets: []
+stubs:
+  - request:
+      method: GET
+      path: /rate_limit
+    responses:
+      - status: 200
+        body_fixture: rate-limit.get
+http:
+  - method: GET
+    path: /github-ratelimit/-1
+expected:
+  requests:
+  - method: GET
+    path: /rate_limit
+    query: {}
+    headers:
+      accept: application/vnd.github.v3+json
+      authorization: token <installation-token:-1>
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: /github-ratelimit/-1
+    status: 200
+    body: "{\"limit\":5000,\"remaining\":4999,\"reset\":1700003600,\"used\":1}"
+  ordering: []
