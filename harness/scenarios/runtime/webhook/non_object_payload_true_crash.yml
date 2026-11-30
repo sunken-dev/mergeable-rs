@@ -1,0 +1,25 @@
+source:
+  - "code:probot#POST /api/github/webhooks"
+notes: "A signed ping whose payload is true: @octokit/webhooks' receive throws on \"action\" in payload and the middleware's catch block fails on the TypeError, so Node exits without an answer (BUG-063)."
+bugs: [BUG-063]
+undefined: true
+presets: []
+stubs: []
+http:
+  - method: POST
+    path: /api/github/webhooks
+    headers: {"content-type":"application/json","x-github-event":"ping","x-github-delivery":"72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    body: "true"
+    sign: true
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: POST
+    path: /api/github/webhooks
+    status: 0
+    body: <sut-exited>
+  ordering: []
+  sut_exited: 1

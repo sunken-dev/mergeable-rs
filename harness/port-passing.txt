@@ -10,6 +10,9 @@ runtime/webhook/get_not_routed
 runtime/webhook/malformed_json_signed
 runtime/webhook/missing_delivery_header_rejected
 runtime/webhook/missing_event_header_rejected
+runtime/webhook/non_object_payload_number_crash
+runtime/webhook/non_object_payload_string_crash
+runtime/webhook/non_object_payload_true_crash
 runtime/webhook/non_json_content_type
 runtime/webhook/oversized_body
 runtime/webhook/put_not_routed

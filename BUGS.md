@@ -562,3 +562,12 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): with `required: owners: true`, an owner of a matching CODEOWNERS rule that does not start with @ (an e-mail address or a bare user name) reaches `EMAIL_REGEX.test(owner)`. A string has no `test` method, so a TypeError is thrown and the check run reports the "Internal error!" validator error instead of a result.
 - Expected per docs: docs/validators/approval.rst:12 says that with `owners: true` the file .github/CODEOWNERS is read and its owners are made required reviewers; it does not restrict owners to @ names, and owners.js itself has an e-mail branch (EMAIL_REGEX) meant to accept them.
 - Status: preserved (phase 2)
+
+## BUG-063: a signed webhook payload that is a number, a string or true ends the process
+
+- Kind: behaviour
+- Found in: node_modules/@octokit/webhooks 12.1.2 (Probot 13.0.2's dependency in the reference lockfile): `dist-node/index.js` `receiverHandle`, whose `"action" in event.payload` throws a TypeError for a primitive payload; the middleware's catch block at `dist-node/index.js:629` reads `err.message` of `Array.from(error)[0]`, which is `undefined` for a TypeError, so the catch block throws and the rejection is unhandled
+- Scenario(s): runtime/webhook/non_object_payload_number_crash (body `1`), runtime/webhook/non_object_payload_string_crash (`"x"`), runtime/webhook/non_object_payload_true_crash (`true`), all `undefined: true` (design §5.4, decision 8 item 7)
+- Behaviour (JS 2.17.3): a correctly signed delivery whose JSON body is a number other than 0, a non-empty string or `true` gets no answer: Node 20 ends the process on the unhandled rejection (`TypeError: Cannot read properties of undefined (reading 'message')`), with no outbound request. `null`, `false`, `0` and `""` answer 500 "Event payload not passed" instead (measured in mergeable-js-sut:6f55264).
+- Expected per docs: the deployment docs describe the webhook endpoint only for GitHub's deliveries, whose payloads are objects; nothing says a delivery can stop the app.
+- Status: preserved (phase 2); the port answers 500 `{"error":"Error: An Unspecified error occurred"}` and dispatches nothing (decision 2 C3)
