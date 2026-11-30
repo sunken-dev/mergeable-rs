@@ -241,7 +241,12 @@ async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
         // a URIError goes to finalhandler as a 400.
         match ratelimit::decode_uri_component(param) {
             None => {
-                let response = error_page(StatusCode::BAD_REQUEST, method, "Bad Request");
+                let message = if state.config.node_env.as_deref() == Some("production") {
+                    "Bad Request".to_owned()
+                } else {
+                    format!("URIError: Failed to decode param '{param}'")
+                };
+                let response = error_page(StatusCode::BAD_REQUEST, method, &message);
                 after_body(request, response).await
             }
             Some(id) if *method == Method::GET || *method == Method::HEAD => {
@@ -308,8 +313,9 @@ fn not_found(method: &Method, path: &str) -> Response<Body> {
 /// finalhandler's error page with `message`.
 ///
 /// For an error with a status, such as the 400 of a route parameter that does not decode,
-/// finalhandler shows the error's stack unless `NODE_ENV` is `production`; the page here shows
-/// the status message, as it does in production.
+/// finalhandler shows the status message when `NODE_ENV` is `production` and the error's stack
+/// otherwise; callers pass the stack's first line, the message express writes, and leave out
+/// the frames, which name JavaScript files (gatekeeper decision 9 item 1).
 fn error_page(status: StatusCode, method: &Method, message: &str) -> Response<Body> {
     let body = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{}</pre>\n</body>\n</html>\n",

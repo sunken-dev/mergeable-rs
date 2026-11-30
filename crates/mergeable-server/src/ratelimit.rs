@@ -131,6 +131,16 @@ mod tests {
     /// The app with `ENABLE_GITHUB_RATELIMIT_ENDPOINT` set to `enable` (unset for `None`) and
     /// GitHub at `server`.
     fn app(server: &MockServer, enable: Option<&str>) -> axum::Router {
+        app_with_node_env(server, enable, None)
+    }
+
+    /// [`app`] with `NODE_ENV` set to `node_env`.
+    fn app_with_node_env(
+        server: &MockServer,
+        enable: Option<&str>,
+        node_env: Option<&str>,
+    ) -> axum::Router {
+        let node_env = node_env.map(str::to_owned);
         let pem = harness::keys::test_private_key_pem().unwrap().to_owned();
         let host = server.uri().trim_start_matches("http://").to_owned();
         let enable = enable.map(str::to_owned);
@@ -140,6 +150,7 @@ mod tests {
             "GHE_HOST" => Some(host.clone()),
             "GHE_PROTOCOL" => Some("http".to_owned()),
             "ENABLE_GITHUB_RATELIMIT_ENDPOINT" => enable.clone(),
+            "NODE_ENV" => node_env.clone(),
             _ => None,
         })
         .unwrap();
@@ -506,17 +517,37 @@ mod tests {
                 page("Cannot GET /github-ratelimit/1/2")
             )
         );
-        // decode_param's URIError reaches finalhandler as a 400, for any method.
-        for method in [Method::GET, Method::POST] {
-            let (response, body) = call(
-                app(&server, Some("true")),
-                method.clone(),
-                "/github-ratelimit/%zz",
-                &[],
-            )
-            .await;
-            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{method}");
-            assert_eq!(body, page("Bad Request"));
+    }
+
+    #[tokio::test]
+    async fn undecodable_parameter_answers_finalhandlers_400_per_node_env() {
+        // decode_param's URIError reaches finalhandler as a 400, for any method; its page holds
+        // the status message in production (runtime/ratelimit/undecodable_installation_id) and
+        // otherwise express's message line, the stack frames left out (gatekeeper decision 9
+        // item 1).
+        let server = MockServer::start().await;
+        let development = page("URIError: Failed to decode param &#39;%zz&#39;");
+        for (node_env, expected) in [
+            (Some("production"), page("Bad Request")),
+            (None, development.clone()),
+            (Some(""), development.clone()),
+            (Some("Production"), development.clone()),
+        ] {
+            for method in [Method::GET, Method::POST] {
+                let (response, body) = call(
+                    app_with_node_env(&server, Some("true"), node_env),
+                    method.clone(),
+                    "/github-ratelimit/%zz",
+                    &[],
+                )
+                .await;
+                assert_eq!(
+                    response.status(),
+                    StatusCode::BAD_REQUEST,
+                    "{node_env:?} {method}"
+                );
+                assert_eq!(body, expected, "{node_env:?} {method}");
+            }
         }
     }
 
