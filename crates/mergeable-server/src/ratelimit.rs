@@ -13,7 +13,7 @@
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Response};
 use mergeable_core::js::string_to_number;
-use mergeable_github::{GitHub, JsonValue};
+use mergeable_github::{Data, GitHub, JsonValue};
 
 use crate::express::send_json;
 
@@ -76,11 +76,17 @@ async fn handle(github: &GitHub, installation_id: &str) -> Result<Option<String>
     }
     let data = github
         .installation(id)
-        .get::<JsonValue>("/rate_limit")
+        .get::<Data>("/rate_limit")
         .await
         .map_err(|error| format!("installation error: {error}"))?
         .body;
-    let resources = property(Some(&data), "resources")
+    // An ArrayBuffer has no resources property.
+    let data = match &data {
+        Data::Value(value) => Some(value),
+        Data::Binary(_) => None,
+    };
+    let resources = data
+        .map_or(Ok(None), |data| property(Some(data), "resources"))
         .map_err(|type_error| format!("installation error: {type_error}"))?;
     let core = property(resources, "core")
         .map_err(|type_error| format!("installation error: {type_error}"))?;
@@ -592,6 +598,42 @@ mod tests {
             )
             .await;
             assert_eq!((status, body.as_str()), (StatusCode::OK, expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn text_and_binary_bodies_have_no_resources_like_octokits_data() {
+        // Octokit's data is a string for a text body and an ArrayBuffer for a binary one;
+        // neither has a resources property (gatekeeper decision 9 item 2).
+        let server = MockServer::start().await;
+        mount_token(&server, "1").await;
+        mount_token(&server, "2").await;
+        for (installation, content_type) in [("1", "text/plain"), ("2", "application/octet-stream")]
+        {
+            Mock::given(method("GET"))
+                .and(path("/api/v3/rate_limit"))
+                .and(wiremock::matchers::header(
+                    "authorization",
+                    format!("token t{installation}").as_str(),
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_raw(RATE_LIMIT, content_type))
+                .mount(&server)
+                .await;
+        }
+        for installation in ["1", "2"] {
+            let (status, body) = get(
+                app(&server, Some("true")),
+                &format!("/github-ratelimit/{installation}"),
+            )
+            .await;
+            assert_eq!(
+                (status, body.as_str()),
+                (
+                    StatusCode::OK,
+                    r#""installation error: Cannot read properties of undefined (reading 'core')""#
+                ),
+                "{installation}"
+            );
         }
     }
 
