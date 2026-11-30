@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::{SignedDuration, Timestamp};
 use mergeable_core::clock::Clock;
-use mergeable_github::{Error, GitHub, JsonValue, RetryPolicy};
+use mergeable_github::{Data, Error, GitHub, JsonValue, RetryPolicy};
 use rsa::pkcs1::DecodeRsaPrivateKey as _;
 use rsa::pkcs1v15::{Signature, VerifyingKey};
 use rsa::sha2::Sha256;
@@ -636,6 +636,41 @@ async fn bodies_decode_into_json_values_as_json_parse_reads_them() {
         r#"{"1":null,"2":true,"limit":5000,"used":1,"a":"x/y"}"#
     );
     assert_eq!(text, JsonValue::String("plain".to_owned()));
+}
+
+#[tokio::test]
+async fn bodies_decode_into_octokits_data_kinds() {
+    // getResponseData: JSON parsed, text as a string, anything else as an ArrayBuffer.
+    let server = MockServer::start().await;
+    mount_token(&server, "t-9").await;
+    for (route, body, content_type) in [
+        ("/json", "[1]", "application/json"),
+        ("/text", "plain", "text/plain"),
+        ("/binary", "\u{0}\u{1}", "application/octet-stream"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(body, content_type))
+            .mount(&server)
+            .await;
+    }
+    let installation = github(&server, ManualClock::at_second(NOW)).installation(9.0);
+
+    let mut bodies = Vec::new();
+    for route in ["/json", "/text", "/binary"] {
+        bodies.push(installation.get::<Data>(route).await.unwrap().body);
+    }
+
+    assert_eq!(
+        bodies,
+        [
+            Data::Value(JsonValue::Array(vec![JsonValue::Number(1.0)])),
+            Data::Value(JsonValue::String("plain".to_owned())),
+            Data::Binary(vec![0, 1]),
+        ]
+    );
+    let error = installation.get::<JsonValue>("/binary").await.unwrap_err();
+    assert!(matches!(error, Error::Decode(_)), "{error:?}");
 }
 
 #[tokio::test]

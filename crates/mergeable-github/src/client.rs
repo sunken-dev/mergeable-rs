@@ -10,7 +10,7 @@ use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::de::value::{StrDeserializer, UnitDeserializer};
+use serde::de::value::{BytesDeserializer, StrDeserializer, UnitDeserializer};
 use tokio::time::Instant;
 
 use crate::error::{Body, Error, http_error};
@@ -540,7 +540,10 @@ async fn send<T: DeserializeOwned>(
         }
         Body::Text(text) => T::deserialize(StrDeserializer::<serde::de::value::Error>::new(text))
             .map_err(|error| Error::Decode(error.to_string()))?,
-        Body::Binary => return Err(Error::Decode("binary response body".to_owned()).into()),
+        Body::Binary(bytes) => {
+            T::deserialize(BytesDeserializer::<serde::de::value::Error>::new(bytes))
+                .map_err(|error| Error::Decode(error.to_string()))?
+        }
     };
     Ok(Response {
         status,

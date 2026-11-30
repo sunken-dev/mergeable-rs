@@ -154,6 +154,78 @@ fn array_index(key: &str) -> Option<u32> {
     (index != u32::MAX && index.to_string() == key).then_some(index)
 }
 
+/// A response body as Octokit's `data` (`@octokit/request` 8.2.0 `getResponseData`): the
+/// parsed JSON, the text of a text body as a string, or the bytes of any other body, which
+/// JavaScript holds as an `ArrayBuffer`.
+#[derive(Debug, PartialEq)]
+pub enum Data {
+    /// A JSON body, or a text body as [`JsonValue::String`].
+    Value(JsonValue),
+    /// A binary body.
+    Binary(Vec<u8>),
+}
+
+impl<'de> serde::Deserialize<'de> for Data {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(DataVisitor)
+    }
+}
+
+/// [`JsonValueVisitor`] plus bytes.
+struct DataVisitor;
+
+impl<'de> serde::de::Visitor<'de> for DataVisitor {
+    type Value = Data;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value, a string or bytes")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Data, E> {
+        JsonValueVisitor.visit_bool(value).map(Data::Value)
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<Data, E> {
+        JsonValueVisitor.visit_i64(value).map(Data::Value)
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<Data, E> {
+        JsonValueVisitor.visit_u64(value).map(Data::Value)
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<Data, E> {
+        JsonValueVisitor.visit_f64(value).map(Data::Value)
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Data, E> {
+        JsonValueVisitor.visit_str(value).map(Data::Value)
+    }
+
+    fn visit_string<E: serde::de::Error>(self, value: String) -> Result<Data, E> {
+        JsonValueVisitor.visit_string(value).map(Data::Value)
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Data, E> {
+        JsonValueVisitor.visit_unit().map(Data::Value)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, seq: A) -> Result<Data, A::Error> {
+        JsonValueVisitor.visit_seq(seq).map(Data::Value)
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Data, A::Error> {
+        JsonValueVisitor.visit_map(map).map(Data::Value)
+    }
+
+    fn visit_bytes<E: serde::de::Error>(self, value: &[u8]) -> Result<Data, E> {
+        Ok(Data::Binary(value.to_vec()))
+    }
+
+    fn visit_byte_buf<E: serde::de::Error>(self, value: Vec<u8>) -> Result<Data, E> {
+        Ok(Data::Binary(value))
+    }
+}
+
 impl<'de> serde::Deserialize<'de> for JsonValue {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(JsonValueVisitor)

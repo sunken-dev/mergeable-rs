@@ -53,7 +53,7 @@ pub(crate) enum Body {
     /// which Octokit reads as `""`.
     Text(String),
     /// Any other content type, read as an `ArrayBuffer`.
-    Binary,
+    Binary(Vec<u8>),
 }
 
 impl Body {
@@ -75,7 +75,7 @@ impl Body {
                 if !content_type.starts_with("text/")
                     && !content_type.ends_with("charset=utf-8") =>
             {
-                Self::Binary
+                Self::Binary(bytes.to_vec())
             }
             _ => Self::Text(text()),
         }
@@ -88,7 +88,7 @@ impl Body {
 pub(crate) fn http_error(status: u16, body: &Body, url: String) -> Error {
     let (status, message) = match body {
         Body::Text(text) => (status, text.clone()),
-        Body::Binary => (status, "Unknown error: {}".to_owned()),
+        Body::Binary(_) => (status, "Unknown error: {}".to_owned()),
         Body::Json(text) => match serde_json::from_str(text) {
             Ok(value) => match json_error_message(&value) {
                 Ok(message) => (status, message),
