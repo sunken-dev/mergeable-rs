@@ -20,18 +20,23 @@ anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
 fancy-regex.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["alloc"] }
+hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
 mergeable-core.workspace = true
 mergeable-github.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
 socket2.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "sync"] }
 tower.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 harness.workspace = true

@@ -84,10 +84,6 @@ pub struct Config {
     pub private_key: PrivateKey,
     /// `WEBHOOK_SECRET`; Probot falls back to `"development"` when it is unset or empty
     /// (probot.js:24).
-    #[allow(
-        dead_code,
-        reason = "the webhook route verifies signatures with the secret"
-    )]
     pub webhook_secret: String,
     /// `WEBHOOK_PATH`, default `/api/github/webhooks` (server.js:35,50).
     pub webhook_path: String,

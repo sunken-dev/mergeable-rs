@@ -16,8 +16,9 @@
 //!   `Keep-Alive: timeout=5` when the connection stays open, else `close`; on HTTP/1.0 it stays
 //!   open only with a `Content-Length` or a request `TE` naming `chunked`.
 //! - Header names are written in title case and `Date`, `Connection` and `Keep-Alive` follow the
-//!   headers the app sets, with an implicit `Content-Length` last, as Node writes them; `ETag`
-//!   keeps its case through hyper's header-case forwarding (`etag_case`, decision 7 item 1).
+//!   headers the app sets, with an implicit `Content-Length` or `Transfer-Encoding` last, as
+//!   Node writes them; `ETag` and the lower-case names of a [`WriteHead`] response keep their
+//!   case through hyper's header-case forwarding (`header_case`, decision 7 item 1).
 //! - An HTTP/1.0 request gets an `HTTP/1.0` status line where Node writes `HTTP/1.1`: hyper
 //!   sets it for an HTTP/1.0 peer and has no option against it (decision 6 item 1).
 //!
@@ -86,6 +87,15 @@ pub(crate) struct RawAnswer(pub &'static [u8]);
 /// Node's `maxHeadersCount` default: Node keeps the first 2000 headers of a request and ignores
 /// the rest; hyper answers 431 to a head with more headers than its limit (default 100).
 const NODE_MAX_HEADERS_COUNT: usize = 2000;
+
+/// Marks a response Node sends with `res.writeHead(status, headers)` and then `res.end(data)`,
+/// its headers given as an object with lower-case names. Node writes those names as given; the
+/// head is stored before the body, so Node sends no `Content-Length` but chunked encoding where
+/// it is available (HTTP/1.1, or HTTP/1.0 with a `TE` naming `chunked`) and otherwise delimits
+/// the body by the close. hyper sends no chunked encoding to HTTP/1.0, so there the port sends
+/// the length (`docs/migration/proposals/webhook-http-edges.md`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WriteHead;
 
 /// Marks a response whose length is the implicit one of Node's `res.end(data)`, which Node sends
 /// only where chunked encoding is available: always on HTTP/1.1, on HTTP/1.0 only when the
@@ -480,8 +490,9 @@ struct TrackedResponseBody {
     inner: Body,
     connection: Arc<Connection>,
     message: u64,
-    /// Hides the length from hyper, which then delimits the body by the close.
-    close_delimited: bool,
+    /// Hides the length from hyper, which then sends the body chunked on HTTP/1.1 and delimits
+    /// it by the close on HTTP/1.0.
+    unsized_body: bool,
     finished: bool,
 }
 
@@ -515,7 +526,7 @@ impl HttpBody for TrackedResponseBody {
     }
 
     fn size_hint(&self) -> SizeHint {
-        if self.close_delimited {
+        if self.unsized_body {
             SizeHint::default()
         } else {
             self.inner.size_hint()
@@ -559,7 +570,10 @@ pub(crate) async fn serve_with(
 ) -> Infallible {
     let registry = Registry::default();
     tokio::spawn(check_connections(Arc::clone(&registry), timeouts));
-    let etag_case = Arc::new(etag_case().await);
+    let cases = Arc::new(HeaderCases {
+        etag: etag_case().await,
+        write_head: write_head_case().await,
+    });
     let next_id = AtomicU64::new(0);
     loop {
         let stream = match listener.accept().await {
@@ -578,34 +592,50 @@ pub(crate) async fn serve_with(
         registry_lock(&registry).insert(id, Arc::clone(&connection));
         let registry = Arc::clone(&registry);
         let router = router.clone();
-        let etag_case = Arc::clone(&etag_case);
+        let cases = Arc::clone(&cases);
         tokio::spawn(async move {
-            serve_connection(stream, router, connection, etag_case, timeouts).await;
+            serve_connection(stream, router, connection, cases, timeouts).await;
             registry_lock(&registry).remove(&id);
         });
     }
 }
 
-/// hyper's record of a header name's case, here `ETag`, which hyper keeps in a private type.
+/// hyper's record of the header name case `ETag` (decision 7 item 1).
+async fn etag_case() -> Extensions {
+    header_case(b"GET / HTTP/1.0\r\nETag: x\r\n\r\n").await
+}
+
+/// hyper's record of the lower-case names Probot's `writeHead` calls give (`content-type`,
+/// `accept`), for [`WriteHead`] responses.
+async fn write_head_case() -> Extensions {
+    header_case(b"GET / HTTP/1.0\r\ncontent-type: x\r\naccept: x\r\n\r\n").await
+}
+
+/// hyper's record of the header name cases of `head`, which hyper keeps in a private type.
 /// `http1::Builder::preserve_header_case` is documented to record the cases of a request's
 /// header names in an extension and to "look for and use such an extension in any provided
 /// `Response`" (hyper 1.13 `src/server/conn/http1.rs`); for names the extension does not
-/// hold, the encoder still applies title case. Parsing one request that carries `ETag` gives
-/// the extension (decision 7 item 1); `headers_are_written_in_nodes_case_and_order` fails if
-/// hyper stops honouring it.
-async fn etag_case() -> Extensions {
+/// hold, the encoder still applies title case. Parsing one request with these names gives the
+/// extension; `headers_are_written_in_nodes_case_and_order` fails if hyper stops honouring it.
+async fn header_case(head: &'static [u8]) -> Extensions {
     let captured = Arc::new(Mutex::new(Extensions::new()));
     let slot = Arc::clone(&captured);
     let service = service_fn(move |request: Request<Incoming>| {
         *slot.lock().unwrap_or_else(PoisonError::into_inner) = request.extensions().clone();
         async { Ok::<_, Infallible>(Response::new(Body::empty())) }
     });
-    let request = OneRequest(b"GET / HTTP/1.0\r\nETag: x\r\n\r\n");
+    let request = OneRequest(head);
     let _ = http1::Builder::new()
         .preserve_header_case(true)
         .serve_connection(request, service)
         .await;
     std::mem::take(&mut *captured.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// The header name cases the connection gives responses, as hyper records them.
+struct HeaderCases {
+    etag: Extensions,
+    write_head: Extensions,
 }
 
 /// A connection that delivers one request and discards the answer.
@@ -670,7 +700,7 @@ async fn serve_connection(
     stream: TcpStream,
     router: Router,
     connection: Arc<Connection>,
-    etag_case: Arc<Extensions>,
+    cases: Arc<HeaderCases>,
     timeouts: Timeouts,
 ) {
     let stream = Arc::new(stream);
@@ -682,7 +712,7 @@ async fn serve_connection(
     let service = service_fn(move |request: Request<Incoming>| {
         let router = router.clone();
         let connection = Arc::clone(&service_connection);
-        let etag_case = Arc::clone(&etag_case);
+        let cases = Arc::clone(&cases);
         async move {
             if request.method() == Method::CONNECT {
                 return Err(ConnectClosed);
@@ -706,16 +736,22 @@ async fn serve_connection(
             }
             let (mut parts, body) = response.into_parts();
             let implicit_length = parts.extensions.remove::<ImplicitLength>().is_some();
-            if implicit_length {
+            let write_head = parts.extensions.remove::<WriteHead>().is_some();
+            if implicit_length || write_head {
                 // hyper writes the length from the body after the headers, where Node writes
-                // an implicit one. `HeaderMap::remove` swap-removes, moving the last header into
-                // the removed one's place; the order holds because axum appends the length last.
+                // an implicit one, or none. `HeaderMap::remove` swap-removes, moving the last
+                // header into the removed one's place; the order holds because axum appends the
+                // length last.
                 parts.headers.remove(CONTENT_LENGTH);
             }
             if parts.headers.contains_key(ETAG) {
-                parts.extensions.extend(etag_case.as_ref().clone());
+                parts.extensions.extend(cases.etag.clone());
             }
-            let close_delimited = implicit_length && !chunked_by_default;
+            if write_head {
+                parts.extensions.extend(cases.write_head.clone());
+            }
+            let unsized_body = (implicit_length && !chunked_by_default)
+                || (write_head && (version != Version::HTTP_10 || !chunked_by_default));
             set_date(&mut parts.headers);
             set_connection(keep_alive, chunked_by_default, &mut parts.headers);
             if version == Version::HTTP_10 {
@@ -728,7 +764,7 @@ async fn serve_connection(
                 inner: body,
                 connection,
                 message,
-                close_delimited,
+                unsized_body,
                 finished: false,
             };
             if body.is_end_stream() {

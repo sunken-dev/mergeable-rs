@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod connection;
 mod dotenv;
+mod webhook;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -18,6 +19,7 @@ use socket2::{Domain, Socket, Type};
 use tokio::net::{TcpListener, lookup_host};
 use tracing::info;
 use tracing_subscriber::filter::LevelFilter;
+use webhook::{NoHandlers, Webhooks};
 
 /// A `LOG_LEVEL` that pino rejects at startup.
 #[derive(Debug, thiserror::Error)]
@@ -126,7 +128,17 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("cannot listen on port {}", config.port))?;
     info!("Listening on http://{}", listener.local_addr()?);
-    let router = app::router(AppState { config, clock });
+    let webhooks = Arc::new(Webhooks {
+        path: config.webhook_path.clone(),
+        secret: config.webhook_secret.clone(),
+        dispatch: Arc::new(NoHandlers),
+        still_processing_after: webhook::STILL_PROCESSING_AFTER,
+    });
+    let router = app::router(AppState {
+        config,
+        clock,
+        webhooks,
+    });
     // Neither Probot nor mergeable installs a signal handler, so SIGTERM and SIGINT end the
     // process at once, as they end the Node app: no connection is drained.
     match connection::serve(listener, router).await {}

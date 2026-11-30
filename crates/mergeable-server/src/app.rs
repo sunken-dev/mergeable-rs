@@ -1,6 +1,7 @@
 //! The HTTP routes of Probot's Express app.
 //!
-//! Probot 13 serves `GET /ping` itself (server.js: `expressApp.get("/ping", ...)`); the routes
+//! Probot 13 mounts the webhook middleware ([`webhook`]) ahead of its routes and serves
+//! `GET /ping` itself (server.js: `expressApp.get("/ping", ...)`); the routes
 //! of its default app (`GET /`, `GET /probot` and `/probot/static/`) are added by plan Task 4b;
 //! every other request reaches Express's final handler (finalhandler 1.2),
 //! which answers 404. Express routes without strict or case-sensitive options, so `/PING/`
@@ -13,22 +14,25 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
+use axum::extract::State;
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Version, header};
 use axum::middleware::Next;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
 use crate::connection::{ImplicitLength, RawAnswer, names_word, start_reading};
+use crate::webhook::{self, Webhooks};
 
 /// What the handlers share.
 #[derive(Clone)]
 #[allow(
     dead_code,
-    reason = "the webhook and metrics routes read the settings and the clock"
+    reason = "the rate-limit and metrics routes read the settings and the clock"
 )]
 pub struct AppState {
     pub config: Arc<Config>,
     pub clock: Arc<dyn Clock>,
+    pub webhooks: Arc<Webhooks>,
 }
 
 /// Builds the router for the app.
@@ -154,10 +158,22 @@ async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response
 /// Express's `ETag` for the body `GET,HEAD`: weak, body length and SHA-1.
 const OPTIONS_ETAG: &str = "W/\"8-ZRAf8oNBS3Bjb/SU2GYZCmbtmXg\"";
 
-async fn express(request: Request<Body>) -> Response<Body> {
+async fn express(State(state): State<AppState>, request: Request<Body>) -> Response<Body> {
+    let mut response = webhook::handle(&state.webhooks, request, |request| routes(&request)).await;
+    // Express sets X-Powered-By before any handler runs, so it comes first.
+    let headers = std::mem::take(response.headers_mut());
+    response
+        .headers_mut()
+        .insert("x-powered-by", HeaderValue::from_static("Express"));
+    response.headers_mut().extend(headers);
+    response
+}
+
+/// The routes after the webhook middleware: `/ping`, then finalhandler's 404.
+fn routes(request: &Request<Body>) -> Response<Body> {
     let path = pathname(request.uri().path());
     let method = request.method();
-    let mut response = if is_ping_path(path) && *method == Method::OPTIONS {
+    if is_ping_path(path) && *method == Method::OPTIONS {
         let mut response = Response::new(Body::from("GET,HEAD"));
         let headers = response.headers_mut();
         headers.insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
@@ -181,14 +197,7 @@ async fn express(request: Request<Body>) -> Response<Body> {
         }
     } else {
         not_found(method, path)
-    };
-    // Express sets X-Powered-By before any handler runs, so it comes first.
-    let headers = std::mem::take(response.headers_mut());
-    response
-        .headers_mut()
-        .insert("x-powered-by", HeaderValue::from_static("Express"));
-    response.headers_mut().extend(headers);
-    response
+    }
 }
 
 /// The request path as `parseurl` reads it: without fragment and query.
@@ -315,6 +324,7 @@ mod tests {
 
     use super::{AppState, router};
     use crate::config::Config;
+    use crate::webhook::{self, NoHandlers, Webhooks};
 
     fn state() -> AppState {
         let env = |name: &str| match name {
@@ -324,8 +334,15 @@ mod tests {
             ),
             _ => None,
         };
+        let config = Arc::new(Config::from_env(env).unwrap());
         AppState {
-            config: Arc::new(Config::from_env(env).unwrap()),
+            webhooks: Arc::new(Webhooks {
+                path: config.webhook_path.clone(),
+                secret: config.webhook_secret.clone(),
+                dispatch: Arc::new(NoHandlers),
+                still_processing_after: webhook::STILL_PROCESSING_AFTER,
+            }),
+            config,
             clock: Arc::new(SystemClock),
         }
     }
@@ -987,6 +1004,164 @@ mod tests {
         )
         .await;
         assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn webhook_answers_are_written_like_node() {
+        // Measured in mergeable-js-sut:6f55264 with raw sockets.
+        let ping = "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        let unsupported = "{\"error\":\"Unsupported \\\"Content-Type\\\" header value. Must be \\\"application/json\\\"\"}";
+        let response = wire_as_written(format!(
+            "POST /api/github/webhooks HTTP/1.1\r\nHost: a\r\ncontent-type: text/plain\r\nContent-Length: 2\r\n\r\n{{}}{ping}"
+        ))
+        .await;
+        assert!(
+            response.starts_with("HTTP/1.1 415 Unsupported Media Type\r\n"),
+            "{response}"
+        );
+        assert_eq!(
+            header_names(&response),
+            [
+                "X-Powered-By",
+                "content-type",
+                "accept",
+                "Date",
+                "Connection",
+                "Keep-Alive",
+                "Transfer-Encoding"
+            ],
+            "{response}"
+        );
+        // Node writes the chunk size in lower-case hex (53 has no letter); hyper in upper case.
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(
+            body.starts_with(&format!(
+                "53\r\n{unsupported}\r\n0\r\n\r\nHTTP/1.1 200 OK\r\n"
+            )),
+            "{response}"
+        );
+    }
+
+    #[tokio::test]
+    async fn webhook_answers_after_write_head_are_framed_like_node() {
+        let ping = "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        let unsupported = "{\"error\":\"Unsupported \\\"Content-Type\\\" header value. Must be \\\"application/json\\\"\"}";
+        let missing = "{\"error\":\"Required headers missing: x-github-event, x-hub-signature-256, x-github-delivery\"}";
+        let response = wire_as_written(
+            "POST /api/github/webhooks HTTP/1.1\r\nHost: a\r\ncontent-type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+        )
+        .await;
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        assert_eq!(body, format!("5C\r\n{missing}\r\n0\r\n\r\n"), "Node: 5c");
+        // HTTP/1.0 without TE: no length, delimited by the close.
+        let response = wire_as_written(
+            "POST /api/github/webhooks HTTP/1.0\r\ncontent-type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+        )
+        .await;
+        assert_eq!(
+            header_names(&response),
+            ["X-Powered-By", "content-type", "Date", "Connection"],
+            "{response}"
+        );
+        assert!(
+            response.ends_with(&format!("\r\nConnection: close\r\n\r\n{missing}")),
+            "{response}"
+        );
+        // HTTP/1.0 with TE naming chunked: Node sends chunked and keeps the connection; hyper
+        // sends no chunked encoding to HTTP/1.0, so the port sends the length.
+        let response = wire_as_written(format!(
+            "POST /api/github/webhooks HTTP/1.0\r\nConnection: keep-alive\r\nTE: chunked\r\ncontent-type: text/plain\r\nContent-Length: 2\r\n\r\n{{}}{ping}"
+        ))
+        .await;
+        assert_eq!(
+            header_names(&response),
+            [
+                "X-Powered-By",
+                "content-type",
+                "accept",
+                "Date",
+                "Connection",
+                "Keep-Alive",
+                "Content-Length"
+            ],
+            "{response}"
+        );
+        assert!(
+            response.contains(&format!("\r\n\r\n{unsupported}HTTP/1.1 200 OK\r\n")),
+            "{response}"
+        );
+    }
+
+    #[tokio::test]
+    async fn webhook_answers_to_head_bad_urls_and_deliveries_are_written_like_node() {
+        let ping = "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        // HEAD: neither length nor chunked encoding, and the connection stays usable.
+        let response = wire_as_written(format!(
+            "HEAD /api/github/webhooks HTTP/1.1\r\nHost: a\r\n\r\n{ping}"
+        ))
+        .await;
+        assert!(
+            response.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{response}"
+        );
+        assert_eq!(
+            header_names(&response),
+            [
+                "X-Powered-By",
+                "content-type",
+                "Date",
+                "Connection",
+                "Keep-Alive"
+            ],
+            "{response}"
+        );
+        assert!(
+            response.contains("\r\n\r\nHTTP/1.1 200 OK\r\n"),
+            "{response}"
+        );
+        // 422 for a URL new URL() rejects.
+        let response =
+            wire_as_written("GET // HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").await;
+        assert!(
+            response.starts_with("HTTP/1.1 422 Unprocessable Entity\r\n"),
+            "{response}"
+        );
+        assert_eq!(
+            header_names(&response),
+            [
+                "X-Powered-By",
+                "content-type",
+                "Date",
+                "Connection",
+                "Transfer-Encoding"
+            ],
+            "{response}"
+        );
+        // An accepted delivery: res.end("ok\n").
+        let body = r#"{"zen":"z"}"#;
+        let signature = harness::webhook::sign(body.as_bytes(), "development");
+        let response = wire_as_written(format!(
+            "POST /api/github/webhooks HTTP/1.1\r\nHost: a\r\ncontent-type: application/json\r\n\
+             x-github-event: ping\r\nx-github-delivery: d\r\nx-hub-signature-256: {signature}\r\n\
+             Content-Length: {}\r\n\r\n{body}{ping}",
+            body.len()
+        ))
+        .await;
+        assert_eq!(
+            header_names(&response),
+            [
+                "X-Powered-By",
+                "Date",
+                "Connection",
+                "Keep-Alive",
+                "Content-Length"
+            ],
+            "{response}"
+        );
+        assert!(
+            response.contains("\r\nContent-Length: 3\r\n\r\nok\nHTTP/1.1 200 OK\r\n"),
+            "{response}"
+        );
     }
 
     #[tokio::test]

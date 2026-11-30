@@ -3,3 +3,19 @@
 # every scenario. "#" starts a comment. Unlisted scenarios run as ignored tests;
 # `cargo xtask port-status` lists the unlisted ones that pass.
 runtime/ping/
+# runtime/webhook/ but webhook_proxy_url_inert_pass, whose delivery runs the pull_request handlers.
+runtime/webhook/duplicate_signature_header
+runtime/webhook/empty_body_signed
+runtime/webhook/get_not_routed
+runtime/webhook/malformed_json_signed
+runtime/webhook/missing_delivery_header_rejected
+runtime/webhook/missing_event_header_rejected
+runtime/webhook/non_json_content_type
+runtime/webhook/oversized_body
+runtime/webhook/put_not_routed
+runtime/webhook/signature_without_scheme_rejected
+runtime/webhook/signed_ping_accepted
+runtime/webhook/unknown_event_accepted
+runtime/webhook/unsigned_delivery_rejected
+runtime/webhook/wrong_path_not_found
+runtime/webhook/wrong_signature_rejected
