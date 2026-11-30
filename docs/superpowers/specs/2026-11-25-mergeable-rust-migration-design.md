@@ -141,7 +141,7 @@ into the check-run text). Policy:
 ### 5.6 Recorder and runner
 - `cargo xtask record [filter]`: runs scenarios against the pinned JS app, writes `expected` blocks. Refuses to overwrite a golden
   that differs without `--accept`, and prints the diff.
-- `cargo test -p harness`: runs all scenarios against the Rust binary, compares with goldens. Does not need Node. `MERGEABLE_SUT=js` runs the same runner against the JS app (Docker).
+- `cargo test -p harness --test scenarios`: `MERGEABLE_SUT` selects the SUT, both in Docker. `MERGEABLE_SUT=rust` (or `cargo xtask ci --with-rust`) runs the scenarios of the ratchet `harness/port-passing.txt` against the Rust SUT and the others as ignored tests; `MERGEABLE_SUT=js` runs every scenario against the JS app. Unset, the runner skips every scenario with a message, so `cargo test` and the CI `check` job need no Docker. Runs are compared with the goldens.
 - JS SUT isolation: internal Docker network without egress, fakes reached through a relay container; Octokit throttling/retry disabled in the JS SUT (excluded traffic per §2, and otherwise incompatible with a frozen clock). The Rust SUT runs from a test image in the same relay topology (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R2). `harness/port-passing.txt` is the ratchet: the scenario ids or prefixes listed in it must pass against the Rust SUT, and unlisted scenarios run as ignored tests (ruling 2a-R3 of the same plan).
 - `cargo xtask diff-fuzz --duration <t>`: live differential fuzzing (needs Node).
 - JS reference is vendored as a git submodule at `reference/mergeable` pinned to the commit above, installed with `npm ci`.
