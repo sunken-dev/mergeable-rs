@@ -177,3 +177,44 @@ Earlier decisions stand.
 - Conditions: a comment at `set_date` states this with the measurement; any later header that Node writes from the faked `Date` (application code, not Node internals) uses the injected `Clock`.
 
 Earlier decisions stand.
+
+## Decision 8 — HTTP edges of the webhook route (phase 2a Task 8)
+- Proposal: `docs/migration/proposals/webhook-http-edges.md` (package `8b45d2b..39cb4c8`, `task-8-report.md`). Rulings rest on the implementer's measurements (raw sockets, `mergeable-js-sut:6f55264`, `--network none`) and on reading hyper 1.13, `http` 1.5 and serde_json; the gatekeeper did not re-measure this round.
+
+### Item 1 — chunk sizes in upper-case hex
+- Decision: APPROVED WITH CONDITIONS.
+- Reasons: hyper writes `{len:X}` (`hyper-1.13.0/src/proto/h1/encode.rs:361`) with no option; the body's framing cannot be produced outside hyper for a kept-alive answer, and rewriting it on the socket is the output rewriter rejected in decisions 4 and 6. RFC 9112 §7.1 and RFC 5234 §2.3 make the case insignificant.
+- Conditions: differences-chapter entry drafted in the proposal (carried per decision 7); the pinning test stays.
+
+### Item 2 — HTTP/1.0 with `TE: chunked` and a `writeHead` answer
+- Decision: APPROVED WITH CONDITIONS (the `Content-Length` form).
+- Reasons: hyper never sends chunked to HTTP/1.0 (`role.rs:933-937`); of the two possible forms, `Content-Length` with keep-alive keeps Node's connection behaviour and the same body.
+- Conditions: drafted entry; the pinning test stays. This closes decision 6 item 2's carry for `writeHead` answers.
+
+### Item 3 — `Expect` values hyper does not continue
+- Decision: REJECTED (implement parity).
+- Reasons: the proposal's risk (unflushed bytes of an earlier answer) is already tracked by the connection layer's flush state, and hyper writes nothing for a request until its service returns. Node buffers a pipelined request's `writeContinue` on its response until that response gets the socket, so waiting for the previous response's flush is Node's own order.
+- Conditions: for an HTTP/1.1 request whose `Expect` matches `/(?:^|\W)100-continue(?:$|\W)/i` and for which hyper sends no 100 of its own (any value other than exactly `100-continue`, or a request without a body), the service waits until the previous response is flushed, writes exactly `HTTP/1.1 100 Continue\r\n\r\n` (waiting for writability, not one `try_write`), and only then proceeds; the 100 does not change the response state of decision 5's amendment. hyper's own 100 is kept where it sends one, so a request never gets two. Wire tests: a list value, a body-less request, and a pipelined request behind an unflushed answer.
+
+### Item 4 — the 431 at the edges
+- (a) trailing white space of a value, (b) more than 2000 headers, (c) a head over hyper's read buffer, (e) timing while the head is arriving, (f) an oversized head in the same read as an earlier pipelined request: APPROVED WITH CONDITIONS. Reasons: (a) httparse drops the white space before the port sees it; (b) Node keeps the first 2000 header lines, and their order across names is not available from `HeaderMap` (hyper's `OriginalHeaderOrder` is ffi-only), so raising the limit would trade the 431 for an inexact header set at a larger per-request cost; (c) only a head over 417,792 bytes made mostly of uncounted white space reaches it, and matching Node would need an unbounded read buffer; (e) and (f) need the head's bytes before hyper's parse or the message boundary in the read stream (decision 6 item 4). Condition: one drafted entry listing all five with their effect, including that a head that never completes gets the port's 408 (60–90 s) where Node answers 431 as soon as the limit is reached.
+- (d) fragment: APPROVED (as decision 4 item 1a). Absolute-form scheme and host: REJECTED (implement parity): `http::Uri` keeps scheme and authority, and the scheme loses only its case, so the counted length equals the target as sent minus the fragment. Conditions: the count uses scheme, `://`, authority and `path_and_query().as_str()`; wire tests near the 16384 boundary with an absolute-form target, with and without a path, and with an upper-case scheme.
+
+### Item 5 — the fragment in `Unknown route` and the 422 message
+- Decision: APPROVED WITH CONDITIONS, as decision 4 item 1a. Condition: the fragment entry of decision 4 covers these messages, with an example.
+
+### Item 6 — JSON that `JSON.parse` accepts
+- Depth over 128: REJECTED (implement parity). serde_json's `unbounded_depth` with `serde_stacker` (both maintained) removes the limit. Conditions: an iterative drop (and no recursive `Debug`/`Display`) for deep values, as serde_json's documentation requires; the same applies wherever the port parses JSON that JS parses with `JSON.parse` (API responses included); tests at depth 129 and 100,000; measure the depth at which Node itself fails (`JSON.parse` or later code), and treat a JS failure there as a decision 2 / §5.4 case.
+- Lone surrogate escapes and numbers beyond `f64` (`1e400`): APPROVED WITH CONDITIONS. Reasons: parity would need a UTF-16 string model throughout (JS keeps and re-escapes the surrogate) or a JS number model with `Infinity` and its serialisation; neither is reasonable for input GitHub produces from UTF-8 text and bounded integers. ASSUMPTION (unverified): GitHub deliveries contain neither. Conditions: the port answers 400 `SyntaxError: Invalid JSON` without panicking (pinned by tests); drafted entry with the examples.
+
+### Item 7 — a signed payload that is a number, a string or `true`
+- JS: `@octokit/webhooks`' `receive` throws on `"action" in payload`, the middleware's catch fails, and Node exits without an answer and without outbound requests (measured).
+- Ruling: design §5.4 (crash without outbound behaviour): scenarios marked `undefined: true`, safety-only comparison; decision 2 C3 (the Rust response is fixed in code and documented: 500 `{"error":"Error: An Unspecified error occurred"}`, nothing dispatched), C4 (panic detection) and C7 (differences entry: JS restarts with a cold cache and repeated startup traffic, loses in-flight deliveries, stops the scheduler interval until the restart; Rust keeps serving) apply.
+- Conditions: a `BUGS.md` entry (next free id, BUG-063 if still free) naming the throwing statements (`receive`'s `"action" in payload`; the catch at `dist-node/index.js:629`) and the scenarios; recorded scenarios `runtime/webhook/non_object_payload_number_crash`, `..._string_crash` and `..._true_crash` with `undefined: true` and `bugs:`; no trigger after the crashing delivery and no scheduler (C1, C2); the unit test for all three stays; the BUGS.md entry is fixed only after the parity tag.
+
+### Item 8 — Express's 404 waits for the request body
+- Decision: REJECTED (implement parity).
+- Reasons: finalhandler answers on `onFinished(req)` after `req.resume()`; the port can read the body to its end before answering. hyper's 100 Continue then goes out when the body is first read, as Node's does, and decision 5's request timeout covers a body that never ends.
+- Conditions: the 404 handler drains the body before answering; wire tests: `POST /ping` with `Expect: 100-continue` and the body sent 400 ms later (100 at once, 404 after the body), and a slow body without `Expect`. Probot's `Unknown route` 404 keeps answering at once (measured).
+
+Approved items here are carried to plan 2e's differences checklist per decision 7. Earlier decisions stand.
