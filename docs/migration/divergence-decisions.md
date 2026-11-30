@@ -225,3 +225,16 @@ Approved items here are carried to plan 2e's differences checklist per decision 
 - Item 6, GitHub API responses: carried (`phase2-carries.md`) to the 2b task that first decodes API response bodies into values or changes the client's JSON handling, whichever comes first. Conditions: that task makes parse, drop and stringify depth-safe together and measures Octokit's `toErrorMessage` on a deep error body (a Node failure there is a decision 2 / §5.4 case); no golden or fuzz run compares API JSON deeper than 128 before then; until then a deep API body gives a decode error, never a panic or stack overflow, pinned by a client test.
 - New residuals, APPROVED: an absolute-form target without a path counts one byte more than in Node (`http` reads it as `/`); an echoed absolute-form scheme is lower-case (`http::Scheme` keeps standard schemes without their case). Both are drafted (431 entry; decision 4's fragment entry) and pinned.
 - User decisions (CA trust store; Probot's default app routes dropped) are recorded by the controller; each gets a differences-chapter entry carried to plan 2e like the approved items.
+
+## User decisions (2026-11-30)
+Recorded by the controller; the gatekeeper was informed. Each gets a differences-chapter entry (drafted in `proposals/ca-trust.md` and `proposals/probot-default-app.md`) carried to plan 2e like the approved items.
+
+### CA trust store
+- Decision (user, verbatim): "the difference is accepted by me just document it".
+- Difference: the port trusts the operating system's CA store; Node 20 trusts its bundled Mozilla root list and adds the file named by `NODE_EXTRA_CA_CERTS`.
+- Facts, verified: image `mergeable-js-sut:6f55264` runs Node v20.20.2 (OpenSSL 3.0.19); `node --help` lists `--use-bundled-ca` as the default, `--use-openssl-ca` as the opt-in, and `NODE_EXTRA_CA_CERTS` (additional CA file, read once at process start); `tls.rootCertificates.length` is 144. reqwest 0.13.5 with rustls verifies through rustls-platform-verifier 0.7.1; its `Cargo.toml` pulls `rustls-native-certs` for unix targets other than Android and Apple, `security-framework` for Apple targets, and `webpki-root-certs` only for `wasm32` (and as a dev-dependency).
+- Consequence: the production image must install `ca-certificates`; extra CAs go into the OS store.
+
+### Probot's default app routes
+- Decision (user): option (b). The port does not serve Probot's `defaultApp` routes: `GET /` (302 to `/probot`), `GET /probot` (landing page with package name, version and description) and `/probot/static/` (css, images) answer the express 404 page.
+- Consequence: the ported helm chart (plan 2e) probes `/ping` for liveness and readiness; the reference chart (`reference/mergeable/helm/mergeable/templates/deployment.yaml`, lines 61 and 65) probes `/probot`. Task 4b of the phase-2a plan is removed.
