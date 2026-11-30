@@ -1,10 +1,11 @@
 //! The HTTP routes of Probot's Express app.
 //!
 //! Probot 13 mounts the webhook middleware ([`webhook`]) ahead of its routes and serves
-//! `GET /ping` itself (server.js: `expressApp.get("/ping", ...)`); the routes
-//! of its default app (`GET /`, `GET /probot` and `/probot/static/`) are added by plan Task 4b;
-//! every other request reaches Express's final handler (finalhandler 1.2),
-//! which answers 404 once the request body has been read. Express routes without strict or case-sensitive options, so `/PING/`
+//! `GET /ping` itself (server.js: `expressApp.get("/ping", ...)`). Every other request reaches
+//! Express's final handler (finalhandler 1.2), which answers 404 once the request body has been
+//! read; so do the routes of Probot's default app (`GET /`, `GET /probot` and
+//! `/probot/static/`), which are not ported (user decision 2026-11-30, phase-2a plan ruling
+//! 2a-R5). Express routes without strict or case-sensitive options, so `/PING/`
 //! reaches the route, `HEAD` is answered by the `GET` handler and `OPTIONS` by the route's
 //! method list.
 
