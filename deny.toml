@@ -24,6 +24,12 @@ allow = [
 crate = "webpki-root-certs"
 allow = ["CDLA-Permissive-2.0"]
 
+# A build dependency of psm (stacker, under serde_stacker): Apache-2.0 with the LLVM exception,
+# which only waives conditions for code embedded in binaries.
+[[licenses.exceptions]]
+crate = "ar_archive_writer"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

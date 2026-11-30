@@ -13,7 +13,8 @@
 //! 5. a missing `x-github-event`, `x-hub-signature-256` or `x-github-delivery` (present but
 //!    empty counts as given): 400 naming the missing ones;
 //! 6. after reading the whole body, without a size limit: a signature that does not match, an
-//!    empty body or an empty signature: 400; a body that is not JSON: 400;
+//!    empty body or an empty signature: 400; a body that is not JSON: 400 (nesting is not
+//!    limited, as in `JSON.parse`; see [`Json`]);
 //! 7. an empty event name or a payload JavaScript reads as false (`null`, `false`, `0`,
 //!    `""`): 500;
 //! 8. the dispatch: `ok\n` or the handler error.
@@ -37,17 +38,23 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use sha2::Sha256;
 
+use mergeable_core::json::Json;
+
 use crate::connection::{ImplicitLength, WriteHead};
 
 /// A verified webhook delivery.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
+#[allow(
+    dead_code,
+    reason = "event handlers read the delivery; NoHandlers reads none of it"
+)]
 pub struct Delivery {
     /// `x-github-delivery`.
     pub id: String,
     /// `x-github-event`.
     pub event: String,
-    /// The parsed body.
-    pub payload: serde_json::Value,
+    /// The parsed body, of any depth.
+    pub payload: Json,
 }
 
 /// A failed dispatch; the endpoint answers `{"error": "<name>: <message>"}` with `status`, or
@@ -225,8 +232,7 @@ async fn receive(
     if !verify(secret, &payload, &signature) {
         return Err(Failure::SignatureMismatch);
     }
-    let payload: serde_json::Value =
-        serde_json::from_str(&payload).map_err(|_| Failure::InvalidJson)?;
+    let payload = Json::parse(&payload).map_err(|_| Failure::InvalidJson)?;
     if event.is_empty() {
         return Err(Failure::NoEventName);
     }
@@ -374,9 +380,17 @@ mod tests {
     const SECRET: &str = "s3cret";
     const PING: &str = r#"{"zen":"Keep it logically awesome.","hook_id":1}"#;
 
+    /// What a test reads of a dispatched delivery.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Recorded {
+        id: String,
+        event: String,
+        payload: serde_json::Value,
+    }
+
     /// Records the deliveries it gets and answers with `result`.
     struct Recorder {
-        deliveries: Mutex<Vec<Delivery>>,
+        deliveries: Mutex<Vec<Recorded>>,
         result: Result<(), HandlerError>,
         delay: Duration,
     }
@@ -390,7 +404,7 @@ mod tests {
             })
         }
 
-        fn deliveries(&self) -> Vec<Delivery> {
+        fn deliveries(&self) -> Vec<Recorded> {
             self.deliveries
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -405,7 +419,11 @@ mod tests {
                 self.deliveries
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .push(delivery);
+                    .push(Recorded {
+                        id: delivery.id.clone(),
+                        event: delivery.event.clone(),
+                        payload: (*delivery.payload).clone(),
+                    });
                 self.result.clone()
             })
         }
@@ -741,7 +759,7 @@ mod tests {
         assert_eq!(answer_with(state, ping(&[])).await.0, StatusCode::OK);
         assert_eq!(
             recorder.deliveries(),
-            [Delivery {
+            [Recorded {
                 id: "72d3162e-cc78-11e3-81ab-4c9367dc0958".to_owned(),
                 event: "ping".to_owned(),
                 payload: serde_json::from_str(PING).unwrap(),
@@ -855,6 +873,33 @@ mod tests {
             assert_eq!(
                 recorder.deliveries().len(),
                 usize::from(status == 200),
+                "{payload}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn deep_payloads_are_accepted_like_json_parse() {
+        // Measured in mergeable-js-sut:6f55264: Node accepts a signed ping nested 129, 100,000
+        // and 5,000,000 arrays deep.
+        for depth in [129, 100_000] {
+            let payload = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+            let answer = answer(delivery("ping", payload.as_bytes(), &[])).await;
+            assert_eq!(answer, (StatusCode::OK, "ok\n".to_owned()), "{depth}");
+        }
+    }
+
+    #[tokio::test]
+    async fn json_that_only_json_parse_accepts_is_invalid() {
+        // Decision 8 item 6: JSON.parse accepts these, the port answers 400 without panicking.
+        let lone = format!("{{\"a\":\"{}ud800\"}}", '\\');
+        for payload in [lone.as_str(), "{\"a\":1e400}"] {
+            assert_eq!(
+                answer(delivery("ping", payload.as_bytes(), &[])).await,
+                (
+                    StatusCode::BAD_REQUEST,
+                    "{\"error\":\"SyntaxError: Invalid JSON\"}".to_owned()
+                ),
                 "{payload}"
             );
         }
