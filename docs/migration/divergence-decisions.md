@@ -218,3 +218,10 @@ Earlier decisions stand.
 - Conditions: the 404 handler drains the body before answering; wire tests: `POST /ping` with `Expect: 100-continue` and the body sent 400 ms later (100 at once, 404 after the body), and a slow body without `Expect`. Probot's `Unknown route` 404 keeps answering at once (measured).
 
 Approved items here are carried to plan 2e's differences checklist per decision 7. Earlier decisions stand.
+
+## Decision 8 check and amendment (2026-11-30)
+- Checked at `7b1a029` (fix round 1 of Task 8): conditions of items 1–8 met; one test added below.
+- Item 3: hyper 1.13 hands a pipelined request to the app only after the previous answer is flushed, so the wait for the flush never blocks today and the wire test cannot exercise it. Accepted; condition: a state-level unit test pins that `previous_response_flushed` stays pending while `unflushed` is set and completes once the flush is signalled.
+- Item 6, GitHub API responses: carried (`phase2-carries.md`) to the 2b task that first decodes API response bodies into values or changes the client's JSON handling, whichever comes first. Conditions: that task makes parse, drop and stringify depth-safe together and measures Octokit's `toErrorMessage` on a deep error body (a Node failure there is a decision 2 / §5.4 case); no golden or fuzz run compares API JSON deeper than 128 before then; until then a deep API body gives a decode error, never a panic or stack overflow, pinned by a client test.
+- New residuals, APPROVED: an absolute-form target without a path counts one byte more than in Node (`http` reads it as `/`); an echoed absolute-form scheme is lower-case (`http::Scheme` keeps standard schemes without their case). Both are drafted (431 entry; decision 4's fragment entry) and pinned.
+- User decisions (CA trust store; Probot's default app routes dropped) are recorded by the controller; each gets a differences-chapter entry carried to plan 2e like the approved items.
