@@ -4,7 +4,7 @@
 //! `GET /ping` itself (server.js: `expressApp.get("/ping", ...)`); the routes
 //! of its default app (`GET /`, `GET /probot` and `/probot/static/`) are added by plan Task 4b;
 //! every other request reaches Express's final handler (finalhandler 1.2),
-//! which answers 404. Express routes without strict or case-sensitive options, so `/PING/`
+//! which answers 404 once the request body has been read. Express routes without strict or case-sensitive options, so `/PING/`
 //! reaches the route, `HEAD` is answered by the `GET` handler and `OPTIONS` by the route's
 //! method list.
 
@@ -17,6 +17,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Version, header};
 use axum::middleware::Next;
+use hyper::body::Body as _;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
@@ -170,7 +171,7 @@ async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response
 const OPTIONS_ETAG: &str = "W/\"8-ZRAf8oNBS3Bjb/SU2GYZCmbtmXg\"";
 
 async fn express(State(state): State<AppState>, request: Request<Body>) -> Response<Body> {
-    let mut response = webhook::handle(&state.webhooks, request, |request| routes(&request)).await;
+    let mut response = webhook::handle(&state.webhooks, request, routes).await;
     // Express sets X-Powered-By before any handler runs, so it comes first.
     let headers = std::mem::take(response.headers_mut());
     response
@@ -181,7 +182,7 @@ async fn express(State(state): State<AppState>, request: Request<Body>) -> Respo
 }
 
 /// The routes after the webhook middleware: `/ping`, then finalhandler's 404.
-fn routes(request: &Request<Body>) -> Response<Body> {
+async fn routes(request: Request<Body>) -> Response<Body> {
     let path = pathname(request.uri().path());
     let method = request.method();
     if is_ping_path(path) && *method == Method::OPTIONS {
@@ -207,7 +208,14 @@ fn routes(request: &Request<Body>) -> Response<Body> {
             response
         }
     } else {
-        not_found(method, path)
+        let response = not_found(method, path);
+        // finalhandler answers once the request has ended (`onFinished(req, write)` after
+        // `req.resume()`): the body is read to its end first.
+        let mut body = request.into_body();
+        while let Some(Ok(_)) =
+            std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
+        {}
+        response
     }
 }
 
@@ -957,6 +965,8 @@ mod tests {
     async fn expect_100_continue_is_answered_before_the_response_like_node() {
         use tokio::io::AsyncWriteExt as _;
 
+        // Measured in mergeable-js-sut:6f55264: 100 Continue at once, Express's 404 once the
+        // body has arrived (finalhandler waits for the request to end).
         for expect in ["100-continue", "100-Continue"] {
             let mut stream = connect_app().await;
             stream
@@ -969,12 +979,43 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            let interim = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+            let interim = read_for(&mut stream, std::time::Duration::from_millis(400)).await;
+            assert_eq!(interim, "HTTP/1.1 100 Continue\r\n\r\n", "{expect}");
+            stream.write_all(b"{}").await.unwrap();
+            let response = read_for(&mut stream, std::time::Duration::from_secs(1)).await;
             assert!(
-                interim.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 404 Not Found\r\n"),
-                "{expect}: {interim}"
+                response.starts_with("HTTP/1.1 404 Not Found\r\n"),
+                "{expect}: {response}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn express_404_waits_for_the_request_body_like_finalhandler() {
+        use tokio::io::AsyncWriteExt as _;
+
+        let mut stream = connect_app().await;
+        stream
+            .write_all(b"POST /nope HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nConnection: close\r\n\r\n{}")
+            .await
+            .unwrap();
+        let early = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+        assert_eq!(early, "");
+        stream.write_all(b"{}").await.unwrap();
+        let response = read_for(&mut stream, std::time::Duration::from_secs(1)).await;
+        assert!(
+            response.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{response}"
+        );
+        assert!(response.contains("Cannot POST /nope"), "{response}");
+        // Probot's Unknown route answers at once (measured).
+        let mut stream = connect_app().await;
+        stream
+            .write_all(b"PUT /api/github/webhooks HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nConnection: close\r\n\r\n{}")
+            .await
+            .unwrap();
+        let early = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+        assert!(early.starts_with("HTTP/1.1 404 Not Found\r\n"), "{early}");
     }
 
     #[tokio::test]

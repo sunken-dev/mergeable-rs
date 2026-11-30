@@ -103,7 +103,7 @@ const DELIVERY: &str = "x-github-delivery";
 pub async fn handle(
     webhooks: &Webhooks,
     request: Request<Body>,
-    next: impl FnOnce(Request<Body>) -> Response<Body>,
+    next: impl AsyncFnOnce(Request<Body>) -> Response<Body>,
 ) -> Response<Body> {
     let url = request_url(request.uri());
     let Some(pathname) = pathname(&url) else {
@@ -114,7 +114,7 @@ pub async fn handle(
         );
     };
     if pathname != webhooks.path {
-        return next(request);
+        return next(request).await;
     }
     if request.method() != Method::POST {
         return write_head(
