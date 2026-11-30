@@ -1214,6 +1214,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_100_continue_waits_while_a_response_is_unflushed() {
+        let connection = std::sync::Arc::new(super::Connection {
+            state: std::sync::Mutex::new(State::new(Instant::now())),
+            expired: tokio::sync::Notify::new(),
+            idle: tokio::sync::Notify::new(),
+            flush: tokio::sync::Notify::new(),
+        });
+        connection.state().unflushed = Some(1);
+        let waiting = tokio::spawn({
+            let connection = std::sync::Arc::clone(&connection);
+            async move { connection.previous_response_flushed().await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(
+            !waiting.is_finished(),
+            "pending while hyper holds unwritten bytes"
+        );
+        connection.flushed();
+        tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .expect("completes once the flush is signalled")
+            .unwrap();
+        // Nothing unflushed: no wait at all.
+        tokio::time::timeout(
+            Duration::from_millis(100),
+            connection.previous_response_flushed(),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn a_pipelined_100_continue_waits_for_the_previous_response() {
         let mut stream = connect().await;
         stream
