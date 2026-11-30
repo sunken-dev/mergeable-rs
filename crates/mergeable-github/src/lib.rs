@@ -5,6 +5,7 @@ mod error;
 mod js;
 mod jwt;
 mod retry;
+mod undici;
 
 pub use client::{GitHub, Installation, Response, expand};
 pub use error::Error;

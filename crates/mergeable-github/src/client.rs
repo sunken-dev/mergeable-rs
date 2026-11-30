@@ -17,6 +17,7 @@ use crate::error::{Body, Error, http_error};
 use crate::js::number_to_string;
 use crate::jwt;
 use crate::retry::{self, Failure, LimitsByInstallation, RetryPolicy};
+use crate::undici::{Resolver, Stage, error_chain};
 
 /// `@octokit/endpoint`'s default `accept`.
 const ACCEPT_V3: &str = "application/vnd.github.v3+json";
@@ -174,6 +175,7 @@ struct Inner {
     private_key: String,
     clock: Arc<dyn Clock>,
     policy: RetryPolicy,
+    resolver: Resolver,
     tokens: Mutex<HashMap<u64, Token>>,
     limits: LimitsByInstallation,
 }
@@ -216,7 +218,7 @@ impl GitHub {
     /// undici's timeouts do, a connection not made within 10 s, or a response that sends no
     /// headers or stops sending its body for 300 s, ends the request with
     /// [`Error::Transport`]; a JSON body that breaks off reads as empty instead, as Octokit
-    /// reads it.
+    /// reads it. A request that gets no response fails with undici's message where it is known.
     ///
     /// # Errors
     ///
@@ -231,7 +233,9 @@ impl GitHub {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static(ACCEPT_V3));
         headers.insert(USER_AGENT, HeaderValue::from_static(USER_AGENT_VALUE));
+        let resolver = Resolver::default();
         let http = reqwest::Client::builder()
+            .dns_resolver(Arc::new(resolver.clone()))
             .default_headers(headers)
             .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
             .connect_timeout(CONNECT_TIMEOUT)
@@ -247,6 +251,7 @@ impl GitHub {
                 private_key,
                 clock,
                 policy,
+                resolver,
                 tokens: Mutex::new(HashMap::new()),
                 limits: LimitsByInstallation::default(),
             }),
@@ -295,7 +300,10 @@ impl GitHub {
             .header(AUTHORIZATION, format!("bearer {jwt}"))
             .header(CONTENT_TYPE, JSON_BODY)
             .body("{}");
-        let token = send::<AccessToken>(request).await?.body.token;
+        let token = send::<AccessToken>(&self.inner.resolver, request)
+            .await?
+            .body
+            .token;
         let created_ms = self.now_ms();
         self.tokens().insert(
             id,
@@ -386,7 +394,7 @@ impl Installation {
                 .http
                 .request(method.clone(), self.github.url(path))
                 .header(AUTHORIZATION, format!("token {token}"));
-            let failure = match send(request).await {
+            let failure = match send(&self.github.inner.resolver, request).await {
                 Err(failure) if failure.error.status() == Some(401) => failure,
                 result => return result,
             };
@@ -428,12 +436,13 @@ fn replication_401(failure: Failure, retries: u32, token_age_ms: i64) -> Failure
 
 /// Sends `request` and reads the response as `fetchWrapper` does.
 async fn send<T: DeserializeOwned>(
+    resolver: &Resolver,
     request: reqwest::RequestBuilder,
 ) -> Result<Response<T>, Failure> {
     let response = request
         .send()
         .await
-        .map_err(|error| Error::Transport(error_chain(&error)))?;
+        .map_err(|error| Error::Transport(resolver.message(&error, Stage::Head)))?;
     let status = response.status().as_u16();
     let url = response.url().to_string();
     let headers = response.headers().clone();
@@ -460,7 +469,7 @@ async fn send<T: DeserializeOwned>(
         {
             None
         }
-        Err(error) => return Err(Error::Transport(error_chain(&error)).into()),
+        Err(error) => return Err(Error::Transport(resolver.message(&error, Stage::Body)).into()),
     };
     let body = Body::read(
         content_type.as_deref(),
@@ -493,18 +502,6 @@ async fn send<T: DeserializeOwned>(
         headers,
         body,
     })
-}
-
-/// An error and its sources, as one line.
-fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        text.push_str(": ");
-        text.push_str(&cause.to_string());
-        source = cause.source();
-    }
-    text
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ description = "GitHub API client of the mergeable GitHub App"
 
 [dependencies]
 base64.workspace = true
+hyper.workspace = true
 jiff.workspace = true
 mergeable-core.workspace = true
 percent-encoding.workspace = true
@@ -18,7 +19,8 @@ rsa.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
+url.workspace = true
 
 [dev-dependencies]
 harness.workspace = true

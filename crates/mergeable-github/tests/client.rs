@@ -586,14 +586,63 @@ async fn key_that_cannot_sign_fails_at_the_first_request() {
     assert!(received(&server).await.is_empty());
 }
 
-#[tokio::test]
-async fn unreachable_github_is_a_transport_error() {
-    let uri = dead_uri();
-    let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
-
+/// The error of an installation request to `base`.
+async fn transport_error(base: String) -> Error {
+    let github = GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
     let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
-
     assert!(matches!(error, Error::Transport(_)), "{error:?}");
+    error
+}
+
+#[tokio::test]
+async fn refused_connection_is_reported_like_undici() {
+    // Measured in mergeable-js-sut:6f55264: "connect ECONNREFUSED 127.0.0.1:59999" for an IP
+    // literal or a name with one address, "" (Node's AggregateError) for a name with several.
+    let uri = dead_uri();
+    let port = uri.rsplit(':').next().unwrap().to_owned();
+    assert_eq!(
+        transport_error(uri).await.to_string(),
+        format!("connect ECONNREFUSED 127.0.0.1:{port}")
+    );
+
+    let mut localhost: Vec<std::net::IpAddr> = tokio::net::lookup_host(("localhost", 0))
+        .await
+        .unwrap()
+        .map(|address| address.ip())
+        .collect();
+    localhost.dedup();
+    let expected = match localhost.as_slice() {
+        [only] => format!("connect ECONNREFUSED {only}:{port}"),
+        _ => String::new(),
+    };
+    let error = transport_error(format!("http://localhost:{port}")).await;
+    assert_eq!(error.to_string(), expected, "localhost is {localhost:?}");
+}
+
+#[tokio::test]
+async fn connection_closed_before_the_response_is_reported_like_undici() {
+    let uri = answering_server(b"", true).await;
+    assert_eq!(transport_error(uri).await.to_string(), "other side closed");
+}
+
+#[tokio::test]
+async fn reset_connection_is_reported_like_undici() {
+    // Measured in mergeable-js-sut:6f55264: a server that resets the connection after reading
+    // the request gives "read ECONNRESET".
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            let _ = stream.read(&mut buffer).await;
+            socket2::SockRef::from(&stream)
+                .set_linger(Some(Duration::ZERO))
+                .unwrap();
+            drop(stream);
+        }
+    });
+    assert_eq!(transport_error(uri).await.to_string(), "read ECONNRESET");
 }
 
 #[tokio::test]
@@ -711,12 +760,13 @@ async fn ends_after<T: Send + 'static>(
 #[tokio::test(start_paused = true)]
 async fn stalled_responses_time_out_after_300_seconds_like_undici() {
     // undici's headersTimeout and bodyTimeout are 300 s; Node 20's fetch reports the first as
-    // "Headers Timeout Error" (measured in mergeable-js-sut:6f55264). A body that is not JSON
-    // fails the request; a JSON body reads as "" (json_body_that_breaks_off_reads_as_empty).
-    for (answer, json) in [
-        (&b""[..], false),
-        (cut_body(200, "text/plain"), false),
-        (cut_body(200, "application/json"), true),
+    // "Headers Timeout Error" (measured in mergeable-js-sut:6f55264) and the second as undici's
+    // BodyTimeoutError, "Body Timeout Error". A body that is not JSON fails the request; a JSON
+    // body reads as "" (json_body_that_breaks_off_reads_as_empty).
+    for (answer, expected) in [
+        (&b""[..], Err("Headers Timeout Error")),
+        (cut_body(200, "text/plain"), Err("Body Timeout Error")),
+        (cut_body(200, "application/json"), Ok("")),
     ] {
         let uri = answering_server(answer, false).await;
         let github =
@@ -728,11 +778,13 @@ async fn stalled_responses_time_out_after_300_seconds_like_undici() {
         })
         .await;
 
-        if json {
-            assert_eq!(result.unwrap().body, "");
-        } else {
-            let error = result.unwrap_err();
-            assert!(matches!(error, Error::Transport(_)), "{error:?}");
+        match (result, expected) {
+            (Ok(response), Ok(body)) => assert_eq!(response.body, body),
+            (Err(error), Err(message)) => {
+                assert!(matches!(error, Error::Transport(_)), "{error:?}");
+                assert_eq!(error.to_string(), message);
+            }
+            (result, expected) => panic!("{result:?}, expected {expected:?}"),
         }
     }
 }
@@ -760,9 +812,12 @@ async fn json_body_that_breaks_off_reads_as_empty() {
             (Ok(response), Ok(body)) => assert_eq!(response.body, body),
             (Err(error), Err(status)) => {
                 assert_eq!(error.status(), status, "{content_type}: {error:?}");
-                if status == Some(404) {
-                    assert_eq!(error.to_string(), "");
-                }
+                let message = if status == Some(404) {
+                    ""
+                } else {
+                    "other side closed"
+                };
+                assert_eq!(error.to_string(), message, "{content_type}");
             }
             (result, expected) => panic!("{content_type}: {result:?}, expected {expected:?}"),
         }
@@ -791,6 +846,7 @@ async fn unanswered_connect_times_out_after_10_seconds_like_undici() {
     // undici's connect timeout is 10 s; Node 20's fetch reports "Connect Timeout Error
     // (attempted address: <host>:<port>, timeout: 10000ms)" (measured in mergeable-js-sut:6f55264).
     let (_listener, _fillers, uri) = unanswering_port();
+    let address = uri.trim_start_matches("http://").to_owned();
     let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
     let installation = github.installation(9);
 
@@ -801,6 +857,10 @@ async fn unanswered_connect_times_out_after_10_seconds_like_undici() {
     .unwrap_err();
 
     assert!(matches!(error, Error::Transport(_)), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        format!("Connect Timeout Error (attempted address: {address}, timeout: 10000ms)")
+    );
 }
 
 fn secs(seconds: &[u64]) -> Vec<Duration> {

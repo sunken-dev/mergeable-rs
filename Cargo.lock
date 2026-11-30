@@ -1399,6 +1399,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "harness",
+ "hyper",
  "jiff",
  "mergeable-core",
  "percent-encoding",
@@ -1411,6 +1412,7 @@ dependencies = [
  "socket2",
  "thiserror",
  "tokio",
+ "url",
  "wiremock",
 ]
 

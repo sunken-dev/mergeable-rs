@@ -18,7 +18,8 @@ pub enum Error {
         /// The URL of the response.
         url: String,
     },
-    /// The request got no response.
+    /// The request got no response. The message is the one Node 20's `fetch` (undici) gives
+    /// the failure where it is known, else reqwest's text.
     #[error("{0}")]
     Transport(String),
     /// A successful response's body does not have the expected shape.
