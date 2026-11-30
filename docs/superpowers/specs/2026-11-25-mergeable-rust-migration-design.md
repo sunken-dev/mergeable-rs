@@ -187,7 +187,7 @@ into the check-run text). Policy:
 | Templates | handlebars 4 | `handlebars` (crate states it is not fully compatible) | helpers re-implemented as Rust helpers (`formatDate` etc.), escaping set |
 | Glob | minimatch 3 | `globset` + thin wrapper for minimatch options used (`dot`, negation) | no maintained minimatch-compatible crate; corpus-driven |
 | Dates | moment-timezone (only "now" and day differences in `age`/`stale`), `Date#toLocaleString` in `{{formatDate}}` | `jiff` | fixed output format `MMM d, yyyy, h:mm AM` (en-US, UTC); JS `new Date(str)` parsing of arbitrary strings is engine-specific → corpus |
-| GitHub | Probot 13 / Octokit | `reqwest` + `jsonwebtoken` | — |
+| GitHub | Probot 13 / Octokit | `reqwest` + `rsa`; the app JWT is assembled to match `universal-github-app-jwt` 1.1.2 (no JWT crate) | the JWT's `iss` is written as JavaScript writes the number; key reading follows OpenSSL and key errors carry jsonwebtoken 9's texts, which are observable through BUG-032 (`installation error: <message>`) |
 | HTTP | Probot/express | `axum` | — |
 | Cache | cache-manager (+ioredis) | `moka` + `redis` | no shared cache with JS; same env vars and TTL semantics. JS passes `CACHE_REDIS_HOST` as Redis password (`lib/cache/cache.js:10`) — copied until the parity tag, fixed after (BUGS.md) |
 | Diff download | node-fetch | `reqwest` | same unauthenticated request to `diff_url` (likely fails on private repos → BUGS.md candidate) |
