@@ -14,6 +14,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/mergeable /usr/local/bin/mergeable
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+# The OS CA store the port trusts for HTTPS (user decision 2026-11-30, divergence-decisions.md),
+# as the production image installs it.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /usr/local/bin/mergeable /usr/local/bin/mergeable
 WORKDIR /app
 EXPOSE 3000
