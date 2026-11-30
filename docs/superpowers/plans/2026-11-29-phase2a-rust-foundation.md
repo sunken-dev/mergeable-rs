@@ -43,7 +43,7 @@
 
 - **2a-R1, retries and throttling now (user decision 2026-11-29: "if the retries exist now do it now").** Production JS retries and throttles today, so the port does too:
   - retry: up to 3 retries on status >= 400 except 400, 401, 403, 404, 422 and 451, with plugin-retry's delays;
-  - primary rate limit (429, or 403 with `x-ratelimit-remaining: 0`): up to 2 retries, as Probot's `onRateLimit` does; a secondary rate limit is not retried;
+  - primary rate limit (a 403 with `x-ratelimit-remaining: 0` or a `RATE_LIMITED` body error): up to 3 retries, one second after `x-ratelimit-reset`, as plugin-throttling 8.2.0 with Probot's `onRateLimit` (`retryCount <= 2`) does; a 429 is no rate limit to plugin-throttling and is retried by plugin-retry like a 5xx, `retry-after` unread; a secondary rate limit is not retried (measured in `mergeable-js-sut:6f55264`);
   - throttling: the write/comment spacing of plugin-throttling's Bottleneck groups.
   Exact numbers are read from the image and cited. The harness runs the port with the switch on (`MERGEABLE_TEST_DISABLE_RETRY=true`, honoured only with the `test-hooks` feature), so goldens stay comparable; this closes the carry "Retry and throttling". Cost if wrong: one task (Task 7) that phase 3 would otherwise do.
 - **2a-R2, the Rust SUT runs in Docker (user decision 2026-11-29).** It uses a test image built from the workspace, not a host process.
@@ -283,7 +283,8 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - [ ] **Step 1: Write the failing tests** (wiremock, `#[tokio::test(start_paused = true)]`):
   - `retries_502_three_times_with_plugin_retry_delays`: 4 requests in total, the waits between them equal the cited formula.
   - `does_not_retry_listed_statuses`: one request each for 400, 401, 403 (without rate-limit headers), 404, 422 and 451.
-  - `primary_rate_limit_is_retried_twice_after_reset`: 429 with `retry-after`; 3 requests.
+  - `primary_rate_limit_is_retried_three_times_after_reset`: 403 with `x-ratelimit-remaining: 0`; 4 requests, the first retry one second after `x-ratelimit-reset`.
+  - `too_many_requests_is_retried_like_a_server_error`: 429 with `retry-after`; 4 requests with plugin-retry's delays.
   - `secondary_rate_limit_is_not_retried`.
   - `writes_are_spaced_like_plugin_throttling` and `comment_writes_are_spaced_like_plugin_throttling`.
   - `switch_off_means_one_attempt_and_no_spacing`.
