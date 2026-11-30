@@ -522,6 +522,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn requests_answered_before_the_middleware_leave_no_sample() {
+        let state = enabled();
+        for uri in ["/", "/probot?x=1", "/probot/static/robot.svg"] {
+            assert_eq!(send(&state, "GET", uri).await.0, 404, "{uri}");
+        }
+        assert_eq!(scrape(&state).await, "");
+    }
+
+    #[tokio::test]
     async fn metrics_route_is_served_only_when_enabled() {
         let disabled = state(&[]);
         assert_eq!(send(&disabled, "GET", "/metrics").await.0, 404);

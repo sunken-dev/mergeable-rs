@@ -225,15 +225,14 @@ async fn express(State(state): State<AppState>, request: Request<Body>) -> Respo
 async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
     let method = request.method().clone();
     let path = pathname(request.uri().path()).to_owned();
-    let route_label = metrics::route_label(request.uri());
-    let counted = state.config.enable_metrics_endpoint
-        && !answered_before_metrics(&state.config, &method, &path)
-        && route_label
-            .as_deref()
-            .is_some_and(|route| route != metrics::METRICS_PATH);
+    let route_label = (state.config.enable_metrics_endpoint
+        && !answered_before_metrics(&state.config, &method, &path))
+    .then(|| metrics::route_label(request.uri()))
+    .flatten()
+    .filter(|route| route != metrics::METRICS_PATH);
     let started = std::time::Instant::now();
     let response = route(state, request).await;
-    if let (true, Some(route_label)) = (counted, route_label) {
+    if let Some(route_label) = route_label {
         state.metrics.observe_request(
             &route_label,
             method.as_str(),
