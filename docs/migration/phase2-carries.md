@@ -35,6 +35,10 @@ Items phase 1 leaves for the phase-2 plan, each with its source. Collected at th
 - Environment reads: every environment read in the later plans (2b to 2d) goes through the `.env`-layered lookup built in `main.rs`, as `dotenv.config()` fills `process.env` before Probot reads it. `MERGEABLE_TEST_NOW` is the exception in the JS SUT: its preload reads it before Probot's `dotenv.config()`, so the Rust `test-hooks` build reading it through the same lookup (and so from `.env`) is a test-only extension, not parity. Source: checkpoint 52.
 - JWT `iss`: Task 6 writes the `iss` claim from the `f64` `app_id` as JavaScript formats numbers (`42`, not `42.0`; `APP_ID=0x2A` and `APP_ID=4.2e1` both give `42`). Source: checkpoint 52.
 
+- Helm probes (user decision 2026-11-30, `proposals/probot-default-app.md`): the ported helm chart (plan 2e) probes `/ping` for liveness and readiness; the reference chart probes `/probot`, which the port answers with the express 404.
+- CA store (user decision 2026-11-30, `proposals/ca-trust.md`): the production image installs `ca-certificates`, because the OS store is the port's trust source (`NODE_EXTRA_CA_CERTS` is not read).
+- Plan 2e's differences checklist includes both user decisions (CA trust store; Probot's default app routes) with the entries drafted in those proposals.
+
 ## Fuzzing
 - Grammar: extend it beyond the pull_request world (issues, check_suite, status and schedule events; Jira, teams, CODEOWNERS) and compare the port through `Side::Port`. Source: checkpoint 41.
 - Determinism of multi-trigger worlds: the JS-vs-JS fuzz proof covers only the pull_request world (no ticks, several deliveries, Redis or Jira); for those the evidence is the double `record --check` alone until the grammar above is extended. Source: final review 2026-11-29.
