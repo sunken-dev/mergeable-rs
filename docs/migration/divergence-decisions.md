@@ -271,3 +271,36 @@ Recorded by the controller; the gatekeeper was informed. Each gets a differences
 - Conditions: a warning at startup when no trusted roots were loaded (logs are not contract; this is operational safety); the CA trust differences entry adds that an empty OS store makes every HTTPS request fail, with the migration path "install the OS CA bundle (e.g. `ca-certificates`)"; plan 2e's production image installs it (carry), and a smoke test there makes one HTTPS request.
 
 Earlier decisions stand.
+
+## Decision 10 — `/metrics` exposition (phase 2a Task 10, ruling 2a-R4)
+- Proposal: `docs/migration/proposals/metrics-exposition.md` (commit `254a55e`, `task-10-report.md`). Basis: user decision 2026-11-29 (ruling 2a-R4) allows a maintained crate with different formatting when none is compatible; the spike found none (no crate prints families without samples or `Nan`).
+
+### Crate
+- Decision: APPROVED: tikv `prometheus` 0.14.0 with `default-features = false`.
+- Reasons: it prints the same family names, HELP texts, TYPE lines, bucket bounds and values as prom-client, so the rule hides only layout; `prometheus-client` would require hiding name (`_total`) and HELP (`.`) changes and shows different bucket bounds. Maintenance (repository not archived, last push 2025-12-31) is acceptable; a later crate change needs a new decision.
+
+### Rule `metrics_exposition`
+- Decision: APPROVED WITH CONDITIONS, scope exactly as follows.
+- Applies only to `GET /metrics` response bodies (`metrics_bodies`), after `metrics_runtime` and `metrics_timing`. A body that does not parse completely as text format 0.0.4 (`# HELP`, `# TYPE`, samples; any other line included) stays unchanged, so the comparison fails closed.
+- May hide: blank lines and the final newline; family order; sample order within a family; label order within a sample; the spelling of a sample value that parses to the same `f64` (`NaN`/`Nan`/`nan` as one NaN, `1e+21` vs `1000000000000000000000`); the `# HELP` and `# TYPE` lines of a family with no sample.
+- Must keep: every family with a sample (name, TYPE, HELP text); every sample (metric name, full label set with values, value); `le` and every other label value compared as unescaped text, never as numbers; HELP texts compared unescaped; missing or extra samples and families with samples; `<timing>` only where `metrics_timing` put it. NaN canonicalisation applies to sample values only, never to label values or HELP texts.
+- Near-miss tests: the proposal's six, plus `keeps_nan_label_value` (a label value `Nan` vs `NaN` stays different), `keeps_escaped_label_value` (a route with `"` and `\` matches only when the unescaped values are equal), and `unparseable_body_stays_raw`.
+- Port conditions: the response carries prom-client's `Content-Type: text/plain; version=0.0.4; charset=utf-8` and Node's header set and order (decision 7); a server test pins all six registered families (name, HELP, TYPE, label names, bucket bounds), since the rule cannot see families without samples; a gauge set from a missing rate-limit header holds NaN.
+- `runtime/metrics/` is re-recorded in its own commit after the rule's commit; the pair reviewer checks that the re-recorded bodies differ from the old ones only within the rule's scope.
+- Ledger: BUG-031 (`Nan`) changes status to "not reproduced: formatting per 2a-R4 and decision 10".
+- Differences entry: the proposal's draft, plus the `Content-Type` staying as in JS and BUG-031's NaN spelling; carried to plan 2e.
+
+### Item 1 — requests JS answers before the metrics middleware
+- `GET /` and `GET /probot`: the port does not count them (parity). Conditions: measure in the image which methods (at least GET, HEAD, OPTIONS) and which path spellings (case, trailing slash, query) go uncounted on `/` and `/probot`, and mirror exactly that set; other methods stay counted; router tests.
+- `/probot/static/` files that exist in Probot 13.0.2: REJECTED as a 2a-R5 consequence; the port does not count GET and HEAD of each existing file's plain path, nor the directory request serve-static redirects (measure `/probot/static` and `/probot/static/`). The file list is taken from the image and pinned in a test. Encoded or dot-segment spellings of those paths: APPROVED as a residual of 2a-R5 (would need serve-static's path resolution); listed in the 2a-R5 differences entry.
+
+### Item 2 — the two `rate_limit_headers_*` goldens
+- Not a difference: the gauges are set only by the delivery's octokit hook (`lib/mergeable.js:54-63`). The ratchet lists the eight other `runtime/metrics/` ids explicitly; `phase2-carries.md` carries the two goldens and `Metrics::set_ratelimit`'s production caller to plan 2b.
+
+### Item 3 — request and response length histograms
+- Not a difference: JS registers them with empty buckets and never observes them. The port omits the length parameters and registers both families (covered by the registration test above); the differences entry notes they no longer appear in the body.
+
+### Item 4 — route label and `/metrics` exclusion
+- Parity as proposed (`url.parse` pathname, `url-value-parser` 2.2.0 masks with `#val`, `/metrics` not counted after that normalisation); unit tests with the masks' cases.
+
+Earlier decisions stand.
