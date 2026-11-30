@@ -13,12 +13,12 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderValue, Method, Request, Response, StatusCode, header};
+use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Version, header};
 use axum::middleware::Next;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
-use crate::connection::{ImplicitLength, RawAnswer};
+use crate::connection::{ImplicitLength, RawAnswer, names_word, start_reading};
 
 /// What the handlers share.
 #[derive(Clone)]
@@ -35,6 +35,7 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .fallback(express)
+        .layer(axum::middleware::from_fn(answer_expect_like_node))
         .layer(axum::middleware::from_fn(reject_like_node_parser))
         .with_state(state)
 }
@@ -127,6 +128,26 @@ async fn reject_like_node_parser(request: Request<Body>, next: Next) -> Response
     response
         .headers_mut()
         .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
+}
+
+/// Node's server before Express (`parserOnIncoming` in `_http_server.js`): an HTTP/1.1 request
+/// with an `Expect` header matching `continueExpression`, `/(?:^|\W)100-continue(?:$|\W)/i`,
+/// gets `100 Continue` at once (`writeContinue`); any other `Expect` gets
+/// `writeHead(417); end()`, an empty chunked body, and the request never reaches Express.
+async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response<Body> {
+    if request.version() != Version::HTTP_11 || !request.headers().contains_key(header::EXPECT) {
+        return next.run(request).await;
+    }
+    if names_word(request.headers(), &header::EXPECT, b"100-continue") {
+        let (parts, body) = request.into_parts();
+        let body = start_reading(body).await;
+        return next.run(Request::from_parts(parts, body)).await;
+    }
+    let mut response = Response::new(Body::from_stream(futures_util::stream::empty::<
+        Result<Bytes, Infallible>,
+    >()));
+    *response.status_mut() = StatusCode::EXPECTATION_FAILED;
     response
 }
 
@@ -850,6 +871,122 @@ mod tests {
             response.starts_with("http/1.1 400 bad request\r\n"),
             "{response}"
         );
+    }
+
+    async fn connect_app() -> tokio::net::TcpStream {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { crate::connection::serve(listener, router(state())).await });
+        tokio::net::TcpStream::connect(address).await.unwrap()
+    }
+
+    /// What the server sends within `wait`, without closing the connection.
+    async fn read_for(stream: &mut tokio::net::TcpStream, wait: std::time::Duration) -> String {
+        use tokio::io::AsyncReadExt as _;
+
+        let mut seen = Vec::new();
+        let mut chunk = [0; 1024];
+        let deadline = tokio::time::Instant::now() + wait;
+        while let Ok(Ok(read)) = tokio::time::timeout_at(deadline, stream.read(&mut chunk)).await {
+            if read == 0 {
+                break;
+            }
+            seen.extend_from_slice(&chunk[..read]);
+        }
+        String::from_utf8(seen).unwrap()
+    }
+
+    #[tokio::test]
+    async fn expect_100_continue_is_answered_before_the_response_like_node() {
+        use tokio::io::AsyncWriteExt as _;
+
+        for expect in ["100-continue", "100-Continue"] {
+            let mut stream = connect_app().await;
+            stream
+                .write_all(
+                    format!(
+                        "POST /ping HTTP/1.1\r\nHost: a\r\nExpect: {expect}\r\n\
+                         Content-Length: 2\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let interim = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+            assert!(
+                interim.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 404 Not Found\r\n"),
+                "{expect}: {interim}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn other_expectations_get_nodes_417() {
+        // Measured in mergeable-js-sut:6f55264: Node's server answers an HTTP/1.1 request whose
+        // Expect does not name 100-continue with writeHead(417) and end(), before Express.
+        let ping = "GET /ping HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+        for request in [
+            "GET /ping HTTP/1.1\r\nHost: a\r\nExpect: foo\r\n\r\n",
+            "GET /ping HTTP/1.1\r\nHost: a\r\nExpect: \r\n\r\n",
+            "POST /api/github/webhooks HTTP/1.1\r\nHost: a\r\nExpect: foo\r\nContent-Length: 2\r\n\r\n{}",
+        ] {
+            let response = wire_as_written(format!("{request}{ping}")).await;
+            assert_eq!(
+                header_names(&response),
+                ["Date", "Connection", "Keep-Alive", "Transfer-Encoding"],
+                "{request}: {response}"
+            );
+            assert!(
+                response.starts_with("HTTP/1.1 417 Expectation Failed\r\n"),
+                "{request}: {response}"
+            );
+            let (_, rest) = response.split_once("\r\n\r\n").unwrap();
+            assert!(
+                rest.starts_with("0\r\n\r\nHTTP/1.1 200 OK\r\n"),
+                "{request}: {response}"
+            );
+            assert!(rest.ends_with("\r\n\r\nPONG"), "{request}: {response}");
+        }
+        let response = wire_as_written(format!(
+            "HEAD /ping HTTP/1.1\r\nHost: a\r\nExpect: foo\r\n\r\n{ping}"
+        ))
+        .await;
+        assert_eq!(
+            header_names(&response),
+            ["Date", "Connection", "Keep-Alive"],
+            "{response}"
+        );
+        assert!(
+            response.contains("\r\n\r\nHTTP/1.1 200 OK\r\n"),
+            "{response}"
+        );
+        // Node checks expectations on HTTP/1.1 only.
+        let response = wire_as_written("GET /ping HTTP/1.0\r\nExpect: foo\r\n\r\n").await;
+        assert!(response.ends_with("\r\n\r\nPONG"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn expectations_hyper_does_not_continue() {
+        use tokio::io::AsyncWriteExt as _;
+
+        // Node answers 100 Continue to both: to any Expect matching
+        // /(?:^|\W)100-continue(?:$|\W)/i, with or without a body. hyper continues only an
+        // Expect of exactly 100-continue on a request with a body.
+        let mut stream = connect_app().await;
+        stream
+            .write_all(
+                b"POST /ping HTTP/1.1\r\nHost: a\r\nExpect: x, 100-continue\r\n\
+                  Content-Length: 2\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let interim = read_for(&mut stream, std::time::Duration::from_millis(300)).await;
+        assert!(!interim.contains("100 Continue"), "{interim}");
+        let response = wire_as_written(
+            "GET /ping HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
     }
 
     #[tokio::test]

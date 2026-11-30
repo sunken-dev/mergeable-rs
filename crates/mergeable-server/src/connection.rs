@@ -799,18 +799,85 @@ fn set_date(headers: &mut HeaderMap) {
 }
 
 /// Node's `useChunkedEncodingByDefault` for an HTTP/1.0 request (`ServerResponse`): its `TE`
-/// matches `chunkExpression`, `/(?:^|\W)chunked(?:$|\W)/i`. Node joins repeated headers with
-/// `, `, so testing each value is the same.
+/// matches `chunkExpression`, `/(?:^|\W)chunked(?:$|\W)/i`.
 fn accepts_chunked(headers: &HeaderMap) -> bool {
-    let word = |byte: Option<&u8>| byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
-    headers.get_all(TE).iter().any(|value| {
+    names_word(headers, &TE, b"chunked")
+}
+
+/// Whether a value of the header `name` matches `/(?:^|\W)<word>(?:$|\W)/i`, as Node tests its
+/// expressions. Node joins repeated headers with `, `, so testing each value is the same.
+pub(crate) fn names_word(headers: &HeaderMap, name: &HeaderName, word: &[u8]) -> bool {
+    let word_byte =
+        |byte: Option<&u8>| byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    headers.get_all(name).iter().any(|value| {
         let bytes = value.as_bytes();
-        (0..bytes.len().saturating_sub(6)).any(|at| {
-            bytes[at..at + 7].eq_ignore_ascii_case(b"chunked")
-                && !word(at.checked_sub(1).and_then(|before| bytes.get(before)))
-                && !word(bytes.get(at + 7))
+        (0..(bytes.len() + 1).saturating_sub(word.len())).any(|at| {
+            bytes[at..at + word.len()].eq_ignore_ascii_case(word)
+                && !word_byte(at.checked_sub(1).and_then(|before| bytes.get(before)))
+                && !word_byte(bytes.get(at + word.len()))
         })
     })
+}
+
+/// Starts reading a request body at once: hyper answers `Expect: 100-continue` with
+/// `100 Continue` when the body is first read (`Reading::Continue` in
+/// `hyper-1.13.0/src/proto/h1/conn.rs`), where Node writes it before the app sees the request.
+/// hyper does so only for a request with a body whose `Expect` is exactly `100-continue`.
+///
+/// The first read only asks hyper for the body; hyper's connection task, which runs the app,
+/// writes the `100 Continue` on its next turn, when it reads before it polls the app again. The
+/// yield gives it that turn before the app can answer, which would end the `Continue` state.
+pub(crate) async fn start_reading(mut body: Body) -> Body {
+    let first = poll_fn(|cx| Poll::Ready(Pin::new(&mut body).poll_frame(cx))).await;
+    tokio::task::yield_now().await;
+    match first {
+        Poll::Ready(Some(first)) => Body::new(Prefixed {
+            first: Some(first),
+            rest: body,
+        }),
+        Poll::Ready(None) | Poll::Pending => body,
+    }
+}
+
+/// A body whose first frame was already read.
+struct Prefixed {
+    first: Option<Result<Frame<Bytes>, axum::Error>>,
+    rest: Body,
+}
+
+impl HttpBody for Prefixed {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        match self.first.take() {
+            Some(first) => Poll::Ready(Some(first)),
+            None => Pin::new(&mut self.rest).poll_frame(cx),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.first.is_none() && self.rest.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        let first = self
+            .first
+            .as_ref()
+            .and_then(|first| first.as_ref().ok())
+            .and_then(Frame::data_ref)
+            .map_or(0, |data| data.len() as u64);
+        let rest = self.rest.size_hint();
+        let mut hint = SizeHint::new();
+        hint.set_lower(rest.lower() + first);
+        if let Some(upper) = rest.upper() {
+            hint.set_upper(upper + first);
+        }
+        hint
+    }
 }
 
 /// Node's `Connection` header (`_http_outgoing.js` `_storeHeader`, measured in
@@ -1019,6 +1086,23 @@ mod tests {
         let response = response.to_ascii_lowercase();
         let (head, _) = response.split_once("\r\n\r\n").unwrap();
         (format!("{head}\r\n"), response.matches("http/1.").count())
+    }
+
+    #[tokio::test]
+    async fn a_100_continue_does_not_stop_the_408() {
+        // Node's writeContinue sets no `_headerSent`, so the expired request still gets the 408.
+        let mut stream = connect().await;
+        stream
+            .write_all(
+                b"POST /echo HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 10\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let (response, _) = read_to_close(&mut stream).await;
+        assert_eq!(
+            response,
+            format!("HTTP/1.1 100 Continue\r\n\r\n{TIMEOUT_408}")
+        );
     }
 
     #[tokio::test]
