@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod connection;
 mod dotenv;
+mod ratelimit;
 mod webhook;
 
 use std::collections::HashMap;
@@ -129,11 +130,8 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("cannot listen on port {}", config.port))?;
     info!("Listening on http://{}", listener.local_addr()?);
     let webhooks = Arc::new(Webhooks::new(&config, Arc::new(NoHandlers)));
-    let router = app::router(AppState {
-        config,
-        clock,
-        webhooks,
-    });
+    let state = AppState::new(config, clock, webhooks).context("cannot build the GitHub client")?;
+    let router = app::router(state);
     // Neither Probot nor mergeable installs a signal handler, so SIGTERM and SIGINT end the
     // process at once, as they end the Node app: no connection is drained.
     match connection::serve(listener, router).await {}

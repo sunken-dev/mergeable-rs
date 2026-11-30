@@ -42,6 +42,7 @@ url.workspace = true
 harness.workspace = true
 rsa.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }
+wiremock.workspace = true
 
 [lints]
 workspace = true

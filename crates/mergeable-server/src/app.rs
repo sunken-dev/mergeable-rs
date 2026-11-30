@@ -5,7 +5,8 @@
 //! Express's final handler (finalhandler 1.2), which answers 404 once the request body has been
 //! read; so do the routes of Probot's default app (`GET /`, `GET /probot` and
 //! `/probot/static/`), which are not ported (user decision 2026-11-30, phase-2a plan ruling
-//! 2a-R5). Express routes without strict or case-sensitive options, so `/PING/`
+//! 2a-R5). mergeable's router adds `GET /github-ratelimit/:installationId` ([`ratelimit`]) when
+//! the endpoint is enabled. Express routes without strict or case-sensitive options, so `/PING/`
 //! reaches the route, `HEAD` is answered by the `GET` handler and `OPTIONS` by the route's
 //! method list.
 
@@ -20,21 +21,49 @@ use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Version, he
 use axum::middleware::Next;
 use hyper::body::Body as _;
 use mergeable_core::clock::Clock;
+use mergeable_github::GitHub;
 
 use crate::config::Config;
 use crate::connection::{Continue, ImplicitLength, RawAnswer, names_word, start_reading};
+use crate::ratelimit;
 use crate::webhook::{self, Webhooks};
 
 /// What the handlers share.
 #[derive(Clone)]
-#[allow(
-    dead_code,
-    reason = "the rate-limit and metrics routes read the settings and the clock"
-)]
 pub struct AppState {
     pub config: Arc<Config>,
+    #[allow(dead_code, reason = "the metrics route reads the clock")]
     pub clock: Arc<dyn Clock>,
     pub webhooks: Arc<Webhooks>,
+    /// The GitHub App of `APP_ID` and the private key, at `config.github_base`.
+    pub github: GitHub,
+}
+
+impl AppState {
+    /// The state for `config`, with a GitHub client on `clock` that retries as
+    /// `config.retry` says.
+    ///
+    /// # Errors
+    /// Fails when the GitHub client's HTTP client cannot be built.
+    pub fn new(
+        config: Arc<Config>,
+        clock: Arc<dyn Clock>,
+        webhooks: Arc<Webhooks>,
+    ) -> Result<Self, mergeable_github::Error> {
+        let github = GitHub::new(
+            config.github_base.clone(),
+            config.app_id,
+            config.private_key.pem().to_owned(),
+            Arc::clone(&clock),
+            config.retry,
+        )?;
+        Ok(Self {
+            config,
+            clock,
+            webhooks,
+            github,
+        })
+    }
 }
 
 /// Builds the router for the app.
@@ -172,7 +201,10 @@ async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response
 const OPTIONS_ETAG: &str = "W/\"8-ZRAf8oNBS3Bjb/SU2GYZCmbtmXg\"";
 
 async fn express(State(state): State<AppState>, request: Request<Body>) -> Response<Body> {
-    let mut response = webhook::handle(&state.webhooks, request, routes).await;
+    let mut response = webhook::handle(&state.webhooks, request, async |request| {
+        routes(&state, request).await
+    })
+    .await;
     // Express sets X-Powered-By before any handler runs, so it comes first.
     let headers = std::mem::take(response.headers_mut());
     response
@@ -182,21 +214,14 @@ async fn express(State(state): State<AppState>, request: Request<Body>) -> Respo
     response
 }
 
-/// The routes after the webhook middleware: `/ping`, then finalhandler's 404.
-async fn routes(request: Request<Body>) -> Response<Body> {
-    let path = pathname(request.uri().path());
-    let method = request.method();
+/// The routes after the webhook middleware: `/ping`, the rate-limit endpoint when it is enabled,
+/// then finalhandler's 404.
+async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
+    let path = pathname(request.uri().path()).to_owned();
+    let path = path.as_str();
+    let method = &request.method().clone();
     if is_ping_path(path) && *method == Method::OPTIONS {
-        let mut response = Response::new(Body::from("GET,HEAD"));
-        let headers = response.headers_mut();
-        headers.insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=utf-8"),
-        );
-        headers.insert(header::CONTENT_LENGTH, HeaderValue::from(8));
-        headers.insert(header::ETAG, HeaderValue::from_static(OPTIONS_ETAG));
-        response
+        options_answer()
     } else if is_ping_path(path) && (*method == Method::GET || *method == Method::HEAD) {
         if *method == Method::HEAD {
             // An empty body without an exact size hint: Node sends no content-length for it.
@@ -208,16 +233,56 @@ async fn routes(request: Request<Body>) -> Response<Body> {
             response.extensions_mut().insert(ImplicitLength);
             response
         }
+    } else if let Some(param) = state
+        .config
+        .enable_ratelimit_endpoint
+        .then(|| ratelimit::installation_param(path))
+        .flatten()
+    {
+        // Express decodes the parameter when the path matches, before it looks at the method;
+        // a URIError goes to finalhandler as a 400.
+        match ratelimit::decode_uri_component(param) {
+            None => {
+                let response = error_page(StatusCode::BAD_REQUEST, method, "Bad Request");
+                after_body(request, response).await
+            }
+            Some(id) if *method == Method::GET || *method == Method::HEAD => {
+                ratelimit::answer(&state.github, &id, method, request.headers()).await
+            }
+            Some(_) if *method == Method::OPTIONS => options_answer(),
+            Some(_) => {
+                let response = not_found(method, path);
+                after_body(request, response).await
+            }
+        }
     } else {
         let response = not_found(method, path);
-        // finalhandler answers once the request has ended (`onFinished(req, write)` after
-        // `req.resume()`): the body is read to its end first.
-        let mut body = request.into_body();
-        while let Some(Ok(_)) =
-            std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
-        {}
-        response
+        after_body(request, response).await
     }
+}
+
+/// Express's answer to `OPTIONS` on a path whose routes take `GET`: the method list.
+fn options_answer() -> Response<Body> {
+    let mut response = Response::new(Body::from("GET,HEAD"));
+    let headers = response.headers_mut();
+    headers.insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(8));
+    headers.insert(header::ETAG, HeaderValue::from_static(OPTIONS_ETAG));
+    response
+}
+
+/// finalhandler answers once the request has ended (`onFinished(req, write)` after
+/// `req.resume()`): the body is read to its end first.
+async fn after_body(request: Request<Body>, response: Response<Body>) -> Response<Body> {
+    let mut body = request.into_body();
+    while let Some(Ok(_)) =
+        std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
+    {}
+    response
 }
 
 /// The request path as `parseurl` reads it: without fragment and query.
@@ -234,9 +299,18 @@ fn is_ping_path(path: &str) -> bool {
 /// finalhandler's page for a request no route answered.
 fn not_found(method: &Method, path: &str) -> Response<Body> {
     let message = format!("Cannot {method} {}", encode_url(path));
+    error_page(StatusCode::NOT_FOUND, method, &message)
+}
+
+/// finalhandler's error page with `message`.
+///
+/// For an error with a status, such as the 400 of a route parameter that does not decode,
+/// finalhandler shows the error's stack unless `NODE_ENV` is `production`; the page here shows
+/// the status message, as it does in production.
+fn error_page(status: StatusCode, method: &Method, message: &str) -> Response<Body> {
     let body = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>{}</pre>\n</body>\n</html>\n",
-        escape_html(&message)
+        escape_html(message)
             .replace('\n', "<br>")
             .replace("  ", " &nbsp;")
     );
@@ -246,7 +320,7 @@ fn not_found(method: &Method, path: &str) -> Response<Body> {
     } else {
         Body::from(body)
     });
-    *response.status_mut() = StatusCode::NOT_FOUND;
+    *response.status_mut() = status;
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -355,11 +429,8 @@ mod tests {
             _ => None,
         };
         let config = Arc::new(Config::from_env(env).unwrap());
-        AppState {
-            webhooks: Arc::new(Webhooks::new(&config, Arc::new(NoHandlers))),
-            config,
-            clock: Arc::new(SystemClock),
-        }
+        let webhooks = Arc::new(Webhooks::new(&config, Arc::new(NoHandlers)));
+        AppState::new(config, Arc::new(SystemClock), webhooks).unwrap()
     }
 
     async fn send(method: Method, uri: &str) -> (Response<Body>, String) {

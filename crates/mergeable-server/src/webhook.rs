@@ -466,14 +466,11 @@ mod tests {
         still_processing: Duration,
     ) -> AppState {
         let config = Arc::new(config);
-        AppState {
-            webhooks: Arc::new(Webhooks {
-                still_processing_after: still_processing,
-                ..Webhooks::new(&config, dispatch)
-            }),
-            config,
-            clock: Arc::new(SystemClock),
-        }
+        let webhooks = Arc::new(Webhooks {
+            still_processing_after: still_processing,
+            ..Webhooks::new(&config, dispatch)
+        });
+        AppState::new(config, Arc::new(SystemClock), webhooks).unwrap()
     }
 
     fn sign(body: &[u8]) -> String {
