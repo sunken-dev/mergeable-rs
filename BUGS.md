@@ -580,3 +580,12 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): any client that can reach the webhook path, without knowing the secret, can send a body of any size with the required headers; the whole body is buffered (and decoded to a string) before the signature is checked, so large or many concurrent bodies can exhaust the process's memory. The port does the same (`axum::body::to_bytes` without a limit) until the tag.
 - Expected per docs: GitHub caps webhook payloads at 25 MB; the deployment docs set no limit and do not mention the exposure.
 - Status: preserved (phase 2); a size limit is a phase-3 fix for both the endpoint and the docs
+
+## BUG-065: a request target without a url.parse pathname ends the process when the metrics endpoint is on
+
+- Kind: behaviour
+- Found in: node_modules/express-prometheus-middleware 1.2.0 `src/normalizers.js` `normalizePath` (`url.parse(originalUrl)`, then `urlParser.replacePathValues(pathname, placeholder)`), node_modules/url-value-parser 2.2.0 `src/UrlValueParser.js` `getPathChunks` (`path.split('/')` on a null pathname), called from the `ResponseTime` callback of `src/index.js` in response-time 2.3.2's `onHeaders`
+- Scenario(s): runtime/metrics/null_pathname_target_crash (`GET //user@host`, `undefined: true`, design §5.4, decision 10 check (c))
+- Behaviour (JS 2.17.3): with `ENABLE_METRICS_ENDPOINT=true`, any request that reaches mergeable's router and whose target `normalizePath` throws on ends the Node process (exit 1) before any byte of the 404 is written, with no outbound request. The class, as pinned in `route_labels_match_normalize_path`: a `//user@host` target whose authority leaves no path (`//a@b`, `//a@b?x`; `url.parse` sets `pathname` to null and `getPathChunks` throws `TypeError: Cannot read properties of null (reading 'split')`), and a `//auth@host` target whose auth part `decodeURIComponent` cannot decode (`//a%zz@b/c`, `URIError: URI malformed` from `url.parse`). Any client that can reach the app can stop it this way.
+- Expected per docs: the docs mention the metrics endpoint only in the changelog ("Add rate limit related metrics/endpoint", #526); nothing says a request can stop the app.
+- Status: preserved (phase 2) as undefined behaviour; the port answers finalhandler's 404 page and counts nothing (decision 2 C3, `null_pathname_targets_get_the_404_page_uncounted`)

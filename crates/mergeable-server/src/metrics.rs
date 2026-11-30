@@ -531,6 +531,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn null_pathname_targets_get_the_404_page_uncounted() {
+        // JavaScript ends the process on these targets (BUG-065); the port answers
+        // finalhandler's 404 and counts nothing (decision 2 C3, decision 10 check (c)).
+        let state = enabled();
+        for uri in ["//user@host", "//user@host?x=1", "//a%zz@host/c"] {
+            let (status, body) = send(&state, "GET", uri).await;
+            assert_eq!(status, 404, "{uri}");
+            assert!(body.contains("<pre>Cannot GET //"), "{uri}: {body}");
+        }
+        assert_eq!(scrape(&state).await, "");
+    }
+
+    #[tokio::test]
     async fn metrics_route_is_served_only_when_enabled() {
         let disabled = state(&[]);
         assert_eq!(send(&disabled, "GET", "/metrics").await.0, 404);

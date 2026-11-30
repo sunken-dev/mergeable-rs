@@ -1,0 +1,24 @@
+source:
+  - "code:index.js#ENABLE_METRICS_ENDPOINT"
+notes: "A target //user@host has no url.parse pathname, so express-prometheus-middleware's normalizePath throws in url-value-parser's getPathChunks from response-time's onHeaders and Node exits before the 404 is written (BUG-065)."
+bugs: [BUG-065]
+undefined: true
+env:
+  ENABLE_METRICS_ENDPOINT: "true"
+presets: []
+stubs: []
+http:
+  - method: GET
+    path: //user@host
+expected:
+  requests: []
+  jira_requests: []
+  web_requests: []
+  deliveries: []
+  http:
+  - method: GET
+    path: //user@host
+    status: 0
+    body: <sut-exited>
+  ordering: []
+  sut_exited: 1

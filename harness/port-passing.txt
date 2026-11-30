@@ -11,6 +11,7 @@ runtime/metrics/enabled_true_second_scrape_does_not_count_metrics_path
 runtime/metrics/enabled_true_serves_metrics
 runtime/metrics/enabled_true_unknown_path_counted
 runtime/metrics/enabled_yes_not_enabled
+runtime/metrics/null_pathname_target_crash
 runtime/ping/
 runtime/ratelimit/
 # runtime/webhook/ but webhook_proxy_url_inert_pass, whose delivery runs the pull_request handlers.
