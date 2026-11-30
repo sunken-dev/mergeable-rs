@@ -128,12 +128,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("cannot listen on port {}", config.port))?;
     info!("Listening on http://{}", listener.local_addr()?);
-    let webhooks = Arc::new(Webhooks {
-        path: config.webhook_path.clone(),
-        secret: config.webhook_secret.clone(),
-        dispatch: Arc::new(NoHandlers),
-        still_processing_after: webhook::STILL_PROCESSING_AFTER,
-    });
+    let webhooks = Arc::new(Webhooks::new(&config, Arc::new(NoHandlers)));
     let router = app::router(AppState {
         config,
         clock,

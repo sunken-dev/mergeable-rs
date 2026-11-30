@@ -40,6 +40,7 @@ use sha2::Sha256;
 
 use mergeable_core::json::Json;
 
+use crate::config::Config;
 use crate::connection::{ImplicitLength, WriteHead};
 
 /// A verified webhook delivery.
@@ -97,6 +98,18 @@ pub struct Webhooks {
     pub dispatch: Arc<dyn Dispatch>,
     /// When the answer turns into 202 `still processing`.
     pub still_processing_after: Duration,
+}
+
+impl Webhooks {
+    /// The endpoint for the configured path and secret, with the middleware's 9 s timer.
+    pub fn new(config: &Config, dispatch: Arc<dyn Dispatch>) -> Self {
+        Self {
+            path: config.webhook_path.clone(),
+            secret: config.webhook_secret.clone(),
+            dispatch,
+            still_processing_after: STILL_PROCESSING_AFTER,
+        }
+    }
 }
 
 /// The middleware's timer (`setTimeout(..., 9e3)`).
@@ -455,10 +468,8 @@ mod tests {
         let config = Arc::new(config);
         AppState {
             webhooks: Arc::new(Webhooks {
-                path: config.webhook_path.clone(),
-                secret: config.webhook_secret.clone(),
-                dispatch,
                 still_processing_after: still_processing,
+                ..Webhooks::new(&config, dispatch)
             }),
             config,
             clock: Arc::new(SystemClock),
@@ -518,18 +529,12 @@ mod tests {
         let scenario = harness::scenario::load(&path).unwrap();
         let call = &scenario.http[0];
         let expected = &scenario.expected.as_ref().unwrap().http[0];
-        let mut body = call.body.clone().unwrap_or_default().into_bytes();
-        if let Some(size) = call.pad_body_to {
-            body.resize(size.max(body.len()), b' ');
-        }
+        let (headers, body) = harness::run::http_call_parts(call, SECRET);
         let mut request = Request::builder()
             .method(call.method.as_str())
             .uri(&call.path);
-        for (name, value) in &call.headers {
+        for (name, value) in headers {
             request = request.header(name, value);
-        }
-        if call.sign {
-            request = request.header("x-hub-signature-256", sign(&body));
         }
         let status = StatusCode::from_u16(expected.status).unwrap();
         (
@@ -1037,21 +1042,23 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn slow_deliveries_get_still_processing_and_are_still_dispatched() {
         let recorder = Arc::new(Recorder {
             deliveries: Mutex::new(Vec::new()),
             result: Ok(()),
-            delay: Duration::from_millis(300),
+            delay: Duration::from_secs(10),
         });
-        let state = state_with(config(&[]), recorder.clone(), Duration::from_millis(100));
+        let state = state_with(config(&[]), recorder.clone(), super::STILL_PROCESSING_AFTER);
+        let started = tokio::time::Instant::now();
         let answer = answer_with(state, ping(&[])).await;
         assert_eq!(
             answer,
             (StatusCode::ACCEPTED, "still processing\n".to_owned())
         );
+        assert_eq!(started.elapsed(), Duration::from_secs(9));
         assert_eq!(recorder.deliveries().len(), 0);
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
         assert_eq!(recorder.deliveries().len(), 1);
     }
 }

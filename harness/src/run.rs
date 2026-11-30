@@ -522,9 +522,10 @@ async fn wait_for_exit(sut: &RunningSut, deadline: Instant) -> anyhow::Result<Op
     }
 }
 
-/// The headers and body of a harness HTTP call; with `sign`, the body's
-/// `x-hub-signature-256` under `secret` is added.
-fn http_call_parts(call: &HttpCall, secret: &str) -> (Vec<(String, String)>, Vec<u8>) {
+/// The headers and body of a harness HTTP call, its body padded to `pad_body_to`; with
+/// `sign`, the body's `x-hub-signature-256` under `secret` is added.
+#[must_use]
+pub fn http_call_parts(call: &HttpCall, secret: &str) -> (Vec<(String, String)>, Vec<u8>) {
     let mut body = call.body.clone().unwrap_or_default().into_bytes();
     if let Some(size) = call.pad_body_to {
         body.resize(size.max(body.len()), b' ');

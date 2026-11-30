@@ -343,7 +343,7 @@ mod tests {
 
     use super::{AppState, router};
     use crate::config::Config;
-    use crate::webhook::{self, NoHandlers, Webhooks};
+    use crate::webhook::{NoHandlers, Webhooks};
 
     fn state() -> AppState {
         let env = |name: &str| match name {
@@ -355,12 +355,7 @@ mod tests {
         };
         let config = Arc::new(Config::from_env(env).unwrap());
         AppState {
-            webhooks: Arc::new(Webhooks {
-                path: config.webhook_path.clone(),
-                secret: config.webhook_secret.clone(),
-                dispatch: Arc::new(NoHandlers),
-                still_processing_after: webhook::STILL_PROCESSING_AFTER,
-            }),
+            webhooks: Arc::new(Webhooks::new(&config, Arc::new(NoHandlers))),
             config,
             clock: Arc::new(SystemClock),
         }

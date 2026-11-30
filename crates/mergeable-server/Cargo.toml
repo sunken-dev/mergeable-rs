@@ -41,7 +41,7 @@ url.workspace = true
 [dev-dependencies]
 harness.workspace = true
 rsa.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
 
 [lints]
 workspace = true
