@@ -115,6 +115,22 @@ pub fn is_example(id: &str) -> bool {
     id.starts_with("_examples/")
 }
 
+/// File name of the port ratchet in the harness directory.
+pub const PORT_RATCHET: &str = "port-passing.txt";
+
+/// Whether the ratchet (`harness/port-passing.txt`) lists scenario `id` as one
+/// the port must pass. Each line is an exact scenario id, a prefix ending in
+/// `/`, or `*` for every scenario; `#` starts a comment and blank lines are
+/// ignored.
+#[must_use]
+pub fn port_listed(id: &str, ratchet: &str) -> bool {
+    ratchet
+        .lines()
+        .map(|line| line.split_once('#').map_or(line, |(entry, _)| entry).trim())
+        .filter(|entry| !entry.is_empty())
+        .any(|entry| entry == "*" || entry == id || (entry.ends_with('/') && id.starts_with(entry)))
+}
+
 /// Runs `scenario` against `sut` and returns the normalized result.
 ///
 /// # Errors
@@ -882,6 +898,24 @@ mod tests {
             "request": {"method": method, "path": format!("{REPO}{path}")},
             "responses": [{"status": status, "body": body}],
         })
+    }
+
+    #[test]
+    fn port_listed_matches_ids_prefixes_star_and_comments() {
+        let ratchet = "# scenarios the port must pass\n\
+                       runtime/ping/\n\
+                       \n\
+                       filters/author/exact_match  # one scenario\n\
+                       #runtime/webhook/\n";
+        assert!(port_listed("runtime/ping/ping_returns_pong", ratchet));
+        assert!(port_listed("filters/author/exact_match", ratchet));
+        assert!(!port_listed("filters/author/exact_match_2", ratchet));
+        assert!(!port_listed("filters/author", ratchet));
+        assert!(!port_listed("runtime/pings/x", ratchet));
+        assert!(!port_listed("runtime/webhook/signed", ratchet));
+        assert!(!port_listed("# scenarios the port must pass", ratchet));
+        assert!(!port_listed("anything", ""));
+        assert!(port_listed("anything/at/all", "# all of them\n*\n"));
     }
 
     #[test]

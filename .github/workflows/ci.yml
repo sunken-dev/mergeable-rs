@@ -31,6 +31,19 @@ jobs:
       - uses: taiki-e/install-action@cargo-deny
       - run: cargo xtask ci --with-js --jobs "$(nproc)"
 
+  # Builds the Rust SUT image without a persistent BuildKit cache, so every run
+  # compiles the binary from scratch: an accepted cost (ruling 2a-R2).
+  harness-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-deny
+      - run: cargo xtask ci --with-rust --jobs "$(nproc)"
+
   js-coverage:
     runs-on: ubuntu-latest
     steps:

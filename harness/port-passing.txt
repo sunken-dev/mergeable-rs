@@ -1,0 +1,5 @@
+# Port ratchet (phase-2a ruling 2a-R3): the scenarios the Rust SUT must pass.
+# One entry per line: an exact scenario id, a prefix ending in "/", or "*" for
+# every scenario. "#" starts a comment. Unlisted scenarios run as ignored tests;
+# `cargo xtask port-status` lists the unlisted ones that pass.
+runtime/ping/

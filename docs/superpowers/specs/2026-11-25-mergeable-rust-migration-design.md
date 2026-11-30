@@ -210,7 +210,7 @@ Projects v2 is a phase-3 item.
   CI runs `cargo clippy --all-targets -- -D warnings` with and without `--all-features`, and `cargo test` with and without `--all-features`, so code behind a cargo feature (`test-hooks`) is linted and tested too.
 - `cargo-deny` (licenses compatible with AGPL, advisories, banned/duplicate crates), `cargo doc` without warnings.
 - CI (GitHub Actions): fmt, clippy, test (unit + harness goldens), deny, docs build; scheduled job for differential fuzzing.
-- One local entry point: `cargo xtask ci` runs what the CI `check` job runs; `cargo xtask ci --with-js` runs what the `harness-js` job runs (needs Docker).
+- One local entry point: `cargo xtask ci` runs what the CI `check` job runs; `cargo xtask ci --with-js` runs what the `harness-js` job runs (needs Docker); `cargo xtask ci --with-rust` runs what the `harness-rust` job runs (needs Docker): it builds the Rust test image (`cargo xtask rust-image`), runs the Rust docker tests and the scenarios of the ratchet `harness/port-passing.txt` against the Rust SUT.
 - The JS SUT can only be pointed at fakes through `GHE_HOST`, so goldens exercise the GHE path (`/api/v3` prefix, normalized away). The Rust app's GitHub.com mode gets its own tests in phase 2.
 
 ### 6.5 Phase 2 exit criteria → parity tag
