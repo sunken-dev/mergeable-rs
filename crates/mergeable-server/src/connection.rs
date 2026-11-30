@@ -76,6 +76,17 @@ const TIMEOUT_RESPONSE: &[u8] = b"HTTP/1.1 408 Request Timeout\r\nConnection: cl
 /// Node's `Keep-Alive` header value: `keepAliveTimeout` (5000 ms) in whole seconds.
 const KEEP_ALIVE: HeaderValue = HeaderValue::from_static("timeout=5");
 
+/// Marks a response the connection writes as exactly these bytes, in place of hyper's
+/// encoding, and then closes: Node's answer to a request its parser rejects (`socketOnError`),
+/// which carries no `Date` and no length. Like the 408, it is written only while no response
+/// bytes are pending; otherwise the connection closes without it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RawAnswer(pub &'static [u8]);
+
+/// Node's `maxHeadersCount` default: Node keeps the first 2000 headers of a request and ignores
+/// the rest; hyper answers 431 to a head with more headers than its limit (default 100).
+const NODE_MAX_HEADERS_COUNT: usize = 2000;
+
 /// Marks a response whose length is the implicit one of Node's `res.end(data)`, which Node sends
 /// only where chunked encoding is available: always on HTTP/1.1, on HTTP/1.0 only when the
 /// request's `TE` names `chunked`. Elsewhere the body is delimited by the close.
@@ -159,6 +170,8 @@ struct State {
     /// The message whose response body hyper has taken to the end but not yet written out.
     unflushed: Option<u64>,
     expiry: Option<Expiry>,
+    /// The answer the app gave as a [`RawAnswer`]; the connection ends with it.
+    rejection: Option<&'static [u8]>,
 }
 
 impl State {
@@ -174,6 +187,7 @@ impl State {
             served: false,
             unflushed: None,
             expiry: None,
+            rejection: None,
         }
     }
 
@@ -314,7 +328,7 @@ impl State {
 /// One connection as the tick and the connection task see it.
 struct Connection {
     state: Mutex<State>,
-    /// Signals that `state.expiry` was set.
+    /// Signals that `state.expiry` or `state.rejection` was set: the connection ends.
     expired: Notify,
     /// Signals that the idle rule may have started to apply.
     idle: Notify,
@@ -328,6 +342,21 @@ impl Connection {
     fn flushed(&self) {
         if self.state().flushed(Instant::now()) {
             self.idle.notify_one();
+        }
+    }
+
+    fn reject(&self, answer: &'static [u8]) {
+        self.state().rejection = Some(answer);
+        self.expired.notify_one();
+    }
+
+    /// The bytes the connection writes before it closes, if any.
+    fn last_words(&self) -> Option<&'static [u8]> {
+        let state = self.state();
+        match (state.rejection, state.expiry) {
+            (Some(answer), _) => state.unflushed.is_none().then_some(answer),
+            (None, Some(Expiry::Answer)) => Some(TIMEOUT_RESPONSE),
+            (None, _) => None,
         }
     }
 }
@@ -670,6 +699,11 @@ async fn serve_connection(
             };
             let request = Request::from_parts(parts, Body::new(body));
             let Ok(response) = router.oneshot(request).await;
+            if let Some(&RawAnswer(answer)) = response.extensions().get::<RawAnswer>() {
+                connection.reject(answer);
+                // The connection ends with the answer; hyper gets no response.
+                return std::future::pending().await;
+            }
             let (mut parts, body) = response.into_parts();
             let implicit_length = parts.extensions.remove::<ImplicitLength>().is_some();
             if implicit_length {
@@ -706,6 +740,7 @@ async fn serve_connection(
     // Node writes header names as given, which for every header the app sends is title case.
     let hyper_connection = http1::Builder::new()
         .title_case_headers(true)
+        .max_headers(NODE_MAX_HEADERS_COUNT)
         .serve_connection(TokioIo::new(io), service);
     tokio::pin!(hyper_connection);
     let mut idle_deadline = None;
@@ -724,9 +759,8 @@ async fn serve_connection(
             }
         }
     }
-    let answer = connection.state().expiry == Some(Expiry::Answer);
-    if answer {
-        let _ = stream.try_write(TIMEOUT_RESPONSE);
+    if let Some(answer) = connection.last_words() {
+        let _ = stream.try_write(answer);
     }
 }
 

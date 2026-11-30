@@ -18,7 +18,7 @@ use axum::middleware::Next;
 use mergeable_core::clock::Clock;
 
 use crate::config::Config;
-use crate::connection::ImplicitLength;
+use crate::connection::{ImplicitLength, RawAnswer};
 
 /// What the handlers share.
 #[derive(Clone)]
@@ -81,12 +81,45 @@ const NODE_METHODS: [&str; 35] = [
     "UNSUBSCRIBE",
 ];
 
+/// Node 20's `http.maxHeaderSize` (16 KiB, read in mergeable-js-sut:6f55264).
+const NODE_MAX_HEADER_SIZE: usize = 16 * 1024;
+
+/// Node's parser answer to a head that reaches `maxHeaderSize` (`_http_server.js`
+/// `requestHeaderFieldsTooLargeResponse`).
+const HEADER_OVERFLOW_ANSWER: &[u8] =
+    b"HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n";
+
+/// The head size Node's parser checks against `maxHeaderSize` (`TrackHeader` in
+/// `node_http_parser.cc`): the request target, each header name and each value. Measured in
+/// mergeable-js-sut:6f55264: a value's leading white space does not count, its trailing white
+/// space does. Of the target only the path and query count: `http` keeps no fragment, and the
+/// scheme and host of an absolute-form target are not part of them.
+fn node_header_size(request: &Request<Body>) -> usize {
+    let target = request
+        .uri()
+        .path_and_query()
+        .map_or(0, |target| target.as_str().len());
+    request
+        .headers()
+        .iter()
+        .fold(target, |size, (name, value)| {
+            size + name.as_str().len() + value.len()
+        })
+}
+
 async fn reject_like_node_parser(request: Request<Body>, next: Next) -> Response<Body> {
     let ascii_target = request
         .uri()
         .path_and_query()
         .is_none_or(|target| target.as_str().is_ascii());
     if ascii_target && NODE_METHODS.contains(&request.method().as_str()) {
+        if node_header_size(&request) >= NODE_MAX_HEADER_SIZE {
+            let mut response = Response::new(Body::empty());
+            response
+                .extensions_mut()
+                .insert(RawAnswer(HEADER_OVERFLOW_ANSWER));
+            return response;
+        }
         return next.run(request).await;
     }
     let mut response = Response::new(Body::empty());
@@ -732,6 +765,89 @@ mod tests {
             wire("GET /caf%C3%A9 HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").await;
         assert!(
             response.starts_with("http/1.1 404 not found\r\n"),
+            "{response}"
+        );
+    }
+
+    /// A `GET /ping` whose head Node counts as `26 + value` bytes: the target, each header
+    /// name and each value without its leading white space.
+    fn ping_with_header(
+        leading: &str,
+        value: usize,
+        trailing: &str,
+        empty_headers: usize,
+    ) -> String {
+        format!(
+            "GET /ping HTTP/1.1\r\nHost: a\r\n{}X:{leading}{}{trailing}\r\nConnection: close\r\n\r\n",
+            "Y:\r\n".repeat(empty_headers),
+            "v".repeat(value)
+        )
+    }
+
+    #[tokio::test]
+    async fn heads_over_nodes_header_limit_get_its_431() {
+        // Measured in mergeable-js-sut:6f55264: Node 20 answers 431 once the target, the
+        // header names and the values (leading white space excluded) reach 16384 bytes.
+        const ANSWER: &str =
+            "HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n";
+        let cases = [
+            (ping_with_header("", 16_357, "", 0), false),
+            (ping_with_header("", 16_358, "", 0), true),
+            (ping_with_header("          ", 16_357, "", 0), false),
+            // Node counts the trailing white space and answers 431; httparse drops it before the
+            // count, so the port serves the request.
+            (ping_with_header("", 16_348, "          ", 0), false),
+            (ping_with_header("", 16_357 - 1_997, "", 1_997), false),
+            (ping_with_header("", 16_358 - 1_997, "", 1_997), true),
+            (ping_with_header("", 100_000, "", 0), true),
+            (
+                "GET /ping?aaaaaaaaa HTTP/1.1\r\nHost: a\r\nX:".to_owned()
+                    + &"v".repeat(16_348)
+                    + "\r\nConnection: close\r\n\r\n",
+                true,
+            ),
+        ];
+        for (case, (request, rejected)) in cases.into_iter().enumerate() {
+            let started = std::time::Instant::now();
+            let response = wire_as_written(&request).await;
+            let summary = format!("case {case}");
+            if rejected {
+                assert_eq!(response, ANSWER, "{summary}");
+                assert!(
+                    started.elapsed() < std::time::Duration::from_millis(500),
+                    "{summary}: the connection stayed open"
+                );
+            } else {
+                assert!(
+                    response.starts_with("HTTP/1.1 200 OK\r\n"),
+                    "{summary}: {response}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn heads_with_more_than_2000_headers_get_hypers_431() {
+        // Node keeps the first 2000 headers and ignores the rest; hyper answers 431 with its
+        // own headers.
+        let response = wire_as_written(ping_with_header("", 1, "", 1_998)).await;
+        assert!(
+            response.starts_with("HTTP/1.1 431 Request Header Fields Too Large\r\n"),
+            "{response}"
+        );
+        let response = wire_as_written(ping_with_header("", 1, "", 1_997)).await;
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn the_parser_checks_come_before_the_header_limit_like_node() {
+        let response = wire(format!(
+            "FOO /ping HTTP/1.1\r\nHost: a\r\nX: {}\r\n\r\n",
+            "v".repeat(20_000)
+        ))
+        .await;
+        assert!(
+            response.starts_with("http/1.1 400 bad request\r\n"),
             "{response}"
         );
     }
