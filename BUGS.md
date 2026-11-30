@@ -571,3 +571,12 @@ Entry format: one `##` section per bug, `## BUG-NNN: <title>`, with the fields `
 - Behaviour (JS 2.17.3): a correctly signed delivery whose JSON body is a number other than 0, a non-empty string or `true` gets no answer: Node 20 ends the process on the unhandled rejection (`TypeError: Cannot read properties of undefined (reading 'message')`), with no outbound request. `null`, `false`, `0` and `""` answer 500 "Event payload not passed" instead (measured in mergeable-js-sut:6f55264).
 - Expected per docs: the deployment docs describe the webhook endpoint only for GitHub's deliveries, whose payloads are objects; nothing says a delivery can stop the app.
 - Status: preserved (phase 2); the port answers 500 `{"error":"Error: An Unspecified error occurred"}` and dispatches nothing (decision 2 C3)
+
+## BUG-064: the webhook endpoint reads any body size into memory before it checks the signature
+
+- Kind: security
+- Found in: node_modules/@octokit/webhooks 12.1.2 `dist-src/middleware/node/get-payload.js` (collects every chunk, no limit), mounted by Probot 13.0.2 `lib/server/server.js` without a body parser or size limit; the signature is checked only on the whole body (`verify-and-receive.js`)
+- Scenario(s): runtime/webhook/oversized_body (a 26 MiB delivery is read and accepted)
+- Behaviour (JS 2.17.3): any client that can reach the webhook path, without knowing the secret, can send a body of any size with the required headers; the whole body is buffered (and decoded to a string) before the signature is checked, so large or many concurrent bodies can exhaust the process's memory. The port does the same (`axum::body::to_bytes` without a limit) until the tag.
+- Expected per docs: GitHub caps webhook payloads at 25 MB; the deployment docs set no limit and do not mention the exposure.
+- Status: preserved (phase 2); a size limit is a phase-3 fix for both the endpoint and the docs
