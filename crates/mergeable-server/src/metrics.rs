@@ -215,7 +215,9 @@ fn url_parse_pathname(target: &str) -> Option<String> {
 /// What `url.parse` leaves of `//`-less `rest` after the authority: the auth part ends at the
 /// last `@`, the host at the first of Node's `nonHostChars` or host-ending characters after it;
 /// a hostname that keeps a `:` without a numeric port moves its rest into the path
-/// (`getHostname`). `None` where `decodeURIComponent` of the auth part throws.
+/// (`getHostname`), and an IPv6 host (`[...]`) puts a `/` before the rest. `None` where
+/// `url.parse` throws: `decodeURIComponent` of the auth part fails, or another hostname holds
+/// `[` or `]` (`ERR_INVALID_URL`).
 fn after_authority(rest: &str) -> Option<String> {
     let mut non_host = None;
     let mut at_sign = None;
@@ -248,10 +250,21 @@ fn after_authority(rest: &str) -> Option<String> {
         .filter(|colon| host[colon + 1..].bytes().all(|b| b.is_ascii_digit()))
         .map_or(host, |colon| &host[..colon]);
     let ipv6 = hostname.starts_with('[') && hostname.ends_with(']');
-    match hostname.find(':').filter(|_| !ipv6) {
-        Some(colon) => Some(format!("/{}{path}", &hostname[colon..])),
-        None => Some(path.to_owned()),
+    let (hostname, path) = match hostname.find(':').filter(|_| !ipv6) {
+        Some(colon) => (&hostname[..colon], format!("/{}{path}", &hostname[colon..])),
+        None => (hostname, path.to_owned()),
+    };
+    // Node checks a hostname of at most 255 characters against `forbiddenHostChars`, or
+    // `forbiddenHostCharsIpv6` for a bracketed one, and throws ERR_INVALID_URL; the host loop
+    // and `getHostname` leave only `[` and `]` of those sets to find.
+    if !ipv6 && hostname.len() <= 255 && hostname.contains(['[', ']']) {
+        return None;
     }
+    Some(if ipv6 && !path.starts_with('/') {
+        format!("/{path}")
+    } else {
+        path
+    })
 }
 
 /// Node's `autoEscapeStr` for the characters a request target can hold.
@@ -541,6 +554,35 @@ mod tests {
             assert!(body.contains("<pre>Cannot GET //"), "{uri}: {body}");
         }
         assert_eq!(scrape(&state).await, "");
+    }
+
+    #[tokio::test]
+    async fn bracketed_hosts_answer_like_js() {
+        // Measured in mergeable-js-sut:6f55264: the webhook middleware's `new URL` rejects a
+        // non-IPv6 host with `[` or `]` (422, before the metrics middleware); an IPv6 host
+        // reaches it and is counted as `/`.
+        let state = enabled();
+        for uri in [
+            "//a@[x/c",
+            "//a@b[/c",
+            "//a@]/c",
+            "//a@b]/c",
+            "//a@[/c",
+            "//a@[::1/c",
+            "//a@[::1]x/c",
+            "//a@[::1]:x/c",
+        ] {
+            assert_eq!(send(&state, "GET", uri).await.0, 422, "{uri}");
+        }
+        assert_eq!(scrape(&state).await, "");
+        for uri in ["//a@[::1]", "//a@[::1]?x"] {
+            assert_eq!(send(&state, "GET", uri).await.0, 404, "{uri}");
+        }
+        let body = scrape(&state).await;
+        assert!(
+            body.contains("http_requests_total{method=\"GET\",route=\"/\",status=\"4XX\"} 2\n"),
+            "{body}"
+        );
     }
 
     #[tokio::test]
@@ -993,6 +1035,21 @@ mod tests {
             ("//a@:80/c", Some("/c")),
             ("//a@b..c/d", Some("/d")),
             ("//a@-b/c", Some("/c")),
+            // Bracketed hosts: a non-IPv6 hostname with `[` or `]` throws ERR_INVALID_URL; an IPv6
+            // host puts a `/` before the rest.
+            ("//a@[x/c", None),
+            ("//a@b[/c", None),
+            ("//a@]/c", None),
+            ("//a@b]/c", None),
+            ("//a@[/c", None),
+            ("//a@[::1/c", None),
+            ("//a@[::1]x/c", None),
+            ("//a@[::1]:x/c", None),
+            ("//a@[::1]", Some("/")),
+            ("//a@[::1]?x", Some("/")),
+            ("//a@[::1]:80/c", Some("/c")),
+            ("//a@[::1]:80", Some("/")),
+            ("//a@[]/c", Some("/c")),
         ];
         let mut mismatches = Vec::new();
         let mut rejected = Vec::new();
