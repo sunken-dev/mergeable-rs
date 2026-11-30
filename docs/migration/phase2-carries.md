@@ -37,7 +37,7 @@ Items phase 1 leaves for the phase-2 plan, each with its source. Collected at th
 - JWT `iss`: Task 6 writes the `iss` claim from the `f64` `app_id` as JavaScript formats numbers (`42`, not `42.0`; `APP_ID=0x2A` and `APP_ID=4.2e1` both give `42`). Source: checkpoint 52.
 
 - Helm probes (user decision 2026-11-30, `proposals/probot-default-app.md`): the ported helm chart (plan 2e) probes `/ping` for liveness and readiness; the reference chart probes `/probot`, which the port answers with the express 404.
-- CA store (user decision 2026-11-30, `proposals/ca-trust.md`): the production image installs `ca-certificates`, because the OS store is the port's trust source (`NODE_EXTRA_CA_CERTS` is not read).
+- CA store (user decision 2026-11-30, `proposals/ca-trust.md`): the production image installs `ca-certificates`, because the OS store is the port's trust source (`NODE_EXTRA_CA_CERTS` is not read); with an empty store the app starts, logs an error and every HTTPS request fails (decision 9 item 6), so a smoke test of the production image makes one HTTPS request.
 - Plan 2e's differences checklist includes both user decisions (CA trust store; Probot's default app routes) with the entries drafted in those proposals.
 
 ## Fuzzing
