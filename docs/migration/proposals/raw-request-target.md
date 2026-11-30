@@ -96,6 +96,7 @@ Migration path: percent-encode the bytes (`%3C`, `%3E`, `%60`, `%22`), which bot
 **Non-ASCII bytes in the fragment.**
 Before (JS): any byte at or above 0x80 in the request target, fragment included, gets the bare 400.
 After (Rust): path and query are rejected the same way; a fragment is dropped by `http`, so `GET /ping#é` answers 200 `PONG`.
+The same drop shows in the webhook route's messages that echo the URL (decision 8 items 4d and 5): `GET /api/github/webhooks#x` answers `{"error":"Unknown route: GET /api/github/webhooks#x"}` in JS and `{"error":"Unknown route: GET /api/github/webhooks"}` in Rust, the 422's `Request URL could not be parsed: ...` likewise; an absolute-form URL is echoed with its scheme in lower case (`PUT HTTP://a/api/github/webhooks` → `Unknown route: PUT http://a/api/github/webhooks`), pinned by `webhook::tests::absolute_form_urls_are_echoed_with_a_lower_case_scheme`; and a fragment does not count toward the 16 KiB header limit.
 Migration path: none needed; fragments are not sent over HTTP.
 
 **Headers of bare 400 responses.**
