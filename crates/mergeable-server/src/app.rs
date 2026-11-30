@@ -25,6 +25,7 @@ use mergeable_github::GitHub;
 
 use crate::config::Config;
 use crate::connection::{Continue, ImplicitLength, RawAnswer, names_word, start_reading};
+use crate::express;
 use crate::ratelimit;
 use crate::webhook::{self, Webhooks};
 
@@ -197,9 +198,6 @@ async fn answer_expect_like_node(request: Request<Body>, next: Next) -> Response
     response
 }
 
-/// Express's `ETag` for the body `GET,HEAD`: weak, body length and SHA-1.
-const OPTIONS_ETAG: &str = "W/\"8-ZRAf8oNBS3Bjb/SU2GYZCmbtmXg\"";
-
 async fn express(State(state): State<AppState>, request: Request<Body>) -> Response<Body> {
     let mut response = webhook::handle(&state.webhooks, request, async |request| {
         routes(&state, request).await
@@ -263,15 +261,20 @@ async fn routes(state: &AppState, request: Request<Body>) -> Response<Body> {
 
 /// Express's answer to `OPTIONS` on a path whose routes take `GET`: the method list.
 fn options_answer() -> Response<Body> {
-    let mut response = Response::new(Body::from("GET,HEAD"));
+    const OPTIONS_BODY: &str = "GET,HEAD";
+    let mut response = Response::new(Body::from(OPTIONS_BODY));
     let headers = response.headers_mut();
-    headers.insert(header::ALLOW, HeaderValue::from_static("GET,HEAD"));
+    headers.insert(header::ALLOW, HeaderValue::from_static(OPTIONS_BODY));
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(8));
-    headers.insert(header::ETAG, HeaderValue::from_static(OPTIONS_ETAG));
+    let etag = express::weak_etag(OPTIONS_BODY);
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag).expect("an etag is a header value"),
+    );
     response
 }
 
