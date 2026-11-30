@@ -1029,6 +1029,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn absolute_form_urls_are_echoed_with_a_lower_case_scheme() {
+        // Node echoes the target as sent (`HTTP://a/...`); `http::Uri` keeps the scheme in
+        // lower case only (decision 8 item 5's entry).
+        let request = Request::put("HTTP://a/api/github/webhooks")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            answer(request).await,
+            (
+                StatusCode::NOT_FOUND,
+                "{\"error\":\"Unknown route: PUT http://a/api/github/webhooks\"}".to_owned()
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn other_methods_name_the_url_as_sent() {
         let request = Request::get("/api/github/webhooks?a=%zz")
             .body(Body::empty())
