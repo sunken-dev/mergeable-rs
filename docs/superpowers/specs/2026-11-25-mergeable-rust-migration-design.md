@@ -177,7 +177,8 @@ into the check-run text). Policy:
 - Probot surface in scope: webhook endpoint (path, signature checks, status codes and bodies for bad signature/handler error),
   `/ping`, GHE settings (`GHE_HOST`, `GHE_PROTOCOL`).
   `WEBHOOK_PROXY_URL` is accepted and ignored; use an external webhook proxy (gatekeeper ruling D).
-  Out of scope (documented with examples): setup wizard, Sentry, Probot cluster rate limiting.
+  Out of scope (documented with examples): setup wizard, Sentry, Probot cluster rate limiting, the routes of
+  Probot's default app (`GET /`, `GET /probot`, `/probot/static/`; user decision 2026-11-30, plan 2a ruling 2a-R5).
 
 ### 6.2 Library choices (status checked 2026-11-25)
 | Concern | JS | Rust | Known parity risk |
