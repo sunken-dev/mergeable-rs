@@ -29,6 +29,20 @@ pub enum Error {
     AppKey(String),
 }
 
+impl Error {
+    /// The `status` of Octokit's `RequestError` for this error: the response's, and 500 for a
+    /// request that got no response, as `fetchWrapper` reports a failed `fetch`
+    /// (`dist-node/index.js:143-160`). `None` for an error JavaScript raises outside a request.
+    #[must_use]
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Http { status, .. } => Some(*status),
+            Self::Transport(_) => Some(500),
+            Self::Decode(_) | Self::AppKey(_) => None,
+        }
+    }
+}
+
 /// A response body as `getResponseData` reads it.
 #[derive(Debug)]
 pub(crate) enum Body {

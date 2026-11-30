@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jiff::{SignedDuration, Timestamp};
 use mergeable_core::clock::Clock;
-use mergeable_github::{Error, GitHub};
+use mergeable_github::{Error, GitHub, RetryPolicy};
 use rsa::pkcs1::DecodeRsaPrivateKey as _;
 use rsa::pkcs1v15::{Signature, VerifyingKey};
 use rsa::sha2::Sha256;
@@ -23,6 +23,8 @@ use support::{ClockHold, VirtualClock, drive};
 
 const TOKEN_PATH: &str = "/app/installations/9/access_tokens";
 const NOW: i64 = 1_700_000_000;
+/// One attempt per request: these tests check single responses, not retries.
+const ONCE: RetryPolicy = RetryPolicy { enabled: false };
 
 /// A clock tests move by hand.
 #[derive(Debug)]
@@ -55,7 +57,7 @@ fn private_key() -> String {
 }
 
 fn github(server: &MockServer, clock: Arc<ManualClock>) -> GitHub {
-    GitHub::new(server.uri(), 42.0, private_key(), clock).unwrap()
+    GitHub::new(server.uri(), 42.0, private_key(), clock, ONCE).unwrap()
 }
 
 fn token_response(token: &str) -> ResponseTemplate {
@@ -502,7 +504,7 @@ async fn paths_are_appended_to_the_base_verbatim() {
         .mount(&server)
         .await;
     let base = format!("{}/api/v3/", server.uri());
-    GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW))
+    GitHub::new(base, 42.0, private_key(), ManualClock::at_second(NOW), ONCE)
         .unwrap()
         .installation(9)
         .get::<Thing>("/x")
@@ -529,6 +531,7 @@ async fn key_that_cannot_sign_fails_at_the_first_request() {
         42.0,
         garbage.to_owned(),
         ManualClock::at_second(NOW),
+        ONCE,
     )
     .unwrap();
 
@@ -545,7 +548,7 @@ async fn key_that_cannot_sign_fails_at_the_first_request() {
 #[tokio::test]
 async fn unreachable_github_is_a_transport_error() {
     let uri = dead_uri();
-    let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW)).unwrap();
+    let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
 
     let error = github.installation(9).get::<Thing>("/x").await.unwrap_err();
 
@@ -622,7 +625,8 @@ async fn stalled_responses_time_out_after_300_seconds_like_undici() {
         b"HTTP/1.1 201 Created\r\ncontent-type: application/json\r\ncontent-length: 40\r\n\r\n{",
     ] {
         let uri = stalling_server(answer).await;
-        let github = GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW)).unwrap();
+        let github =
+            GitHub::new(uri, 42.0, private_key(), ManualClock::at_second(NOW), ONCE).unwrap();
         let start = tokio::time::Instant::now();
 
         let error = tokio::time::timeout(
@@ -662,6 +666,7 @@ async fn installation_401_is_retried_while_the_token_is_under_5_seconds_old() {
         42.0,
         private_key(),
         VirtualClock::at_second(NOW),
+        ONCE,
     )
     .unwrap();
     let installation = github.installation(9);
@@ -707,6 +712,7 @@ async fn installation_401_with_a_token_over_5_seconds_old_is_not_retried() {
         42.0,
         private_key(),
         VirtualClock::at_second(NOW),
+        ONCE,
     )
     .unwrap();
     let installation = github.installation(9);

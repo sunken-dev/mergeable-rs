@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use mergeable_core::clock::Clock;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -15,6 +16,7 @@ use tokio::time::Instant;
 use crate::error::{Body, Error, http_error};
 use crate::js::number_to_string;
 use crate::jwt;
+use crate::retry::{self, Failure, LimitsByInstallation, RetryPolicy};
 
 /// `@octokit/endpoint`'s default `accept`.
 const ACCEPT_V3: &str = "application/vnd.github.v3+json";
@@ -156,7 +158,8 @@ pub struct Response<T> {
 ///
 /// Requests follow Probot 13.0.2's Octokit (`@octokit/core` 5.1.0, `@octokit/endpoint` 9.0.4,
 /// `@octokit/request` 8.2.0, `@octokit/auth-app` 6.0.4) as installed in
-/// `mergeable-js-sut:6f55264`. Each request is sent once.
+/// `mergeable-js-sut:6f55264`, retried and throttled as [`RetryPolicy`] describes when it is
+/// enabled.
 #[derive(Clone)]
 pub struct GitHub {
     inner: Arc<Inner>,
@@ -168,7 +171,9 @@ struct Inner {
     app_id: f64,
     private_key: String,
     clock: Arc<dyn Clock>,
+    policy: RetryPolicy,
     tokens: Mutex<HashMap<u64, Token>>,
+    limits: LimitsByInstallation,
 }
 
 struct Token {
@@ -194,12 +199,14 @@ impl std::fmt::Debug for GitHub {
         f.debug_struct("GitHub")
             .field("base", &self.inner.base)
             .field("app_id", &self.inner.app_id)
+            .field("policy", &self.inner.policy)
             .finish_non_exhaustive()
     }
 }
 
 impl GitHub {
-    /// The app with id `app_id` and the PEM `private_key`, calling the API at `base`.
+    /// The app with id `app_id` and the PEM `private_key`, calling the API at `base`, with
+    /// retries and throttling as `policy` says.
     ///
     /// Request paths are appended to `base` as they are, as Octokit does, so a `base` ending
     /// in `/` gives `//` in the URL. The key is read when the first app JWT is signed. Proxy
@@ -215,6 +222,7 @@ impl GitHub {
         app_id: f64,
         private_key: String,
         clock: Arc<dyn Clock>,
+        policy: RetryPolicy,
     ) -> Result<Self, Error> {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static(ACCEPT_V3));
@@ -233,7 +241,9 @@ impl GitHub {
                 app_id,
                 private_key,
                 clock,
+                policy,
                 tokens: Mutex::new(HashMap::new()),
+                limits: LimitsByInstallation::default(),
             }),
         })
     }
@@ -257,7 +267,7 @@ impl GitHub {
     /// `getInstallationAuthentication` (`dist-node/index.js`) has no in-flight deduplication.
     /// The token request has the body `{}` because auth-app passes its unset options as
     /// `undefined` parameters.
-    async fn installation_token(&self, id: u64) -> Result<(String, i64), Error> {
+    async fn installation_token(&self, id: u64) -> Result<(String, i64), Failure> {
         if let Some(token) = self.tokens().get(&id)
             && token.is_fresh()
         {
@@ -334,6 +344,33 @@ impl Installation {
     /// more, [`Error::Transport`] without a response, [`Error::Decode`] for a body of another
     /// shape, and [`Error::AppKey`] when the private key cannot sign the token request.
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<Response<T>, Error> {
+        self.request(&Method::GET, path).await
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        method: &Method,
+        path: &str,
+    ) -> Result<Response<T>, Error> {
+        let inner = &self.github.inner;
+        let limits = inner.limits.get(self.id);
+        retry::run(
+            inner.policy,
+            &limits,
+            inner.clock.as_ref(),
+            method,
+            path,
+            || self.authorized(method, path),
+        )
+        .await
+    }
+
+    /// Mints or reuses the token and sends the request with it, retrying a 401 as auth-app does.
+    async fn authorized<T: DeserializeOwned>(
+        &self,
+        method: &Method,
+        path: &str,
+    ) -> Result<Response<T>, Failure> {
         let (token, created_ms) = self.github.installation_token(self.id).await?;
         let mut retries: u32 = 0;
         loop {
@@ -342,45 +379,52 @@ impl Installation {
                 .github
                 .inner
                 .http
-                .get(self.github.url(path))
+                .request(method.clone(), self.github.url(path))
                 .header(AUTHORIZATION, format!("token {token}"));
-            match send(request).await {
-                Err(Error::Http {
-                    status: 401,
-                    message,
-                    url,
-                }) => {
-                    if token_age_ms >= TOKEN_REPLICATION_MS {
-                        #[expect(
-                            clippy::cast_precision_loss,
-                            reason = "a Date difference is a JavaScript number, exact below 2^53 ms"
-                        )]
-                        let seconds = token_age_ms as f64 / 1000.0;
-                        let message = if retries == 0 {
-                            message
-                        } else {
-                            format!(
-                                "After {retries} retries within {}s of creating the installation access token, the response remains 401. At this point, the cause may be an authentication problem or a system outage. Please check https://www.githubstatus.com for status information",
-                                number_to_string(seconds)
-                            )
-                        };
-                        return Err(Error::Http {
-                            status: 401,
-                            message,
-                            url,
-                        });
-                    }
-                    retries += 1;
-                    tokio::time::sleep(Duration::from_secs(retries.into())).await;
-                }
+            let failure = match send(request).await {
+                Err(failure) if failure.error.status() == Some(401) => failure,
                 result => return result,
+            };
+            if token_age_ms >= TOKEN_REPLICATION_MS {
+                return Err(if retries == 0 {
+                    failure
+                } else {
+                    replication_401(failure, retries, token_age_ms)
+                });
             }
+            retries += 1;
+            tokio::time::sleep(Duration::from_secs(retries.into())).await;
         }
     }
 }
 
+/// The 401 that ends auth-app's retries, with its message.
+fn replication_401(failure: Failure, retries: u32, token_age_ms: i64) -> Failure {
+    let Error::Http { status, url, .. } = failure.error else {
+        return failure;
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a Date difference is a JavaScript number, exact below 2^53 ms"
+    )]
+    let seconds = token_age_ms as f64 / 1000.0;
+    Failure {
+        error: Error::Http {
+            status,
+            message: format!(
+                "After {retries} retries within {}s of creating the installation access token, the response remains 401. At this point, the cause may be an authentication problem or a system outage. Please check https://www.githubstatus.com for status information",
+                number_to_string(seconds)
+            ),
+            url,
+        },
+        rate_limit_reset: failure.rate_limit_reset,
+    }
+}
+
 /// Sends `request` and reads the response as `fetchWrapper` does.
-async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<Response<T>, Error> {
+async fn send<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+) -> Result<Response<T>, Failure> {
     let response = request
         .send()
         .await
@@ -410,10 +454,14 @@ async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<R
             status,
             message: "Not modified".to_owned(),
             url,
-        });
+        }
+        .into());
     }
     if status >= 400 {
-        return Err(http_error(status, &body, url));
+        return Err(Failure {
+            rate_limit_reset: retry::rate_limit_reset(&headers, &body),
+            error: http_error(status, &body, url),
+        });
     }
     let body = match &body {
         Body::Json(text) => {
@@ -421,7 +469,7 @@ async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<R
         }
         Body::Text(text) => T::deserialize(StrDeserializer::<serde::de::value::Error>::new(text))
             .map_err(|error| Error::Decode(error.to_string()))?,
-        Body::Binary => return Err(Error::Decode("binary response body".to_owned())),
+        Body::Binary => return Err(Error::Decode("binary response body".to_owned()).into()),
     };
     Ok(Response {
         status,
