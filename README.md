@@ -5,8 +5,9 @@ The design is in `docs/superpowers/specs/2026-11-25-mergeable-rust-migration-des
 
 ## Status
 
-Phase 1: workspace and a black-box behaviour harness that records the JS app's outbound behaviour as goldens.
-There is no Rust implementation yet.
+Phase 1 is done: a workspace and a black-box behaviour harness that records the JS app's outbound behaviour as goldens.
+Phase 2a is done on the `phase2a-rust-foundation` branch: the Rust crates, configuration, the HTTP layer with Node parity, the GitHub client, the webhook endpoint, the rate-limit and `/metrics` endpoints, and a Rust SUT in the harness with the ratchet `harness/port-passing.txt`.
+Plans 2b to 2e follow.
 
 ## Checks
 
