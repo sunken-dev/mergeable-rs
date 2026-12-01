@@ -351,6 +351,14 @@ mod tests {
     }
 
     #[test]
+    fn decimals_round_like_json_parse() {
+        // JSON.stringify(JSON.parse(text)) in mergeable-js-sut:6f55264 (Node 20.20.2).
+        let value: JsonValue =
+            serde_json::from_str("[9.013289605635609,7.6109899058273065]").unwrap();
+        assert_eq!(value.stringify(), "[9.01328960563561,7.6109899058273065]");
+    }
+
+    #[test]
     fn json_stringify_orders_index_keys_first() {
         let value: JsonValue =
             serde_json::from_str(r#"{"b":1,"2":[true,null],"1":"x\n","01":{},"4294967295":1.0}"#)

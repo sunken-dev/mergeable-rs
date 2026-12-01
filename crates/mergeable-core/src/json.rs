@@ -311,6 +311,13 @@ mod tests {
     }
 
     #[test]
+    fn decimals_round_like_json_parse() {
+        // JSON.stringify(JSON.parse(text)) in mergeable-js-sut:6f55264 (Node 20.20.2).
+        let json = Json::parse("[9.013289605635609,7.6109899058273065]").unwrap();
+        assert_eq!(json.to_string(), "[9.01328960563561,7.6109899058273065]");
+    }
+
+    #[test]
     fn lone_surrogates_and_numbers_beyond_f64_are_rejected() {
         let lone = format!("{{\"a\":\"{}ud800\"}}", '\\');
         assert!(Json::parse(&lone).is_err());
