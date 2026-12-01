@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use mergeable_core::clock::Clock;
+use mergeable_core::js::number_to_string;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Method;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, USER_AGENT};
@@ -14,7 +15,6 @@ use serde::de::value::{BytesDeserializer, StrDeserializer, UnitDeserializer};
 use tokio::time::Instant;
 
 use crate::error::{Body, Error, http_error};
-use crate::js::number_to_string;
 use crate::jwt;
 use crate::retry::{self, Failure, LimitsByInstallation, RetryPolicy};
 use crate::undici::{Resolver, Stage, error_chain};

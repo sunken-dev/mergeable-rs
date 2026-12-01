@@ -9,14 +9,13 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use jiff::Timestamp;
+use mergeable_core::js::json_number;
 use rsa::pkcs1::RsaPrivateKeyRef;
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::der::Decode as _;
 use rsa::pkcs8::{ObjectIdentifier, PrivateKeyInfoRef};
 use rsa::sha2::Sha256;
 use rsa::signature::{SignatureEncoding as _, Signer as _};
-
-use crate::js::json_number;
 
 /// `iat` is this many seconds before now, against clock skew.
 const IAT_SAFETY_MARGIN: i64 = 30;

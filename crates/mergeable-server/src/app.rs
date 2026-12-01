@@ -21,6 +21,7 @@ use axum::http::{HeaderValue, Method, Request, Response, StatusCode, Version, he
 use axum::middleware::Next;
 use hyper::body::Body as _;
 use mergeable_core::clock::Clock;
+use mergeable_core::js::decode_uri_component;
 use mergeable_github::GitHub;
 
 use crate::config::Config;
@@ -267,7 +268,7 @@ fn answered_before_metrics(config: &Config, method: &Method, path: &str) -> bool
         .enable_ratelimit_endpoint
         .then(|| ratelimit::installation_param(path))
         .flatten()
-        .map(|param| ratelimit::decode_uri_component(param).is_none() || get_or_head);
+        .map(|param| decode_uri_component(param).is_none() || get_or_head);
     (get_or_head && (static_file || is_ping_path(path)))
         || (default_app && (get_or_head || *method == Method::OPTIONS))
         || ratelimit == Some(true)
@@ -300,7 +301,7 @@ async fn route(state: &AppState, request: Request<Body>) -> Response<Body> {
     {
         // Express decodes the parameter when the path matches, before it looks at the method;
         // a URIError goes to finalhandler as a 400.
-        match ratelimit::decode_uri_component(param) {
+        match decode_uri_component(param) {
             None => {
                 let message = if state.config.node_env.as_deref() == Some("production") {
                     "Bad Request".to_owned()

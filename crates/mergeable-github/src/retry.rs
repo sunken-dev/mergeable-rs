@@ -12,6 +12,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use mergeable_core::clock::Clock;
+use mergeable_core::js::{string_to_number, to_int32};
 use regex::Regex;
 use reqwest::Method;
 use reqwest::header::HeaderMap;
@@ -19,9 +20,8 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use crate::error::{Body, Error};
-use mergeable_core::js::string_to_number;
 
-use crate::js::{JsonValue, to_int32};
+use crate::js::JsonValue;
 
 /// Whether installation requests are retried and throttled.
 ///

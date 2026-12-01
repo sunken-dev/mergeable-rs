@@ -13,12 +13,11 @@ use std::sync::LazyLock;
 
 use axum::http::Uri;
 use fancy_regex::Regex;
+use mergeable_core::js::decode_uri_component;
 use prometheus::core::Collector;
 use prometheus::{
     Encoder as _, GaugeVec, HistogramOpts, HistogramVec, IntCounterVec, Opts, TextEncoder,
 };
-
-use crate::ratelimit::decode_uri_component;
 
 /// prom-client's `register.contentType`.
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";

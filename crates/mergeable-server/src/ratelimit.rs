@@ -30,29 +30,6 @@ pub fn installation_param(path: &str) -> Option<&str> {
     (!param.is_empty() && !param.contains('/')).then_some(param)
 }
 
-/// `decodeURIComponent`, which Express applies to a route parameter (`decode_param` in
-/// `router/layer.js`); `None` where it throws a `URIError`: a `%` without two hex digits, or
-/// escapes that do not form UTF-8.
-pub fn decode_uri_component(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return None;
-            }
-            decoded.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            decoded.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(decoded).ok()
-}
-
 /// The handler's answer for the decoded `installation_id`.
 pub async fn answer(
     github: &GitHub,
@@ -118,7 +95,7 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{decode_uri_component, installation_param};
+    use super::installation_param;
     use crate::app::{AppState, router};
     use crate::config::Config;
     use crate::express::weak_etag;
@@ -787,24 +764,6 @@ mod tests {
             ("/github-ratelimitx/1", None),
         ] {
             assert_eq!(installation_param(path), expected, "{path}");
-        }
-    }
-
-    #[test]
-    fn decode_uri_component_throws_where_javascript_does() {
-        for (text, expected) in [
-            ("abc", Some("abc")),
-            ("%31", Some("1")),
-            ("%2f%2F", Some("//")),
-            ("%C3%A9", Some("\u{e9}")),
-            ("%", None),
-            ("%2", None),
-            ("%zz", None),
-            ("%C3", None),
-            ("%ED%A0%80", None),
-            ("%C0%AF", None),
-        ] {
-            assert_eq!(decode_uri_component(text).as_deref(), expected, "{text}");
         }
     }
 }
