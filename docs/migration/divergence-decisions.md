@@ -131,10 +131,10 @@ Earlier decisions stand.
 ## Decision 5 amendment — the request-timeout answer after a finished response (2026-11-29)
 - Context: decision 5 item 3 said an expired incomplete request gets the 408 only "if no response head has been written for it". Measured in `mergeable-js-sut:6f55264` (standalone `http.createServer` with `requestTimeout: 2000`, `connectionsCheckingInterval: 250`, `Content-Length: 100` body trickled): a handler that finished its response (`res.end`) → the response, then `HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n`, then close; a handler whose response is started but not ended → silent close; no response → 408 and close. `resOnFinish` detaches the response (`socket._httpMessage = null`), so `socketOnError` writes the 408 again once the response is finished.
 - Ruling: item 3's condition is replaced: an expired incomplete request gets the exact 408 bytes and a close when no response is in flight (none started, or the previous one finished); it is closed without writing only while a response whose head is on the wire is unfinished.
-- Conditions: `expiry_due` follows this rule; the wire test for a 404 sent before the body completes expects the 404 followed by the 408 bytes; a new wire test pins the silent close for a streaming response started and unfinished at expiry. Items 1, 2 and the addendum are met (checked at `9fb4f52`).
+- Conditions: `expiry_due` follows this rule; the wire test for a 404 sent before the body completes expects the 404 followed by the 408 bytes; a new wire test pins the silent close for a streaming response started and unfinished at expiry. Items 1, 2 and the addendum are met (checked at `1f7b686`).
 
 ## Decision 6 — HTTP/1.0 responses, the 408 write, and pipelined head starts (phase 2a Task 4 follow-up)
-- Context: follow-up `6ac6972`..`d13ec0a` (`task-4-followup-report.md`). Keep-alive headers now match Node (measured matrix in the report, wire-tested); this satisfies the note given with decision 5's final check.
+- Context: follow-up `0a12827` (Send Node's keep-alive headers). Keep-alive headers now match Node (measured matrix in `docs/migration/proposals/http-1-0-responses.md`, wire-tested); this satisfies the note given with decision 5's final check.
 
 ### Item 1 — status line for HTTP/1.0 requests
 - JS: `HTTP/1.1 200 OK`; Rust: `HTTP/1.0 200 OK`.
@@ -161,7 +161,7 @@ Earlier decisions stand.
 Earlier decisions stand.
 
 ## Decision 7 — response header case and the Date clock (phase 2a Task 4 follow-up)
-- Context: `1cdb0de` (`task-4-followup-report.md`, "Decision 6 round"). Decision 6's conditions are met in code, tests and docs (checked at `1cdb0de`, 67 server tests passing); the differences-chapter entries it requires are carried as below.
+- Context: the decision 6 round, up to `5759dd2` (Write response headers in Node's case and order). Decision 6's conditions are met in code, tests and docs (checked at `5759dd2`, 67 server tests passing); the differences-chapter entries it requires are carried as below.
 
 ### Carry of differences-chapter entries
 - The chapter is written in plan 2e. Until then each proposal file keeps a "Drafted differences-chapter entries" section as the entry's source text; a draft for decision 6 item 1 (status line `HTTP/1.1` → `HTTP/1.0` for HTTP/1.0 requests; migration path: none) is added now. Plan 2e lists every approved difference as a checklist item linked to its decision (decision 4 items 1, 1a fragment and 3; decision 6 items 1 and 4; later ones as they come), and its exit check runs both ways: every chapter entry has a recorded approval and every approved item in this file has a chapter entry.
@@ -179,7 +179,7 @@ Earlier decisions stand.
 Earlier decisions stand.
 
 ## Decision 8 — HTTP edges of the webhook route (phase 2a Task 8)
-- Proposal: `docs/migration/proposals/webhook-http-edges.md` (package `8b45d2b..39cb4c8`, `task-8-report.md`). Rulings rest on the implementer's measurements (raw sockets, `mergeable-js-sut:6f55264`, `--network none`) and on reading hyper 1.13, `http` 1.5 and serde_json; the gatekeeper did not re-measure this round.
+- Proposal: `docs/migration/proposals/webhook-http-edges.md` (package `8b45d2b..db82585`; the measurements are in the proposal). Rulings rest on the implementer's measurements (raw sockets, `mergeable-js-sut:6f55264`, `--network none`) and on reading hyper 1.13, `http` 1.5 and serde_json; the gatekeeper did not re-measure this round.
 
 ### Item 1 — chunk sizes in upper-case hex
 - Decision: APPROVED WITH CONDITIONS.
@@ -220,7 +220,7 @@ Earlier decisions stand.
 Approved items here are carried to plan 2e's differences checklist per decision 7. Earlier decisions stand.
 
 ## Decision 8 check and amendment (2026-11-30)
-- Checked at `7b1a029` (fix round 1 of Task 8): conditions of items 1–8 met; one test added below.
+- Checked at `8efd47a` (fix round 1 of Task 8): conditions of items 1–8 met; one test added below.
 - Item 3: hyper 1.13 hands a pipelined request to the app only after the previous answer is flushed, so the wait for the flush never blocks today and the wire test cannot exercise it. Accepted; condition: a state-level unit test pins that `previous_response_flushed` stays pending while `unflushed` is set and completes once the flush is signalled.
 - Item 6, GitHub API responses: carried (`phase2-carries.md`) to the 2b task that first decodes API response bodies into values or changes the client's JSON handling, whichever comes first. Conditions: that task makes parse, drop and stringify depth-safe together and measures Octokit's `toErrorMessage` on a deep error body (a Node failure there is a decision 2 / §5.4 case); no golden or fuzz run compares API JSON deeper than 128 before then; until then a deep API body gives a decode error, never a panic or stack overflow, pinned by a client test.
 - New residuals, APPROVED: an absolute-form target without a path counts one byte more than in Node (`http` reads it as `/`); an echoed absolute-form scheme is lower-case (`http::Scheme` keeps standard schemes without their case). Both are drafted (431 entry; decision 4's fragment entry) and pinned.
@@ -240,7 +240,7 @@ Recorded by the controller; the gatekeeper was informed. Each gets a differences
 - Consequence: the ported helm chart (plan 2e) probes `/ping` for liveness and readiness; the reference chart (`reference/mergeable/helm/mergeable/templates/deployment.yaml`, lines 61 and 65) probes `/probot`. Task 4b of the phase-2a plan is removed.
 
 ## Decision 9 — rate-limit endpoint edges (phase 2a Task 9)
-- Source: `task-9-report.md` (package `74ef332..fe1d4da`), concerns 1 and 2 and carry 2. Rulings rest on the implementer's measurements in `mergeable-js-sut:6f55264` and on Probot 13.0.2's `octokit/get-authenticated-octokit.js:26` (`id: String(installationId)`), read in the image.
+- Source: the Task 9 package `cd8f3d9..f932467`; its measurements are in `docs/migration/proposals/ratelimit-edges.md` ("Measured"). Rulings rest on the implementer's measurements in `mergeable-js-sut:6f55264` and on Probot 13.0.2's `octokit/get-authenticated-octokit.js:26` (`id: String(installationId)`), read in the image.
 
 ### Item 1 — an undecodable route parameter (`/github-ratelimit/%zz`)
 - JS: finalhandler's 400 page; with `NODE_ENV=production` its `<pre>` holds `Bad Request`, otherwise the escaped `err.stack` (`URIError: Failed to decode param '%zz'` and its frames).
@@ -254,7 +254,7 @@ Recorded by the controller; the gatekeeper was informed. Each gets a differences
 - Conditions: the body follows Octokit's data kinds (JSON value, string, `ArrayBuffer`) with JavaScript property access on each; tests for a binary and a text content type.
 
 ### Item 3 — throttle group key
-- JS: `String(installationId)` of the value passed to `auth()`; the endpoint passes the raw parameter text (per the implementer's report), so `1e3` and `1000` are separate groups, while auth-app's `Number()` makes them share a token.
+- JS: `String(installationId)` of the value passed to `auth()`; the endpoint passes the raw parameter text (measured; `proposals/ratelimit-edges.md`), so `1e3` and `1000` are separate groups, while auth-app's `Number()` makes them share a token.
 - Decision: REJECTED (implement parity): tokens stay keyed by the number; throttle groups are keyed by the string Probot uses (the raw parameter text for this route, the JavaScript `String` of the payload's number for webhooks).
 - Conditions: a unit test that `1e3` and `1000` share a token and use separate throttle groups.
 
@@ -273,7 +273,7 @@ Recorded by the controller; the gatekeeper was informed. Each gets a differences
 Earlier decisions stand.
 
 ## Decision 10 — `/metrics` exposition (phase 2a Task 10, ruling 2a-R4)
-- Proposal: `docs/migration/proposals/metrics-exposition.md` (commit `254a55e`, `task-10-report.md`). Basis: user decision 2026-11-29 (ruling 2a-R4) allows a maintained crate with different formatting when none is compatible; the spike found none (no crate prints families without samples or `Nan`).
+- Proposal: `docs/migration/proposals/metrics-exposition.md` (commit `1b4fb05`). Basis: user decision 2026-11-29 (ruling 2a-R4) allows a maintained crate with different formatting when none is compatible; the spike found none (no crate prints families without samples or `Nan`).
 
 ### Crate
 - Decision: APPROVED: tikv `prometheus` 0.14.0 with `default-features = false`.
@@ -306,7 +306,7 @@ Earlier decisions stand.
 Earlier decisions stand.
 
 ## Decision 10 check and amendment (2026-11-30)
-- Checked at `e7e46c2`: conditions met (rule scope and fail-closed parsing with the required near-miss tests; re-recorded goldens differ only within the rule's scope, read by the gatekeeper; Content-Type and header order; six families registered; NaN gauge; measured uncounted set with Probot's three static files; route labels; BUG-031 status; drafted entries; 2b carry).
+- Checked at `a3af070`: conditions met (rule scope and fail-closed parsing with the required near-miss tests; re-recorded goldens differ only within the rule's scope, read by the gatekeeper; Content-Type and header order; six families registered; NaN gauge; measured uncounted set with Probot's three static files, in the proposal's "Measured for decision 10's conditions"; route labels; BUG-031 status; drafted entries; 2b carry).
 - (a) `/probot/static//robot.svg` (doubled slash), served uncounted by JS and counted by the port: APPROVED with the encoded and dot-segment spellings (needs serve-static's path resolution); listed in the 2a-R5 entry.
 - (b) a raw `#` in the target: APPROVED. `url.parse` drops the fragment too; the residual is its slow-path escaping triggered by the `#` (example, from Node's slow-path behaviour, not measured: `/a{b#c` would be labelled `/a%7Bb` in JS and `/a{b` in the port), which the port cannot detect because `http::Uri` drops the fragment (decision 4 item 1a). Listed in the drafted entry.
 - (c) a target whose `url.parse` pathname is null (`//user@host`): not a residual but a JS crash. Measured in `mergeable-js-sut:6f55264` with `ENABLE_METRICS_ENDPOINT=true`: `GET //user@host` ends the process (exit 1, `TypeError: Cannot read properties of null (reading 'split')` in url-value-parser's `getPathChunks`, from `normalizePath` in `response-time`'s `onHeaders`), before any byte of the answer and without outbound requests. Ruling: design §5.4 (crash without outbound behaviour) with decision 2 C3, C4 and C7, as in decision 8 item 7. Conditions: a `BUGS.md` entry (next free id, BUG-065 if still free) naming the throwing statements and the class of targets (those `normalizePath` throws on, as pinned in `route_labels_match_normalize_path`); a scenario `runtime/metrics/null_pathname_target_crash` with `ENABLE_METRICS_ENDPOINT=true`, `undefined: true` and `bugs:`, or a carry naming the harness gap if the harness cannot send that raw target; the port's fixed answer (the express 404 page, not counted) pinned by a test and documented (C3); the C7 differences entry; the drafted residual sentence is replaced by this.

@@ -100,6 +100,14 @@ Goldens: the canonical text differs from the recorded bodies (order and the samp
 3. `http_request_length_bytes` and `http_response_length_bytes` are never observed (empty buckets); the planned `observe_request` parameters `request_len`/`response_len` would have no effect, so the port omits them.
 4. Route label: `url.parse(originalUrl).pathname` with `url-value-parser`'s default masks replaced by `#val`, and `/metrics` itself (after that normalization) not counted; the port copies both.
 
+## Measured for decision 10's conditions
+In `mergeable-js-sut:6f55264` (`--network none`, key generated inside the container), with `ENABLE_METRICS_ENDPOINT=true`:
+- Uncounted: GET, HEAD and OPTIONS on `/` and `/probot` (any case, one trailing slash, any query); GET and HEAD `/probot/static` (301) and `/probot/static/{primer.css,probot-head.png,robot.svg}` (prefix in any case, file name exact, query allowed); GET and HEAD `/ping`; GET and HEAD `/github-ratelimit/:id`; any method with an undecodable id (400; the error skips the middleware); any request whose label is `/metrics` (`POST /metrics` 404, `OPTIONS` 200, `/metrics/`).
+- Counted: other methods on those paths; `/probot//`, `/probot/x`, `/probot/static/`, `OPTIONS /ping` and `OPTIONS /github-ratelimit/1` (2XX), `GET /METRICS` (2XX, label `/METRICS`), `OPTIONS *` (label `/*`).
+- Served by JS, counted by the port (residual, decision 10 item 1 and check (a)): `%72obot.svg`, `./robot.svg`, `x/../robot.svg` and `//robot.svg` under `/probot/static/`.
+- Headers: `GET /metrics`: `X-Powered-By`, `Content-Type`, `Date`, `Connection`, `Keep-Alive`, `Content-Length`; `HEAD`: the same without `Content-Length`; `OPTIONS`: as `OPTIONS /ping`. Pinned in `scrapes_are_written_like_node`.
+- `normalizePath` outputs for about 150 targets are pinned in `route_labels_match_normalize_path`; the 8 targets `http::Uri` rejects (raw `<`, `>`, backtick; answered 400 before routing, decision 4) are pinned as rejected.
+
 ## Drafted differences entry (plan 2e)
 > **`/metrics` exposition layout.** The port renders `/metrics` with the `prometheus` crate in the Prometheus text format 0.0.4, with the same family names, HELP texts, types, labels, bucket bounds and values as mergeable 2.x, and the same `Content-Type: text/plain; version=0.0.4; charset=utf-8`. The layout differs: no blank lines between families, labels sorted by name (`le` last), and families without samples are omitted (`http_request_length_bytes` and `http_response_length_bytes` are never observed, so they no longer appear; registered without buckets in JS, they carry the crate's default buckets in the port, which no scrape shows). A rate-limit gauge set from a response without `x-ratelimit-*` headers still holds NaN, printed `NaN` where mergeable 2.x printed `Nan` (BUG-031). Prometheus reads both layouts; only a scraper that parses the text strictly, or matches `Nan`, notices.
 >
