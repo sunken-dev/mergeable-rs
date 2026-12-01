@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use axum::http::Uri;
 use fancy_regex::Regex;
-use mergeable_core::js::decode_uri_component;
+use mergeable_core::js::{decode_uri_component, number_to_string};
 use prometheus::core::Collector;
 use prometheus::{
     Encoder as _, GaugeVec, HistogramOpts, HistogramVec, IntCounterVec, Opts, TextEncoder,
@@ -107,15 +107,16 @@ impl Metrics {
             .observe(seconds);
     }
 
-    /// Sets the rate-limit gauges of `installation_id` to a GitHub response's
+    /// Sets the rate-limit gauges of `installation_id`, the payload's JavaScript number labelled
+    /// as `String()` writes it, to a GitHub response's
     /// `x-ratelimit-remaining` and `x-ratelimit-limit` read as JavaScript's `Number()`;
     /// `None` is a missing header, which `Number(undefined)` reads as NaN (BUG-031).
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "the delivery handlers (plan 2b) call it")
     )]
-    pub fn set_ratelimit(&self, installation_id: u64, remaining: Option<f64>, limit: Option<f64>) {
-        let installation = installation_id.to_string();
+    pub fn set_ratelimit(&self, installation_id: f64, remaining: Option<f64>, limit: Option<f64>) {
+        let installation = number_to_string(installation_id);
         self.ratelimit_remaining
             .with_label_values(&[installation.as_str()])
             .set(remaining.unwrap_or(f64::NAN));
@@ -478,7 +479,7 @@ mod tests {
     async fn rate_limit_headers_set_gauges_by_installation() {
         // The delivery's GitHub responses (plan 2b) set the gauges; here the test does.
         answers_like_its_golden("rate_limit_headers_set_gauges_by_installation", |metrics| {
-            metrics.set_ratelimit(176_535, Some(4321.0), Some(5000.0));
+            metrics.set_ratelimit(176_535.0, Some(4321.0), Some(5000.0));
         })
         .await;
     }
@@ -486,7 +487,7 @@ mod tests {
     #[tokio::test]
     async fn rate_limit_headers_absent_gauges_nan() {
         answers_like_its_golden("rate_limit_headers_absent_gauges_nan", |metrics| {
-            metrics.set_ratelimit(176_535, None, None);
+            metrics.set_ratelimit(176_535.0, None, None);
         })
         .await;
     }
@@ -494,7 +495,7 @@ mod tests {
     #[tokio::test]
     async fn nan_gauge_is_exposed() {
         let state = enabled();
-        state.metrics.set_ratelimit(7, None, Some(5000.0));
+        state.metrics.set_ratelimit(7.0, None, Some(5000.0));
         let body = scrape(&state).await;
         assert!(
             body.contains("github_ratelimit_remaining_total{installationId=\"7\"} NaN\n"),
@@ -504,6 +505,23 @@ mod tests {
             body.contains("github_ratelimit_limit_total{installationId=\"7\"} 5000\n"),
             "{body}"
         );
+    }
+
+    #[tokio::test]
+    async fn gauges_label_the_installation_as_javascript_strings_it() {
+        // String(payload.installation.id) for ids past 2^53 and past 1e21.
+        let state = enabled();
+        state
+            .metrics
+            .set_ratelimit(9_007_199_254_740_993.0, Some(1.0), None);
+        state.metrics.set_ratelimit(1e21, Some(2.0), None);
+        let body = scrape(&state).await;
+        for line in [
+            "github_ratelimit_remaining_total{installationId=\"9007199254740992\"} 1\n",
+            "github_ratelimit_remaining_total{installationId=\"1e+21\"} 2\n",
+        ] {
+            assert!(body.contains(line), "{body}");
+        }
     }
 
     #[tokio::test]
@@ -589,7 +607,7 @@ mod tests {
         let disabled = state(&[]);
         assert_eq!(send(&disabled, "GET", "/metrics").await.0, 404);
         assert_eq!(send(&disabled, "GET", "/nope").await.0, 404);
-        disabled.metrics.set_ratelimit(1, Some(1.0), Some(1.0));
+        disabled.metrics.set_ratelimit(1.0, Some(1.0), Some(1.0));
         assert!(!disabled.metrics.render().contains("http_requests_total"));
     }
 
@@ -764,7 +782,7 @@ mod tests {
                 None,
             ),
         ];
-        metrics.set_ratelimit(1, Some(1.0), Some(1.0));
+        metrics.set_ratelimit(1.0, Some(1.0), Some(1.0));
         let with_body = Request::builder()
             .method("POST")
             .uri("/nope")
