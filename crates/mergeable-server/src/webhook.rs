@@ -45,9 +45,12 @@ use crate::connection::{ImplicitLength, WriteHead};
 
 /// A verified webhook delivery.
 #[derive(Debug)]
-#[allow(
-    dead_code,
-    reason = "event handlers read the delivery; NoHandlers reads none of it"
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "event handlers read the delivery; NoHandlers reads none of it"
+    )
 )]
 pub struct Delivery {
     /// `x-github-delivery`.

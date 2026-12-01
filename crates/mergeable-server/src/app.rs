@@ -35,7 +35,7 @@ use crate::webhook::{self, Webhooks};
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
-    #[allow(
+    #[expect(
         dead_code,
         reason = "no route reads the clock yet; the GitHub client holds its own handle"
     )]
