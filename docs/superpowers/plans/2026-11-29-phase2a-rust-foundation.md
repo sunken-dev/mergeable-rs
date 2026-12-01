@@ -6,7 +6,7 @@
 
 **Architecture:** Three new crates. `mergeable-core` has the domain code; in 2a it holds only the clock. `mergeable-github` is a thin reqwest GitHub client covering App auth, installation tokens, Octokit's headers and errors. `mergeable-server` builds the `mergeable` binary: env config, axum routes and webhook verification. The harness gets a `RustSut` that starts a test image of the binary through the existing relay, network and identity machinery. A ratchet file lists the scenarios the port must pass. Every other scenario still runs, as an ignored test.
 
-**Tech Stack:** Rust stable (edition 2024), tokio, axum 0.8, reqwest 0.13 (rustls), jsonwebtoken 12, hmac 0.13 + sha2, serde/serde_json, jiff, tracing + tracing-subscriber, thiserror/anyhow, wiremock (tests). Docker test image: multi-stage `rust:*-slim-bookworm` to `debian:bookworm-slim`, both pinned by digest.
+**Tech Stack:** Rust stable (edition 2024), tokio, axum 0.8, reqwest 0.13 (rustls), rsa 0.10 (the app JWT is assembled without a JWT crate), hmac 0.13 + sha2, serde/serde_json, jiff, tracing + tracing-subscriber, thiserror/anyhow, wiremock (tests). Docker test image: multi-stage `rust:*-slim-bookworm` to `debian:bookworm-slim`, both pinned by digest.
 
 **Spec:** `docs/superpowers/specs/2026-11-25-mergeable-rust-migration-design.md`. This plan implements part of §6 (as amended by Task 1) and carries from `docs/migration/phase2-carries.md`. The phase-1 plan `docs/superpowers/plans/2026-11-26-phase1-harness.md` defines the harness this plan extends.
 
@@ -100,7 +100,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - [ ] **Step 1: Make the amendments**
   - §6.1 `mergeable-github`: replace "(octocrab)" with "thin reqwest client with its own serde models (octocrab's typed models depend on chrono, RUSTSEC-2026-0543)".
   - §6.1 Probot surface: remove the webhook proxy from scope. Add: "`WEBHOOK_PROXY_URL` is accepted and ignored; use an external webhook proxy" (gatekeeper ruling D).
-  - §6.2: change the GitHub row to `reqwest` + `jsonwebtoken`, and the Metrics row to "a maintained crate emitting prom-client's text format; if none matches, `prometheus-client` with parsed-sample comparison, gatekeeper-approved (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R4)".
+  - §6.2: change the GitHub row to `reqwest` + `rsa` (the app JWT assembled to match `universal-github-app-jwt`, no JWT crate), and the Metrics row to "a maintained crate emitting prom-client's text format; if none matches, `prometheus-client` with parsed-sample comparison, gatekeeper-approved (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R4)".
   - Replace the §6.2 YAML row with the two dialects: js-yaml 3.14.1 for the pull-request, organisation and settings files, and js-yaml 4.1.0 via Probot's config plugin for the default-branch config. The `yaml` and `yaml-probot` corpora are the spec (BUG-061).
   - §5.6: the Rust SUT runs from a test image in the same relay topology (phase-2a plan `docs/superpowers/plans/2026-11-29-phase2a-rust-foundation.md`, ruling 2a-R2). `harness/port-passing.txt` is the ratchet: the scenario ids or prefixes listed in it must pass against the Rust SUT, and unlisted scenarios run as ignored tests (ruling 2a-R3 of the same plan).
   - §6.5: exit requires `harness/port-passing.txt` to read `*`.
@@ -156,7 +156,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
   - `endpoint_flags_need_exact_true`: `"true"` gives on; `"TRUE"`, `"1"`, `""` and unset give off.
   - `missing_app_id_is_an_error`: the setup wizard is out of scope (design §2). The error names `APP_ID`.
 - [ ] **Step 2: Run** `cargo test -p mergeable-server config`. Expected: FAIL.
-- [ ] **Step 3: Implement.** The `PrivateKey` newtype holds a `jsonwebtoken::EncodingKey` and is validated at parse time. Pick jsonwebtoken 12's crypto backend feature from its docs.rs page and say which one in the commit body.
+- [ ] **Step 3: Implement.** The `PrivateKey` newtype holds the normalized PEM text; startup checks only what Probot checks, and the key body is parsed when the first app JWT is signed (Task 6).
 - [ ] **Step 4: Run** the tests, then `cargo xtask ci`. Expected: PASS.
 - [ ] **Step 5: Commit** `Read the app configuration from the environment`
 
@@ -167,7 +167,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - Modify: `main.rs` (tokio runtime, tracing subscriber from `LOG_LEVEL`, bind `HOST` (Probot's falsy rule; resolved as Node `listen(port, host)` does) or, without it, `[::]` dual-stack with a `0.0.0.0` fallback; no signal handler, since Probot and mergeable install none and SIGTERM ends the process as in Node)
 
 **Interfaces:**
-- Produces: `pub fn router(state: AppState) -> axum::Router`, where `#[derive(Clone)] pub struct AppState { config: Arc<Config>, clock: Arc<dyn Clock> }`; Task 9 adds `github: mergeable_github::GitHub`, Task 10 `metrics: Arc<Metrics>`.
+- Produces: `pub fn router(state: AppState) -> axum::Router`, where `#[derive(Clone)] pub struct AppState { config: Arc<Config>, clock: Arc<dyn Clock> }`; Task 8 adds `webhooks: Arc<Webhooks>`, Task 9 `github: mergeable_github::GitHub`, Task 10 `metrics: Arc<Metrics>`.
 - Behaviour from the goldens `harness/scenarios/runtime/ping/*.yml`:
   - `GET /ping` answers 200 `PONG`.
   - Any unrouted method or path answers 404 with express's finalhandler HTML: `Cannot <METHOD> <path>`, HTML-escaped as finalhandler does (read `finalhandler` in the image for the escaping rules).
@@ -229,9 +229,9 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 **Interfaces:**
 - Produces:
   - `pub struct GitHub` (Clone): `GitHub::new(base: String, app_id: f64, private_key: String, clock: Arc<dyn Clock>) -> Result<GitHub, Error>`, taking `Config`'s `github_base` (paths appended verbatim, as Octokit joins them), `app_id` (a JavaScript number) and the PEM text, which is read when the first app JWT is signed.
-  - `GitHub::installation(&self, id: u64) -> Installation`.
+  - `GitHub::installation(&self, id: f64) -> Installation`, the id a JavaScript number as auth-app keeps it (decision 9 item 3).
   - `Installation::get<T: DeserializeOwned>(&self, path: &str) -> Result<Response<T>, Error>`, where `pub struct Response<T> { pub status: u16, pub headers: HeaderMap, pub body: T }`. Later plans add `post`, `patch`, `put` and `delete` with the same shape.
-  - `pub enum Error { Http { status: u16, message: String, url: String }, Transport(String), Decode(String), AppKey(String) }`; `AppKey` carries jsonwebtoken's message when the key cannot sign. `Display` of `Http` is Octokit's `RequestError` message, the response body's `message` (read `@octokit/request-error` in the image for the exact rule).
+  - `pub enum Error { Http { status: u16, message: String, url: String }, Transport(String), Decode(String), AppKey(String) }`; `AppKey` carries the message of the npm `jsonwebtoken` 9 that Probot signs with, when the key cannot sign. `Display` of `Http` is Octokit's `RequestError` message, the response body's `message` (read `@octokit/request-error` in the image for the exact rule).
 - Tokens:
   - `POST /app/installations/{id}/access_tokens` with an RS256 app JWT. Use the `iat` and `exp` offsets of Probot's `@octokit/auth-app`, read in the image and cited.
   - The token is minted lazily on the first request (scenario `enabled_true_token_error_returns_installation_error`, notes) and reused per installation while at most 59 minutes old, measured on monotonic time: Probot's LRU token cache has that TTL (`probot/lib/probot.js:31-36`) and never reads `expires_at`. The JWT's `iat` comes from the injected clock.
@@ -345,7 +345,7 @@ docs/superpowers/specs/…-design.md         §2, §5.3, §5.6, §6.1, §6.2, §
 - Modify: `app.rs`, `ratelimit.rs` (gauge updates where `lib/stats` sets them), `harness/port-passing.txt` (add `runtime/metrics/`); only if no crate is compatible (Step 1): `harness/src/normalize.rs` (rule `metrics_exposition`), `docs/migration/divergence-decisions.md` (via the gatekeeper)
 
 **Interfaces:**
-- Produces: `pub struct Metrics` wrapping the registry of the crate chosen in Step 1, with `Metrics::observe_request(route: &str, method: &str, status: u16, request_len: Option<u64>, response_len: Option<u64>, seconds: f64)`, `Metrics::set_ratelimit(installation_id: u64, remaining: Option<f64>, limit: Option<f64>)` and `Metrics::render() -> String`; an axum middleware layer that calls `observe_request`.
+- Produces: `pub struct Metrics` wrapping the registry of the crate chosen in Step 1, with `Metrics::observe_request(route: &str, method: &str, status: u16, seconds: f64)` (no lengths: JS never observes the length histograms, decision 10 item 3), `Metrics::set_ratelimit(installation_id: f64, remaining: Option<f64>, limit: Option<f64>)` (the payload's JavaScript number, labelled as `String()` writes it) and `Metrics::render() -> String`; an axum middleware layer that calls `observe_request`.
 - Spec for names, HELP texts, labels, buckets and values: `express-prometheus-middleware` and `prom-client` in the image (default buckets, `status` label as `4XX`, route label rule, metrics path not counted), `lib/stats` for the `github_ratelimit_*` gauges including NaN (BUG-031), and the goldens in `harness/scenarios/runtime/metrics/*.yml`. Node runtime families are not produced (design §2).
 - Only if no crate is compatible: `metrics_exposition` (in `RULES`, with reason): parses a `/metrics` body in either format into families (name without `_total`, type, HELP) and samples (name, sorted labels, value; NaN equals NaN) and re-renders one canonical text. Runs after `metrics_runtime` and `metrics_timing`. Goldens are not re-recorded unless `record --check` shows a change; if it does, re-record `runtime/metrics/` in its own commit.
 
