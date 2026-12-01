@@ -32,6 +32,7 @@ Items phase 1 leaves for the phase-2 plan, each with its source. Collected at th
 - Rust SUT image: `harness/rust-sut/Dockerfile` installs `ca-certificates` without a version, so the trust store follows Debian's archive on each build although the base images are pinned by digest; pin the package version or record why not, together with the production image's `ca-certificates` (plan 2e). Source: checkpoint 59.
 - Relay drop check: `ListenDrops` covers the relay's listeners on the SUT side only; the relay→host hop to the fakes is not checked. ASSUMPTION (unverified): no connections are dropped there at the burst sizes seen so far. Source: checkpoint 49 (`review-log.md`).
 - Quiet window: the 300 ms window (`DEFAULT_SETTLE`) remains a risk for unawaited work on an overloaded host, and a port with different timing changes when that work runs. Source: checkpoint 49 (`review-log.md`).
+- Shipped-build features: plan 2b adds an xtask check that the image build (`-p mergeable-server --features test-hooks`) has the same behaviour-changing dependency features as the workspace test build (`serde_json` `float_roundtrip` etc.), since workspace tests get them through other crates.
 
 ## Parity behaviour the port must implement
 - Request paths: the port reproduces Octokit's RFC 6570 encoding of every `{param}` before any contents fetch. Source: decision 1.
