@@ -30,6 +30,7 @@ cargo xtask traceability  # TRACEABILITY.md and doc-coverage.md map every JS tes
 
 `cargo-deny` is required: `cargo install --locked cargo-deny`.
 The tests read the pinned reference: run `git submodule update --init` after cloning.
+Run one Docker-based check at a time: every SUT container gets its own internal network, so two harness runs at once (say `ci --with-js` beside `ci --with-rust`) can exhaust Docker's default address pools and fail to create networks. Widen `default-address-pools` in the Docker daemon configuration if runs must overlap.
 
 ## License
 
